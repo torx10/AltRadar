@@ -9,6 +9,10 @@
 
 namespace RadarData {
 
+// ASCII only, like std::tolower in the "C" locale, without a library call per character: these
+// run over every tile location and entity path of an area.
+inline char PathLowerAscii(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c; }
+
 inline std::string NormalizeAreaKey(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
@@ -18,17 +22,14 @@ inline std::string NormalizeAreaKey(std::string s) {
 inline bool AreaKeysEqual(std::string_view a, std::string_view b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i]))
-            != std::tolower(static_cast<unsigned char>(b[i])))
-            return false;
+        if (PathLowerAscii(a[i]) != PathLowerAscii(b[i])) return false;
     }
     return true;
 }
 
 inline std::string NormalizePathLower(std::string_view path) {
     std::string out(path);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (char& c : out) c = PathLowerAscii(c);
     return out;
 }
 

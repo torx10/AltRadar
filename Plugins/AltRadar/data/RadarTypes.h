@@ -248,8 +248,7 @@ inline bool MatchGlobCaseInsensitive(std::string_view text, std::string_view pat
     while (ti < text.size()) {
         if (pi < pattern.size()
             && (pattern[pi] == '?'
-                || std::tolower(static_cast<unsigned char>(pattern[pi]))
-                       == std::tolower(static_cast<unsigned char>(text[ti])))) {
+                || LowerAscii(pattern[pi]) == LowerAscii(text[ti]))) {
             ++ti;
             ++pi;
             continue;

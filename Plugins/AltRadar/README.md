@@ -6,10 +6,19 @@ Current version: **AltRadar v0.1.0**
 
 ## Performance
 
-- Overlay draws from **baked caches** rebuilt on area change only (not per frame).
-- Walkable mesh is decimated (default 4×) and pre-projected to screen space.
-- POI targets use `EnumerateTgtLocations` once per area, not every frame.
-- `SetIncludeSleepingEntities` is enabled **only** during Add POI / Add Entity map picker.
+POE2Fixer disables a plugin whose DrawUI is consistently over 50 ms, so DrawUI does little per frame:
+
+- A light snapshot (player, maps) every frame; the full entity list every 33 ms (General settings →
+  Performance), classified against the display rules with a per-entity mod cache.
+- The walkable grid is unpacked once per area. The large map's terrain texture is drawn on a
+  background thread and shown when ready, so opening the large map never stalls a frame.
+- Landmark tile locations are read on area load and re-checked every 5 s for new tiles.
+- The PathFinder and the wisp harvest route run on their own worker thread.
+- Sleeping entities are read only in the map pickers and, with Find far wisp deposits, in wisp areas.
+
+Measured with the real DrawUI against a simulated host (2600x2600 area, ~8000 entities): about
+0.7 ms per frame on average, the 33 ms entity refreshes about 4 ms, and the area-load frame about
+20 ms. Real host calls cost more than simulated ones, so treat these as lower bounds.
 
 ## Install
 

@@ -22,6 +22,7 @@
 #include "data/RadarConfig.h"
 #include "data/RoomTargets.h"
 #include "data/TargetDatabase.h"
+#include "data/WalkableMask.h"
 
 #include <cassert>
 #include <cstdio>
@@ -726,6 +727,64 @@ static void TestWispRoute() {
     assert(!service.LatestRoute());
 }
 
+// The row-scan bake must give exactly what the per-cell version it replaced gave (this is that
+// version), including odd widths (rows overlap by a nibble) and a buffer shorter than the grid.
+static void TestWalkableMask() {
+    using RadarData::BoundarySegment;
+    auto cellAt = [](const std::vector<uint8_t>& g, size_t size, int w, int h, int x, int y) {
+        if (x < 0 || y < 0 || x >= w || y >= h) return false;
+        const size_t i = static_cast<size_t>(y) * static_cast<size_t>(w / 2) + static_cast<size_t>(x / 2);
+        if (i >= size) return false;
+        return ((x & 1) ? (g[i] >> 4) : (g[i] & 0x0F)) != 0;
+    };
+    uint32_t seed = 12345;
+    auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+    for (int run = 0; run < 40; ++run) {
+        const int w = 1 + static_cast<int>(rnd() % 37), h = 1 + static_cast<int>(rnd() % 29);
+        std::vector<uint8_t> g(static_cast<size_t>(w / 2 + 1) * static_cast<size_t>(h));
+        const int fill = run == 0 ? 0 : run == 1 ? 16 : static_cast<int>(rnd() % 16);  // empty, full, mixed
+        for (auto& b : g) b = static_cast<uint8_t>(((rnd() % 16) < static_cast<uint32_t>(fill) ? 0x03 : 0)
+                                                   | ((rnd() % 16) < static_cast<uint32_t>(fill) ? 0x50 : 0));
+        size_t size = static_cast<size_t>(w / 2) * static_cast<size_t>(h);
+        if (run % 5 == 4) size = size / 2;  // truncated buffer
+        size = std::min(size, g.size());
+
+        std::vector<uint8_t> refMask(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+        int refCount = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (cellAt(g, size, w, h, x, y)) refMask[static_cast<size_t>(y) * w + x] = 1, ++refCount;
+        auto walk = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && refMask[static_cast<size_t>(y) * w + x]; };
+        std::vector<BoundarySegment> refSegs;
+        auto u = [](int v) { return static_cast<uint16_t>(v); };
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                if (!walk(x, y)) continue;
+                if (!walk(x, y - 1)) refSegs.push_back({u(x), u(y), u(x + 1), u(y)});
+                if (!walk(x + 1, y)) refSegs.push_back({u(x + 1), u(y), u(x + 1), u(y + 1)});
+                if (!walk(x, y + 1)) refSegs.push_back({u(x), u(y + 1), u(x + 1), u(y + 1)});
+                if (!walk(x - 1, y)) refSegs.push_back({u(x), u(y), u(x), u(y + 1)});
+            }
+
+        std::vector<uint8_t> mask;
+        std::vector<BoundarySegment> segs;
+        const int count = RadarData::DecodeWalkableMask(g.data(), size, w, h, mask);
+        RadarData::BuildBoundarySegments(mask, w, h, segs);
+        assert(count == refCount && mask == refMask);
+        assert(segs.size() == refSegs.size());
+        for (size_t i = 0; i < segs.size(); ++i)
+            assert(segs[i].x0 == refSegs[i].x0 && segs[i].y0 == refSegs[i].y0 && segs[i].x1 == refSegs[i].x1
+                   && segs[i].y1 == refSegs[i].y1);
+    }
+    // A single walkable cell has its four sides.
+    const std::vector<uint8_t> one = {0x01};
+    std::vector<uint8_t> mask;
+    std::vector<BoundarySegment> segs;
+    assert(RadarData::DecodeWalkableMask(one.data(), one.size(), 2, 1, mask) == 1);
+    RadarData::BuildBoundarySegments(mask, 2, 1, segs);
+    assert(segs.size() == 4);
+}
+
 int main() {
     const auto dir = fs::temp_directory_path() / "altradar_self_test";
     fs::remove_all(dir);
@@ -752,6 +811,7 @@ int main() {
     TestDrawPathSaved(dir / "plugin10");
     TestPathArrows();
     TestWispRoute();
+    TestWalkableMask();
     TestWildwoodRoomTargets(dir / "plugin9");
 
     fs::remove_all(dir);
