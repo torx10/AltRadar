@@ -1051,6 +1051,16 @@ public:
             if (cache.NeedsEntityRebuild(snap))
                 cache.RebuildEntitiesOnly(ctx, snap, cfg, targets, icons);
         }
+        // The harvest route reads the deposits the entity rebuild just found. Empty = no route.
+        std::vector<RadarPath::Deposit> deposits;
+        if (cfg.EnablePathFinder && cfg.WispRoute)
+            for (const auto& d : cache.entities.wispDeposits) {
+                const float weight = d.kind < 4 ? cfg.WispRouteWeights[static_cast<size_t>(d.kind)] : 1.f;
+                if (weight > 0.f)
+                    deposits.push_back({{static_cast<int>(std::lround(d.gridX)), static_cast<int>(std::lround(d.gridY))},
+                                        weight * d.size});
+            }
+        paths.UpdateRoute(walkable, snap, std::move(deposits), cfg.WispRouteStops);
         perf.Record(RadarPerf::OverlayPerfTiming::Section::AreaCacheUpdate,
                     std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - areaCacheStart)

@@ -1,10 +1,11 @@
 #pragma once
 
-// PathFinder on the radar: hands the area's walkable grid and the wanted targets to the
-// RadarPath::PathService worker, and draws its latest paths each frame (a few hundred points at
-// most, so DrawUI only ever pays for drawing).
+// PathFinder on the radar: hands the area's walkable grid, the wanted targets and the wisp deposits
+// to the RadarPath::PathService worker, and draws its latest paths and harvest route each frame
+// (a few hundred points at most, so DrawUI only ever pays for drawing).
 
 #include "MapProjection.h"
+#include "data/PathArrows.h"
 #include "data/PathService.h"
 #include "data/RadarConfig.h"
 #include "plugin_sdk/PluginSDK.h"
@@ -13,6 +14,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <vector>
 
@@ -27,25 +29,22 @@ struct PathTargetSpec {
 
 class PathOverlay {
 public:
+    static constexpr ImU32 kRouteColor = IM_COL32(64, 224, 208, 255);
+
     void Release() {
         service.reset();  // joins the worker
         gate.Reset();
         gridData = nullptr;
         targets.clear();
+        routeSentAt = {};
+        routeDeposits = 0;
     }
 
     // Each frame: a new area's grid goes to the worker; a request goes when RequestGate allows.
     void Update(const PluginSDK::WalkableGridHandle& grid, const PluginSDK::Snapshot& snap,
                 std::vector<PathTargetSpec> wanted) {
         targets = std::move(wanted);
-        if (targets.empty() || !grid.Valid() || !snap.Player.IsValid) return;
-        if (!service) service = std::make_unique<RadarPath::PathService>();
-        if (grid.Data() != gridData) {
-            gridData = grid.Data();
-            service->SetGrid(std::vector<uint8_t>(grid.Data(), grid.Data() + grid.SizeBytes()), grid.Width(),
-                             grid.Height(), ++gridId);
-            gate.Reset();
-        }
+        if (targets.empty() || !EnsureGrid(grid, snap)) return;
         std::vector<RadarPath::PathTarget> request;
         request.reserve(targets.size());
         for (const auto& t : targets) request.push_back({t.key, ToCell(t.gridX, t.gridY)});
@@ -54,56 +53,53 @@ public:
             service->Request(player, std::move(request));
     }
 
+    // The wisp harvest route: re-planned when a deposit appears or goes, or the player has walked
+    // away from the route's start, at most every 2 s (WispRoute.h; ~100 ms on the worker).
+    // shortcut: a change is spotted by the deposit count, so one deposit harvested while another
+    // appears in the same 2 s keeps the old route until the player walks 40 cells; and the route
+    // ignores what was already collected (no "even out the kinds" mode).
+    void UpdateRoute(const PluginSDK::WalkableGridHandle& grid, const PluginSDK::Snapshot& snap,
+                     std::vector<RadarPath::Deposit> deposits, int maxStops) {
+        routeWanted = !deposits.empty();
+        if (!routeWanted || !EnsureGrid(grid, snap)) return;
+        const auto now = std::chrono::steady_clock::now();
+        const auto player = ToCell(snap.Player.GridPositionX, snap.Player.GridPositionY);
+        const int dx = player.x - routeFrom.x, dy = player.y - routeFrom.y;
+        const bool changed = deposits.size() != routeDeposits || dx * dx + dy * dy > 40 * 40 || routeGridId != gridId;
+        if (!changed || now - routeSentAt < std::chrono::seconds(2)) return;
+        routeSentAt = now;
+        routeFrom = player;
+        routeDeposits = deposits.size();
+        routeGridId = gridId;
+        service->RequestRoute(player, std::move(deposits), maxStops);
+    }
+
     void Draw(ImDrawList* dl, PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
               const RadarData::RadarConfig& cfg, const MapLayerProjection* largeMapProj) const {
-        if (!dl || !ctx || !service || targets.empty() || !snap.Player.IsValid) return;
-        const auto result = service->Latest();
-        if (!result || result->gridId != gridId) return;
+        if (!dl || !ctx || !service || !snap.Player.IsValid) return;
         const bool large = largeMapProj && largeMapProj->valid && snap.LargeMap.IsVisible;
-        auto project = [&](float gx, float gy, ImVec2& out) {
-            const ProjectedScreen s =
-                large ? ProjectGridLargeMapLayer(*largeMapProj, ctx, snap, gx, gy, 0.f, MapLayerSubject::Terrain)
-                      : ProjectGridToMiniMapScreen(ctx, snap, gx, gy, TerrainHeightAtGrid(ctx, gx, gy), 6.f, false);
-            out = ImVec2(s.sx, s.sy);
-            return s.valid;
-        };
-        const float thickness = large ? 2.5f : 2.f;
+        const Painter paint{dl, ctx, snap, largeMapProj, large, cfg.PathArrows};
         const float px = snap.Player.GridPositionX, py = snap.Player.GridPositionY;
 
+        if (routeWanted)
+            if (const auto route = service->LatestRoute(); route && route->gridId == gridId && !route->route.stops.empty()) {
+                const auto& pts = route->route.points;
+                const auto first = route->route.stops.front();
+                size_t firstStop = 0;
+                while (firstStop + 1 < pts.size() && (pts[firstStop].x != first.x || pts[firstStop].y != first.y)) ++firstStop;
+                paint.Line(JoinPlayer(px, py, pts, nullptr, firstStop + 1), kRouteColor);
+                for (size_t i = 0; i < route->route.stops.size(); ++i) paint.Stop(route->route.stops[i], i + 1);
+            }
+
+        if (targets.empty()) return;
+        const auto result = service->Latest();
+        if (!result || result->gridId != gridId) return;
         for (const auto& path : result->paths) {
             const PathTargetSpec* spec = nullptr;
             for (const auto& t : targets)
                 if (t.key == path.key) spec = &t;
             if (!spec) continue;  // no longer wanted
-            const ImU32 color = cfg.PathMulticolor ? PaletteColor(path.key) : spec->color;
-
-            // Join the live player to the path, past the waypoints already walked.
-            const auto& pts = path.points;
-            size_t nearest = 0;
-            float best = 1e30f;
-            for (size_t i = 0; i < pts.size(); ++i) {
-                const float dx = pts[i].x - px, dy = pts[i].y - py, d = dx * dx + dy * dy;
-                if (d < best) {
-                    best = d;
-                    nearest = i;
-                }
-            }
-            ImVec2 prev;
-            bool prevValid = project(px, py, prev);
-            for (size_t i = nearest + 1; i <= pts.size(); ++i) {
-                const bool last = i == pts.size();
-                ImVec2 cur;  // the last point is the target itself, not its snapped cell
-                const bool valid = last ? project(spec->gridX, spec->gridY, cur)
-                                        : project(static_cast<float>(pts[i].x), static_cast<float>(pts[i].y), cur);
-                if (prevValid && valid) {
-                    dl->AddLine(prev, cur, IM_COL32(0, 0, 0, 150), thickness + 2.f);
-                    dl->AddLine(prev, cur, color, thickness);
-                } else if (prevValid && !large) {
-                    break;  // left the minimap: the rest is off it too
-                }
-                prev = cur;
-                prevValid = valid;
-            }
+            paint.Line(JoinPlayer(px, py, path.points, spec), cfg.PathMulticolor ? PaletteColor(path.key) : spec->color);
         }
     }
 
@@ -116,6 +112,119 @@ public:
     }
 
 private:
+    struct GridPoint {
+        float x, y;
+    };
+
+    // Projects grid points, splits the line where it leaves the map, and draws it with arrows.
+    struct Painter {
+        ImDrawList* dl;
+        PluginSDK::Context* ctx;
+        const PluginSDK::Snapshot& snap;
+        const MapLayerProjection* largeMapProj;
+        bool large;
+        bool arrows;
+
+        bool Project(float gx, float gy, ImVec2& out) const {
+            const ProjectedScreen s =
+                large ? ProjectGridLargeMapLayer(*largeMapProj, ctx, snap, gx, gy, 0.f, MapLayerSubject::Terrain)
+                      : ProjectGridToMiniMapScreen(ctx, snap, gx, gy, TerrainHeightAtGrid(ctx, gx, gy), 6.f);
+            out = ImVec2(s.sx, s.sy);
+            return s.valid;
+        }
+
+        void Line(const std::vector<GridPoint>& pts, ImU32 color) const {
+            const float thickness = large ? 2.5f : 2.f;
+            std::vector<RadarPath::Vec2> run;
+            auto flush = [&] {
+                for (size_t i = 0; i + 1 < run.size(); ++i) {
+                    const ImVec2 a(run[i].x, run[i].y), b(run[i + 1].x, run[i + 1].y);
+                    dl->AddLine(a, b, IM_COL32(0, 0, 0, 150), thickness + 2.f);
+                    dl->AddLine(a, b, color, thickness);
+                }
+                if (arrows) {
+                    // 28 px apart, drifting 30 px a second toward the target.
+                    const float phase = static_cast<float>(ImGui::GetTime()) * 30.f;
+                    for (const auto& a : RadarPath::ArrowsAlong(run, 28.f, phase)) Chevron(a, color);
+                }
+                run.clear();
+            };
+            for (const auto& p : pts) {
+                ImVec2 s;
+                if (Project(p.x, p.y, s)) {
+                    run.push_back({s.x, s.y});
+                } else if (!run.empty()) {
+                    flush();
+                    if (!large) break;  // left the minimap: the rest is off it too
+                }
+            }
+            flush();
+        }
+
+        void Chevron(const RadarPath::Arrow& a, ImU32 color) const {
+            const float size = large ? 5.f : 4.f;
+            const ImVec2 tip(a.pos.x + a.dir.x * size, a.pos.y + a.dir.y * size);
+            const ImVec2 back(a.pos.x - a.dir.x * size, a.pos.y - a.dir.y * size);
+            const ImVec2 side(-a.dir.y * size, a.dir.x * size);
+            const ImVec2 l(back.x + side.x, back.y + side.y), r(back.x - side.x, back.y - side.y);
+            dl->AddTriangleFilled(tip, l, r, IM_COL32(0, 0, 0, 170));
+            const ImVec2 l2(back.x + side.x * 0.6f, back.y + side.y * 0.6f), r2(back.x - side.x * 0.6f, back.y - side.y * 0.6f);
+            dl->AddTriangleFilled(tip, l2, r2, color);
+        }
+
+        void Stop(RadarPath::Cell c, size_t number) const {
+            ImVec2 s;
+            if (!Project(static_cast<float>(c.x), static_cast<float>(c.y), s)) return;
+            const float r = large ? 7.f : 5.5f;
+            dl->AddCircleFilled(s, r, IM_COL32(0, 0, 0, 190));
+            dl->AddCircle(s, r, kRouteColor, 0, 1.5f);
+            char label[8];
+            std::snprintf(label, sizeof(label), "%zu", number);
+            const ImVec2 size = ImGui::CalcTextSize(label);
+            const float scale = large ? 0.8f : 0.65f;
+            dl->AddText(nullptr, ImGui::GetFontSize() * scale,
+                        ImVec2(s.x - size.x * scale * 0.5f, s.y - size.y * scale * 0.5f), IM_COL32_WHITE, label);
+        }
+    };
+
+    // The live player, then the path past the waypoints already walked; with a target, the last
+    // point is the target itself rather than its snapped cell.
+    // Only points before searchEnd count as "walked", so a route that loops back past the player
+    // is not cut short.
+    static std::vector<GridPoint> JoinPlayer(float px, float py, const std::vector<RadarPath::Cell>& pts,
+                                             const PathTargetSpec* target, size_t searchEnd = SIZE_MAX) {
+        std::vector<GridPoint> out{{px, py}};
+        if (pts.empty()) return out;
+        size_t nearest = 0;
+        float best = 1e30f;
+        for (size_t i = 0; i < pts.size() && i < searchEnd; ++i) {
+            const float dx = pts[i].x - px, dy = pts[i].y - py, d = dx * dx + dy * dy;
+            if (d < best) {
+                best = d;
+                nearest = i;
+            }
+        }
+        for (size_t i = nearest + 1; i < pts.size(); ++i)
+            out.push_back({static_cast<float>(pts[i].x), static_cast<float>(pts[i].y)});
+        if (target) {
+            if (out.size() > 1) out.back() = {target->gridX, target->gridY};
+            else out.push_back({target->gridX, target->gridY});
+        }
+        return out;
+    }
+
+    bool EnsureGrid(const PluginSDK::WalkableGridHandle& grid, const PluginSDK::Snapshot& snap) {
+        if (!grid.Valid() || !snap.Player.IsValid) return false;
+        if (!service) service = std::make_unique<RadarPath::PathService>();
+        if (grid.Data() != gridData) {
+            gridData = grid.Data();
+            service->SetGrid(std::vector<uint8_t>(grid.Data(), grid.Data() + grid.SizeBytes()), grid.Width(),
+                             grid.Height(), ++gridId);
+            gate.Reset();
+        }
+        return true;
+    }
+
     static RadarPath::Cell ToCell(float gx, float gy) {
         return {static_cast<int>(std::lround(gx)), static_cast<int>(std::lround(gy))};
     }
@@ -125,6 +234,12 @@ private:
     const uint8_t* gridData = nullptr;
     uint64_t gridId = 0;
     std::vector<PathTargetSpec> targets;
+
+    bool routeWanted = false;
+    std::chrono::steady_clock::time_point routeSentAt{};
+    RadarPath::Cell routeFrom;
+    size_t routeDeposits = 0;
+    uint64_t routeGridId = 0;
 };
 
 } // namespace RadarRender

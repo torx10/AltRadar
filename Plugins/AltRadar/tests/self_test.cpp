@@ -4,6 +4,7 @@
 #include <ctime>
 #ifndef _WIN32
 // Map the MSVC-only functions the data code uses, so this also runs on Linux.
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <thread>
@@ -15,6 +16,7 @@
 #include "data/DisplayRulesStore.h"
 #include "data/IconTables.h"
 #include "data/PathField.h"
+#include "data/PathArrows.h"
 #include "data/PathService.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
@@ -26,6 +28,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <string>
 
 namespace fs = std::filesystem;
 using namespace RadarData;
@@ -668,6 +671,61 @@ static void TestDrawPathSaved(const fs::path& pluginDir) {
     assert(again.targets.size() == 1 && again.targets[0].look.drawPath);
 }
 
+static void TestPathArrows() {
+    using namespace RadarPath;
+    // An L: 100 px right, then 100 px down. Arrows every 40 px from 10 px in.
+    const auto arrows = ArrowsAlong({{0, 0}, {100, 0}, {100, 100}}, 40.f, 10.f);
+    assert(arrows.size() == 5);  // at 10, 50, 90 | 130, 170
+    assert(std::fabs(arrows[0].pos.x - 10.f) < 1e-3f && arrows[0].dir.x == 1.f);
+    assert(std::fabs(arrows[3].pos.y - 30.f) < 1e-3f && arrows[3].dir.y == 1.f);  // turned the corner
+    // A larger phase moves every arrow along the path (they flow toward the end).
+    const auto later = ArrowsAlong({{0, 0}, {100, 0}}, 40.f, 25.f);
+    assert(std::fabs(later[0].pos.x - 25.f) < 1e-3f);
+    assert(ArrowsAlong({{0, 0}}, 40.f, 0.f).empty());
+}
+
+static void TestWispRoute() {
+    using namespace RadarPath;
+    // A 120-cell open strip (clusters are judged in 30-cell blocks) with a walled-off pocket.
+    std::vector<std::string> rows(5, std::string(120, '.'));
+    for (int x = 100; x <= 104; ++x) rows[0][x] = rows[2][x] = '#';
+    rows[1][100] = rows[1][104] = '#';
+    const Grid g = GridFrom({rows[0].c_str(), rows[1].c_str(), rows[2].c_str(), rows[3].c_str(), rows[4].c_str()});
+    // 30 cells either way: one deposit on the left, a cluster of three on the right.
+    std::vector<Deposit> ds = {{{30, 3}, 1.f},                                  // alone
+                               {{90, 3}, 1.f}, {{92, 4}, 1.f}, {{94, 3}, 1.f},  // a cluster
+                               {{102, 1}, 5.f},                                 // walled off: never a stop
+                               {{60, 0}, 0.f}};                                 // kind weight 0: skipped
+    const auto route = PlanRoute(g, {60, 3}, ds, 10);
+    assert(!route.stops.empty() && route.stops.front().x >= 90);  // the cluster first
+    for (const auto& s : route.stops) {
+        assert(!(s == (Cell{102, 1})) && !(s == (Cell{60, 0})));
+    }
+    for (size_t i = 0; i + 1 < route.points.size(); ++i) assert(HasClearLine(g, route.points[i], route.points[i + 1]));
+    // Every stop is on the walk, in order.
+    size_t at = 0;
+    for (const auto& s : route.stops) {
+        while (at < route.points.size() && !(route.points[at] == s)) ++at;
+        assert(at < route.points.size());
+    }
+    // The cluster is one stop (deposits within 4 cells are taken together), then the lone one.
+    assert(route.stops.size() == 2 && route.stops.back() == (Cell{30, 3}));
+
+    // The worker plans it too, and drops it on an area change.
+    std::vector<uint8_t> packed((static_cast<size_t>(g.width) + 1) / 2 * g.height, 0);
+    for (int y = 0; y < g.height; ++y)
+        for (int x = 0; x < g.width; ++x)
+            packed[static_cast<size_t>(y) * ((g.width + 1) / 2) + x / 2] |= static_cast<uint8_t>(g.At(x, y) << ((x & 1) * 4));
+    PathService service;
+    service.SetGrid(packed, g.width, g.height, 1);
+    service.RequestRoute({60, 3}, ds, 10);
+    std::shared_ptr<const RouteResult> r;
+    for (int i = 0; i < 400 && !(r = service.LatestRoute()); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    assert(r && r->gridId == 1 && r->route.stops.size() == 2);
+    service.SetGrid(packed, g.width, g.height, 2);
+    assert(!service.LatestRoute());
+}
+
 int main() {
     const auto dir = fs::temp_directory_path() / "altradar_self_test";
     fs::remove_all(dir);
@@ -692,6 +750,8 @@ int main() {
     TestPathField();
     TestPathService();
     TestDrawPathSaved(dir / "plugin10");
+    TestPathArrows();
+    TestWispRoute();
     TestWildwoodRoomTargets(dir / "plugin9");
 
     fs::remove_all(dir);

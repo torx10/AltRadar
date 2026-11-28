@@ -424,6 +424,25 @@ inline void DrawGeneralTab(RadarData::RadarConfig& cfg, UiState& ui,
                               "every sleeping entity of the map, so leave it off if frames get slow.");
         ImGui::Checkbox("Wisp counter", &cfg.ShowWispCounter);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Azmeri wisp deposits: large 100%%, medium 85%%, small 70%%.");
+        ImGui::BeginDisabled(!cfg.EnablePathFinder);
+        ImGui::Checkbox("Wisp harvest route", &cfg.WispRoute);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("A numbered walking route through the area's wisp deposits, picking the deposit\n"
+                              "worth the most per step (kind weight x size, more in dense clusters).\n"
+                              "Needs Enable PathFinder (Landmarks tab). Re-planned at most every 2 seconds.");
+        if (cfg.WispRoute) {
+            ImGui::Indent(12.f);
+            ImGui::SetNextItemWidth(160.f);
+            ImGui::SliderInt("Route stops", &cfg.WispRouteStops, 2, 48);
+            static constexpr const char* kWispKinds[] = {"Vivid weight", "Primal weight", "Wild weight", "Sacred weight"};
+            for (size_t i = 0; i < 4; ++i) {
+                ImGui::SetNextItemWidth(160.f);
+                ImGui::SliderFloat(kWispKinds[i], &cfg.WispRouteWeights[i], 0.f, 5.f, "%.1f");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 leaves this kind out of the route.");
+            }
+            ImGui::Unindent(12.f);
+        }
+        ImGui::EndDisabled();
         ImGui::Unindent(12.f);
     }
     ImGui::Spacing();
@@ -2530,6 +2549,9 @@ inline void DrawLandmarksTab(RadarData::RadarConfig& cfg, RadarData::TargetDatab
     ImGui::BeginDisabled(!cfg.EnablePathFinder);
     ImGui::Checkbox("Multicolor", &cfg.PathMulticolor);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Give each path its own colour instead of its target's.");
+    ImGui::SameLine(0.f, 8.f);
+    ImGui::Checkbox("Animated arrows", &cfg.PathArrows);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Arrows flow along paths and the wisp route toward where they lead.");
     ImGui::EndDisabled();
 
     if (ImGui::Button("Add Landmark from Map", ImVec2(0, 0))) {

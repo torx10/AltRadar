@@ -7,6 +7,7 @@
 // kept, so a moving player never queues up stale work. No game calls happen on the worker.
 
 #include "PathField.h"
+#include "WispRoute.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -37,6 +38,11 @@ struct PathResult {
 // When DrawUI sends a new request. A changed area or target set goes at once; a target that moved
 // (a monster, a runeshape) at most every 250 ms; the player walking away from where the field was
 // built at most every 500 ms. In between, the drawing joins the live player to the existing path.
+struct RouteResult {
+    uint64_t gridId = 0;
+    Route route;
+};
+
 class RequestGate {
 public:
     static constexpr int kPlayerMoveCells = 25;
@@ -100,6 +106,7 @@ public:
             m_pendingGrid = PendingGrid{std::move(packed), width, height, gridId};
             m_lastGridId = gridId;
             m_result.reset();  // paths of the old area are meaningless now
+            m_route.reset();
         }
         m_wake.notify_all();
     }
@@ -117,9 +124,23 @@ public:
         return m_result;
     }
 
+    // A harvest route from the player through up to maxStops deposits (WispRoute.h).
+    void RequestRoute(Cell player, std::vector<Deposit> deposits, int maxStops) {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_routeRequest = RouteReq{player, std::move(deposits), maxStops};
+        }
+        m_wake.notify_all();
+    }
+
+    std::shared_ptr<const RouteResult> LatestRoute() const {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_route;
+    }
+
     bool Busy() const {
         std::lock_guard<std::mutex> lock(m_mutex);
-        return m_working || m_request.has_value() || m_pendingGrid.has_value();
+        return m_working || m_request.has_value() || m_routeRequest.has_value() || m_pendingGrid.has_value();
     }
 
 private:
@@ -133,6 +154,11 @@ private:
         Cell player;
         std::vector<PathTarget> targets;
     };
+    struct RouteReq {
+        Cell player;
+        std::vector<Deposit> deposits;
+        int maxStops = 0;
+    };
 
     void Run() {
         Grid grid;
@@ -141,20 +167,24 @@ private:
         while (true) {
             std::optional<PendingGrid> newGrid;
             std::optional<Req> req;
+            std::optional<RouteReq> routeReq;
             {
                 std::unique_lock<std::mutex> lock(m_mutex);
                 m_working = false;
-                m_wake.wait(lock, [&] { return m_stop || m_pendingGrid || m_request; });
+                m_wake.wait(lock, [&] { return m_stop || m_pendingGrid || m_request || m_routeRequest; });
                 if (m_stop) return;
                 newGrid.swap(m_pendingGrid);
                 req.swap(m_request);
+                routeReq.swap(m_routeRequest);
                 m_working = true;
             }
             if (newGrid) {
                 grid = DecodeWalkable(newGrid->packed.data(), newGrid->packed.size(), newGrid->width, newGrid->height);
                 gridId = newGrid->id;
             }
-            if (!req || grid.width == 0) continue;
+            if (grid.width == 0) continue;
+            if (routeReq) PlanRouteFor(grid, gridId, *routeReq);
+            if (!req) continue;
 
             auto result = std::make_shared<PathResult>();
             result->gridId = gridId;
@@ -178,6 +208,22 @@ private:
         }
     }
 
+    void PlanRouteFor(const Grid& grid, uint64_t gridId, const RouteReq& rr) {
+        auto result = std::make_shared<RouteResult>();
+        result->gridId = gridId;
+        Cell start;
+        if (NearestWalkable(grid, rr.player.x, rr.player.y, kSnapRadius, start)) {
+            std::vector<Deposit> snapped;
+            for (const auto& d : rr.deposits) {
+                Cell c;
+                if (NearestWalkable(grid, d.cell.x, d.cell.y, kSnapRadius, c)) snapped.push_back({c, d.value});
+            }
+            result->route = PlanRoute(grid, start, snapped, rr.maxStops);
+        }
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (gridId == m_lastGridId) m_route = std::move(result);
+    }
+
     mutable std::mutex m_mutex;
     std::condition_variable m_wake;
     bool m_stop = false;
@@ -185,6 +231,8 @@ private:
     std::optional<PendingGrid> m_pendingGrid;
     std::optional<Req> m_request;
     std::shared_ptr<const PathResult> m_result;
+    std::optional<RouteReq> m_routeRequest;
+    std::shared_ptr<const RouteResult> m_route;
     uint64_t m_lastGridId = 0;  // the grid the UI side set last
     std::thread m_worker;  // last: starts after every other member exists
 };

@@ -35,6 +35,12 @@ struct EntityDrawCache {
 
     std::vector<RadarData::EntityDrawCmd> cmds;
     std::array<int, 5> wispCounts{};  // drawn wisp deposits by RadarData::WispKindIndex
+    struct WispDeposit {
+        float gridX = 0.f, gridY = 0.f;
+        int kind = 4;      // RadarData::WispKindIndex
+        float size = 1.f;  // RadarData::WispSizeScale
+    };
+    std::vector<WispDeposit> wispDeposits;  // for the harvest route
     // Monster mods by entity address, re-read once a second: the spirit rules read every
     // monster's mods, and mods rarely change (a possession is caught within a second).
     // shortcut: an address reused by a new entity in the same area keeps the old mods for up to
@@ -51,6 +57,7 @@ struct EntityDrawCache {
     void Clear() {
         cmds.clear();
         wispCounts.fill(0);
+        wispDeposits.clear();
         modCache.clear();
         remembered.clear();
         liveRememberedKeys.clear();
@@ -136,6 +143,7 @@ struct EntityDrawCache {
                  const RadarData::IconTables& icons) {
         cmds.clear();
         wispCounts.fill(0);
+        wispDeposits.clear();
         liveRememberedKeys.clear();
         const auto now = std::chrono::steady_clock::now();
         const MonsterModsLookup modsLookup = [&](const PluginSDK::Entity& e) -> const std::vector<PluginSDK::MonsterMod>& {
@@ -192,8 +200,11 @@ struct EntityDrawCache {
                 const std::string model = ctx && e.Components.Animated
                                               ? ctx->Components.ReadAnimated(e.Components.Animated).Path
                                               : std::string{};
-                ++wispCounts[static_cast<size_t>(RadarData::WispKindIndex(model))];
-                if (cfg.ScaleWispsBySize) cmd.markerSize *= RadarData::WispSizeScale(model);
+                const int kind = RadarData::WispKindIndex(model);
+                const float size = RadarData::WispSizeScale(model);
+                ++wispCounts[static_cast<size_t>(kind)];
+                wispDeposits.push_back({e.GridPositionX, e.GridPositionY, kind, size});
+                if (cfg.ScaleWispsBySize) cmd.markerSize *= size;
             }
             if (marker.useRuneshapeColor && e.Id != 0) {
                 if (const auto it = runeshapeColors.find(e.Id); it != runeshapeColors.end())

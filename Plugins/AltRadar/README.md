@@ -1,6 +1,6 @@
 # Alt Radar — POE2Fixer Radar Fork
 
-Self-contained radar overlay for Path of Exile 2: walkable terrain map, entity icons, and POI labels. This fork stays distinct from the official POE2Fixer Radar release. **No pathfinder / path lines.**
+Self-contained radar overlay for Path of Exile 2: walkable terrain map, entity icons, POI labels and a pathfinder. This fork stays distinct from the official POE2Fixer Radar release.
 
 Current version: **AltRadar v0.1.0**
 
@@ -55,7 +55,11 @@ Open the Plugins tab → **Alt Radar** → three tabs:
   name or "Player", text size, optionally yourself)
 - **Azmeri wisps** — deposits by kind (Vivid, Primal, Wild, Sacred) scaled by size, far deposits in
   the Wildwood and Flotsam, a per-kind counter, Wildwood fuel and light, free wisps, and possessed
-  or spirit-touched monsters by tier
+  or spirit-touched monsters by tier; optionally a numbered **harvest route** through the deposits
+  (weights per kind, 0 leaves a kind out; needs the PathFinder)
+- **PathFinder** (Objects tab) — the walking route to every landmark and room target with Draw Path
+  ticked, and to the best Runeshape; one colour per target or Multicolor, with animated arrows.
+  Paths are computed on a worker thread, so they never slow the frame
 - **Display Rules** — generated vector marker rules and sizes; rules can also match an entity's
   model (`Model`), which is how the Vaal, Ezomyte, Ventor's and Etched Beetle strongboxes are told apart
 - **Objects** — landmarks by area, Add POI/Entity from map

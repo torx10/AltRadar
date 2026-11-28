@@ -222,6 +222,10 @@ struct RadarConfig {
     bool  EnablePathFinder = true;     // draw the way to targets marked Draw Path
     bool  PathMulticolor = false;      // a distinct colour per path instead of the target's
     bool  RuneShapePathToBest = false; // path to the best-weighted Runeshape(s)
+    bool  PathArrows = true;           // animated arrows along paths and the wisp route
+    bool  WispRoute = false;           // harvest route through the area's wisp deposits
+    int   WispRouteStops = 16;
+    std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip
     bool  ShowImportantPOI = true;
     bool  DrawPoiIcons = false;
     bool  EnablePOIBackground = true;
@@ -336,6 +340,13 @@ struct RadarConfig {
         EntityUpdateIntervalMs = std::clamp(j.value("EntityUpdateIntervalMs", EntityUpdateIntervalMs), 0, 250);
         ShowWispCounter = j.value("ShowWispCounter", ShowWispCounter);
         EnablePathFinder = j.value("EnablePathFinder", EnablePathFinder);
+        PathArrows = j.value("PathArrows", PathArrows);
+        WispRoute = j.value("WispRoute", WispRoute);
+        WispRouteStops = std::clamp(j.value("WispRouteStops", WispRouteStops), 2, 48);
+        if (j.contains("WispRouteWeights") && j["WispRouteWeights"].is_array() && j["WispRouteWeights"].size() == 4)
+            for (size_t i = 0; i < 4; ++i)
+                if (j["WispRouteWeights"][i].is_number())
+                    WispRouteWeights[i] = std::clamp(j["WispRouteWeights"][i].get<float>(), 0.f, 5.f);
         PathMulticolor = j.value("PathMulticolor", PathMulticolor);
         ShowImportantPOI = j.value("ShowImportantPOI", ShowImportantPOI);
         DrawPoiIcons = j.value("DrawPoiIcons", DrawPoiIcons);
@@ -426,6 +437,10 @@ struct RadarConfig {
         j["EntityUpdateIntervalMs"] = EntityUpdateIntervalMs;
         j["ShowWispCounter"] = ShowWispCounter;
         j["EnablePathFinder"] = EnablePathFinder;
+        j["PathArrows"] = PathArrows;
+        j["WispRoute"] = WispRoute;
+        j["WispRouteStops"] = WispRouteStops;
+        j["WispRouteWeights"] = WispRouteWeights;
         j["PathMulticolor"] = PathMulticolor;
         j["RuneShapePathToBest"] = RuneShapePathToBest;
         j["RuneShapeShowWeights"] = RuneShapeShowWeights;
