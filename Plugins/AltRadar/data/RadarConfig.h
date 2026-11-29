@@ -231,6 +231,7 @@ struct RadarConfig {
     int   PathGroundRange = 250;       // cells of each path drawn on the ground
     bool  PathBeacons = true;          // a light pillar on each target in view (ground paths)
     ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
+    bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
     bool  WispRoute = false;           // harvest route through the area's wisp deposits
     int   WispRouteStops = 16;
     std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip
@@ -356,6 +357,7 @@ struct RadarConfig {
         PathArrowSpeed = std::clamp(j.value("PathArrowSpeed", PathArrowSpeed), 0, 120);
         PathGroundRange = std::clamp(j.value("PathGroundRange", PathGroundRange), 60, 500);
         PathBeacons = j.value("PathBeacons", PathBeacons);
+        QuestLogDebug = j.value("QuestLogDebug", QuestLogDebug);
         readColor("WispRouteColor", WispRouteColor);
         WispRoute = j.value("WispRoute", WispRoute);
         WispRouteStops = std::clamp(j.value("WispRouteStops", WispRouteStops), 2, 48);
@@ -461,6 +463,7 @@ struct RadarConfig {
         j["PathArrowSpeed"] = PathArrowSpeed;
         j["PathGroundRange"] = PathGroundRange;
         j["PathBeacons"] = PathBeacons;
+        j["QuestLogDebug"] = QuestLogDebug;
         j["WispRouteColor"] = {WispRouteColor.x, WispRouteColor.y, WispRouteColor.z, WispRouteColor.w};
         j["WispRoute"] = WispRoute;
         j["WispRouteStops"] = WispRouteStops;

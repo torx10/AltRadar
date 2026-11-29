@@ -80,6 +80,12 @@ Open the Plugins tab → **Alt Radar**:
 - **Room Targets** (Objects tab, Add Room from Map) — a marker at the centre of every room whose
   name matches a pattern, for one area or every area of its category (Acts or Endgame); saved in
   `config/targets/rooms.json`; ships with the Viridian Wildwood's feature rooms
+- **Quest Log (Debug)** — off by default and experimental: reads your character's quest flags from
+  the game's memory (read-only, once a second, through POE2Fixer's guarded reads) and shows each
+  quest's current step from the game's own quest tables, with a copyable report. The SDK has no quest
+  service, so the offsets are borrowed (immo-poe, GameHelper2) and can stop matching after a patch;
+  every hop is checked, a read only counts when the tutorial flags line up, and a failure is shown
+  rather than guessed. Regenerate the tables with `scripts/gen_quest_data.py` after a quest patch
 - **Ignore** — entities that are never drawn (`config/targets/ignore.json`): add by pattern or
   from the map, switch or delete entries
 

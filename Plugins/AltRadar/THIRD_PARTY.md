@@ -17,6 +17,9 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | [FurkanCodes/POE2Radar](https://github.com/FurkanCodes/POE2Radar), [VanviroDev/POE2Radar](https://github.com/VanviroDev/POE2Radar), [NattKh/POE2Radar](https://github.com/NattKh/POE2Radar) | MIT | Idea: paths drawn on the ground with a destination beacon | `render/PathOverlay.h` |
 | [Gordin/GameHelper2](https://github.com/Gordin/GameHelper2) | No licence file | Idea: hide a path once its target is reached | `render/PathOverlay.h` |
 | [devklex/ThreatSense](https://github.com/devklex/ThreatSense) | No licence file | Idea: mark rares with dangerous affixes (the affix list is our own, from the PoE2 data) | `config/display_rules.json` |
+| [immo0815/immo-poe](https://github.com/immo0815/immo-poe) | MIT | The quest-flag pointer chain, the 9-byte record format and its guards, and how a quest's current step is picked (`docs/reading-quest-steps.md`, `schema/poe2.offsets.json`) | `data/QuestLog.h` |
+| [Gordin/GameHelper2](https://github.com/Gordin/GameHelper2) `GameOffsets` | No licence file | The 0.5.5g AreaInstance layout (PlayerInfo at 0x5B8) | `data/QuestLog.h` |
+| repoe-fork/dat-export `Quest`, `QuestStates`, `QuestFlags` | No licence file (game data © Grinding Gear Games) | The quest tables, generated into a header | `data/QuestData.h`, `scripts/gen_quest_data.py` |
 | [POEFixer/FixerWiki](https://github.com/POEFixer/FixerWiki) | No licence file | Feature reference for the official Radar | — |
 
 ## Campaign guide candidates (not used yet)

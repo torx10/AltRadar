@@ -18,6 +18,7 @@
 #include "data/PathField.h"
 #include "data/PathArrows.h"
 #include "data/PathService.h"
+#include "data/QuestLog.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
 #include "data/RoomTargets.h"
@@ -848,6 +849,155 @@ static void TestWalkableMask() {
     assert(segs.size() == 4);
 }
 
+// Game memory for the quest-flag reader: address ranges with bytes; a read outside them fails,
+// as the host's guarded read does for a bad address.
+struct FakeMemory {
+    std::vector<std::pair<uintptr_t, std::vector<uint8_t>>> blocks;
+    uint8_t* At(uintptr_t addr, size_t size) {
+        for (auto& [base, bytes] : blocks)
+            if (addr >= base && addr + size <= base + bytes.size()) return bytes.data() + (addr - base);
+        blocks.push_back({addr & ~uintptr_t{0xFFF}, std::vector<uint8_t>(0x2000)});
+        return At(addr, size);
+    }
+    void Ptr(uintptr_t addr, uint64_t value) { std::memcpy(At(addr, 8), &value, 8); }
+    bool Read(uintptr_t addr, void* out, size_t size) const {
+        for (const auto& [base, bytes] : blocks)
+            if (addr >= base && addr + size <= base + bytes.size()) {
+                std::memcpy(out, bytes.data() + (addr - base), size);
+                return true;
+            }
+        return false;
+    }
+    // The chain from a "Game States" static at 0x100000 to a QuestFlagSet holding `records`.
+    void Chain(const RadarQuest::ChainOffsets& o, const std::vector<std::pair<uint8_t, uint64_t>>& records,
+               uintptr_t serverData = 0x500000) {
+        Ptr(0x100000, 0x200000);                       // static -> GameState
+        Ptr(0x200000 + o.inGameState, 0x300000);       // -> InGameState
+        Ptr(0x300000 + o.areaInstance, 0x400000);      // -> AreaInstance
+        Ptr(0x400000 + o.serverData, serverData);      // PlayerInfo's first qword: ServerData
+        Ptr(serverData + o.flagOwner, serverData + 0x10000);
+        Ptr(serverData + 0x10000 + o.flagSet, serverData + 0x20000);
+        const uintptr_t begin = serverData + 0x30000;
+        Ptr(serverData + 0x20000 + o.flagSet * 0 + o.records, begin);
+        Ptr(serverData + 0x20000 + o.records + 8, begin + 9 * records.size());
+        for (size_t i = 0; i < records.size(); ++i) {
+            uint8_t* rec = At(begin + i * 9, 9);
+            rec[0] = records[i].first;
+            std::memcpy(rec + 1, &records[i].second, 8);
+        }
+    }
+};
+
+static void TestQuestLog() {
+    using namespace RadarQuest;
+    const uint32_t proof = QuestLogReader::proofRow();
+    assert(proof == 11 && FlagRow("EnteredHideout") == 46);  // the export's rows match the game's (immo-poe)
+    const uint64_t tutorials = (1ull << 11) | (1ull << 22) | (1ull << 46);
+    const ChainOffsets expected;
+    const uint32_t known = RadarQuestData::kFlagCount;
+    auto reader = [](FakeMemory& m) { return ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); }); };
+
+    // A good read: chunk c bit b is row c*64+b, records may straddle the 8-byte grid.
+    FakeMemory mem;
+    mem.Chain(expected, {{0, tutorials}, {0x1B, 1ull << 3}});
+    FlagRead r = ReadFlags(reader(mem), 0x100000, expected, known);
+    assert(r.status == ReadStatus::Ok && r.records == 2 && r.hops.size() == 7);
+    assert((r.rows == std::vector<uint32_t>{11, 22, 46, 0x1B * 64 + 3}));
+    ChainOffsets found;
+    assert(FindFlags(reader(mem), 0x100000, expected, known, proof, found).status == ReadStatus::Ok && found == expected);
+
+    // Every failure is reported, never guessed: no root, a broken hop, bad records.
+    assert(ReadFlags(reader(mem), 0, expected, known).status == ReadStatus::NoRoot);
+    FakeMemory broken = mem;
+    broken.Ptr(0x300000 + expected.areaInstance, 0);
+    assert(ReadFlags(reader(broken), 0x100000, expected, known).status == ReadStatus::BadPointer);
+    FakeMemory unordered;
+    unordered.Chain(expected, {{5, 1}, {2, 1}});
+    assert(ReadFlags(reader(unordered), 0x100000, expected, known).status == ReadStatus::BadRecords);
+    FakeMemory odd = mem;
+    odd.Ptr(0x500000 + 0x20000 + expected.records + 8, 0x500000 + 0x30000 + 10);  // 10 bytes: not 9-byte records
+    assert(ReadFlags(reader(odd), 0x100000, expected, known).status == ReadStatus::BadRecords);
+    FakeMemory huge = mem;
+    huge.Ptr(0x500000 + 0x20000 + expected.records + 8, 0x500000 + 0x30000 + 9ull * 100000000);
+    assert(ReadFlags(reader(huge), 0x100000, expected, known).status == ReadStatus::BadRecords);
+    FakeMemory far;
+    far.Chain(expected, {{0, tutorials}, {250, 1}});  // past any flag table
+    assert(ReadFlags(reader(far), 0x100000, expected, known).status == ReadStatus::BadRecords);
+
+    // A patch moved ServerData by 8: found, and reported as corrected.
+    ChainOffsets moved = expected;
+    moved.serverData += 8;
+    FakeMemory drift;
+    drift.Chain(moved, {{0, tutorials}});
+    assert(ReadFlags(reader(drift), 0x100000, expected, known).status != ReadStatus::Ok);
+    assert(FindFlags(reader(drift), 0x100000, expected, known, proof, found).status == ReadStatus::Ok);
+    assert(found == moved);
+
+    // A look-alike vector at the expected offset without the proof flag is refused; the real
+    // one 8 bytes on is taken.
+    FakeMemory decoy;
+    decoy.Chain(moved, {{0, tutorials}});
+    decoy.Chain(expected, {{3, 0xFF}}, 0x900000);
+    decoy.Ptr(0x400000 + moved.serverData, 0x500000);  // Chain() above overwrote nothing here; keep the real one
+    assert(FindFlags(reader(decoy), 0x100000, expected, known, proof, found).status == ReadStatus::Ok && found == moved);
+    FakeMemory onlyDecoy;
+    onlyDecoy.Chain(expected, {{3, 0xFF}});
+    assert(FindFlags(reader(onlyDecoy), 0x100000, expected, known, proof, found).status != ReadStatus::Ok);
+
+    // The root may be the GameState itself rather than the static that holds it.
+    assert(FindFlags(reader(mem), 0x200000, expected, known, proof, found).status == ReadStatus::Ok);
+    assert(found.rootDerefs == 0);
+
+    // The reader: once a second while on, reset when off, per character, and lost flags are noticed.
+    QuestLogReader log;
+    auto t = QuestLogReader::Clock::now();
+    auto root = [] { return uintptr_t{0x100000}; };
+    log.Update(reader(mem), root, true, "A", t);
+    assert(log.Get().any && log.Has(46) && !log.Get().corrected);
+    FakeMemory fewer;
+    fewer.Chain(expected, {{0, (1ull << 11) | (1ull << 22)}});
+    log.Update(reader(fewer), root, true, "A", t + std::chrono::milliseconds(500));
+    assert(log.Has(46));  // not a second yet
+    log.Update(reader(fewer), root, true, "A", t + std::chrono::seconds(2));
+    assert(log.Get().cleared == 2 && !log.Has(46));  // lost rows 46 and 0x1B*64+3
+    log.Update(reader(fewer), root, true, "B", t + std::chrono::seconds(4));
+    assert(log.Get().cleared == 0 && log.Get().character == "B");
+    log.Update(reader(mem), root, false, "B", t + std::chrono::seconds(6));
+    assert(!log.Get().any && log.Get().last.status == ReadStatus::Off);
+    QuestLogReader none;
+    none.Update(reader(mem), [] { return uintptr_t{0}; }, true, "A", t);
+    assert(!none.Get().any && none.Get().last.status == ReadStatus::NoRoot);
+
+    // Quest progress (immo-poe Part 3) on a made-up quest: Order counts down, the current step
+    // is the LAST that holds, ties keep table order, missing flags must be unset.
+    using RadarQuestData::State;
+    const RadarQuestData::Quest q[] = {{"Q", "Quest", 1}};
+    const uint16_t refs[] = {0, 1, 2, /*order 2*/ 0, /*order 1a*/ 0, 1, /*order 1b*/ 0, 3, /*order 3*/ 0, 9};
+    const State st[] = {{0, 0, 0, 3, 0, 0, "done", ""},      // order 0: A B C
+                        {0, 2, 3, 1, 0, 0, "two", ""},       // order 2: A
+                        {0, 1, 4, 2, 0, 0, "one-a", ""},     // order 1: A B
+                        {0, 1, 6, 2, 0, 0, "one-b", ""},     // order 1: A D (a branch)
+                        {0, 3, 8, 1, 9, 1, "three", ""}};    // order 3: A, but not flag 9
+    auto at = [&](std::vector<uint32_t> rows) { return QuestProgress(q, 1, st, 5, refs, rows)[0]; };
+    assert(at({}).current == -1 && !at({}).complete);
+    assert(at({0}).current == 1);                       // order 3 and order 2 hold: 2 is further
+    assert(at({0, 9}).current == 1 && at({0, 9}).holding == 1);  // order 3 needs 9 unset
+    assert(at({0, 1}).current == 2);                    // order 1a
+    assert(at({0, 1, 3}).current == 3);                 // both order-1 branches hold: the later one in table order
+    assert(at({0, 1, 2}).current == 0 && at({0, 1, 2}).complete);
+    // And on the game's own tables: The Bloated Miller.
+    auto miller = [&](std::vector<uint32_t> rows) {
+        const auto all = QuestProgress(rows);
+        for (const auto& s : all)
+            if (std::string_view(RadarQuestData::kQuests[s.quest].id) == "TheMiller") return s;
+        return QuestStep{};
+    };
+    assert(miller({}).current == -1);
+    assert(std::string_view(RadarQuestData::kStates[miller({2933}).current].message) == "Slay the Bloated Miller");
+    assert(std::string_view(RadarQuestData::kStates[miller({2933, 2934, 2890}).current].message) == "Talk to the Blacksmith");
+    assert(miller({2933, 2934, 2935, 2936}).complete);
+}
+
 int main() {
     const auto dir = fs::temp_directory_path() / "altradar_self_test";
     fs::remove_all(dir);
@@ -876,6 +1026,7 @@ int main() {
     TestPathArrows();
     TestWispRoute();
     TestWalkableMask();
+    TestQuestLog();
     TestWildwoodRoomTargets(dir / "plugin9");
 
     fs::remove_all(dir);

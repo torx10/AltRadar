@@ -2530,6 +2530,162 @@ inline void DrawPathFinderTab(RadarData::RadarConfig& cfg, RadarRender::RadarOve
     }
 }
 
+// DEBUG: the quest flags read from game memory (data/QuestLog.h), to check the reader against
+// the game before anything relies on it.
+inline const char* QuestActName(int act, char (&buf)[16]) {
+    if (act == 0) return "Other";
+    if (act == 10) return "Endgame";
+    std::snprintf(buf, sizeof(buf), "Act %d", act);
+    return buf;
+}
+
+inline std::string QuestLogReport(const RadarQuest::QuestLogReader::State& st) {
+    using namespace RadarQuest;
+    std::string out = "AltRadar quest log (debug)\n";
+    char line[256];
+    std::snprintf(line, sizeof(line), "status: %s%s%s\n", StatusName(st.last.status), st.last.why.empty() ? "" : " - ",
+                  st.last.why.c_str());
+    out += line;
+    const auto& o = st.offsets;
+    std::snprintf(line, sizeof(line),
+                  "offsets%s: derefs %d, InGameState +0x%X, AreaInstance +0x%X, ServerData +0x%X, owner +0x%X, set +0x%X, "
+                  "records +0x%X\n",
+                  st.corrected ? " (corrected)" : "", o.rootDerefs, o.inGameState, o.areaInstance, o.serverData,
+                  o.flagOwner, o.flagSet, o.records);
+    out += line;
+    for (size_t i = 0; i < st.last.hops.size() && i < std::size(kHopNames); ++i) {
+        std::snprintf(line, sizeof(line), "  %-14s 0x%llX\n", kHopNames[i], static_cast<unsigned long long>(st.last.hops[i]));
+        out += line;
+    }
+    std::snprintf(line, sizeof(line), "records %zu, flags set %zu, unknown %zu, lost since last read %zu\n", st.last.records,
+                  st.rows.size(), st.last.unknownRows, st.cleared);
+    out += line;
+    for (const char* id : {"CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
+        const uint32_t row = FlagRow(id);
+        std::snprintf(line, sizeof(line), "  %s (row %u): %s\n", id, row, HasRow(st.rows, row) ? "set" : "not set");
+        out += line;
+    }
+    for (const auto& q : QuestProgress(st.rows)) {
+        if (q.current < 0 || q.complete) continue;
+        const auto& quest = RadarQuestData::kQuests[q.quest];
+        const auto& state = RadarQuestData::kStates[q.current];
+        std::snprintf(line, sizeof(line), "  [act %d] %s: %s (order %d, %d holding)\n", quest.act, quest.name,
+                      *state.message ? state.message : state.text, state.order, q.holding);
+        out += line;
+    }
+    return out;
+}
+
+inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay) {
+    using namespace RadarQuest;
+    ImGui::TextColored(ImVec4(1.f, 0.65f, 0.2f, 1.f), "DEBUG - experimental");
+    ImGui::TextWrapped("Reads your character's quest flags straight from the game's memory: read-only, once a second, "
+                       "through POE2Fixer's guarded memory reads. The SDK has no quest service, so the memory layout "
+                       "(offsets) is borrowed from community projects (immo-poe, GameHelper2) and can stop matching after a "
+                       "game patch. When it does, this tab says so; nothing else in the radar uses it yet.");
+    ImGui::Checkbox("Read the quest log (debug)", &cfg.QuestLogDebug);
+    if (!cfg.QuestLogDebug) {
+        ImGui::TextDisabled("Off.");
+        return;
+    }
+    const auto& st = overlay.questLog.Get();
+    const bool ok = st.last.status == ReadStatus::Ok;
+
+    ImGui::SeparatorText("Reader");
+    const ImVec4 good(0.4f, 1.f, 0.5f, 1.f), bad(1.f, 0.45f, 0.35f, 1.f);
+    ImGui::TextColored(ok ? good : bad, "Status: %s", StatusName(st.last.status));
+    if (!st.last.why.empty()) ImGui::TextWrapped("%s", st.last.why.c_str());
+    if (!ok && st.any) ImGui::TextDisabled("Showing the last good read.");
+    if (st.corrected) ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "Offsets corrected from the expected ones (see below).");
+    if (st.cleared > 0)
+        ImGui::TextColored(bad, "%zu flag(s) disappeared since the read before: checking the offsets again.", st.cleared);
+    ImGui::Text("Character: %s | records %zu | flags set %zu", st.character.empty() ? "?" : st.character.c_str(),
+                st.last.records, st.rows.size());
+    if (st.last.unknownRows > 0)
+        ImGui::TextDisabled("%zu flag(s) past AltRadar's quest table (the game is newer than its data).", st.last.unknownRows);
+    if (ImGui::Button("Copy report")) ImGui::SetClipboardText(QuestLogReport(st).c_str());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copies the status, offsets, check flags and quests in progress, to paste.");
+
+    if (ImGui::TreeNode("Offsets and pointer chain")) {
+        const auto& o = st.offsets;
+        ImGui::Text("Root dereferences %d | InGameState +0x%X | AreaInstance +0x%X | ServerData +0x%X", o.rootDerefs,
+                    o.inGameState, o.areaInstance, o.serverData);
+        ImGui::Text("QuestFlagOwner +0x%X | QuestFlagSet +0x%X | records +0x%X", o.flagOwner, o.flagSet, o.records);
+        for (size_t i = 0; i < std::size(kHopNames); ++i) {
+            if (i < st.last.hops.size())
+                ImGui::Text("  %-14s 0x%llX", kHopNames[i], static_cast<unsigned long long>(st.last.hops[i]));
+            else
+                ImGui::TextDisabled("  %-14s -", kHopNames[i]);
+        }
+        ImGui::TreePop();
+    }
+
+    ImGui::SeparatorText("Check flags");
+    ImGui::TextDisabled("Flags any character past the tutorial has. Set means the read lines up with the game's flag table.");
+    for (const char* id : {"CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
+        const bool set = overlay.questLog.Has(FlagRow(id));
+        ImGui::TextColored(set ? good : ImVec4(0.7f, 0.7f, 0.7f, 1.f), "%s %s", set ? "[set]" : "[not set]", id);
+    }
+
+    ImGui::SeparatorText("Quests");
+    static int show = 0;  // 0 in progress, 1 completed, 2 all
+    ImGui::RadioButton("In progress", &show, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("Completed", &show, 1);
+    ImGui::SameLine();
+    ImGui::RadioButton("All", &show, 2);
+    if (st.rows.empty()) {
+        ImGui::TextDisabled("No flags read yet.");
+    } else if (ImGui::BeginTable("QuestLogQuests", 3,
+                                 ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY,
+                                 ImVec2(0.f, 320.f))) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("Act", ImGuiTableColumnFlags_WidthFixed, 70.f);
+        ImGui::TableSetupColumn("Quest");
+        ImGui::TableSetupColumn("Current step");
+        ImGui::TableHeadersRow();
+        for (const auto& q : QuestProgress(st.rows)) {
+            const auto& quest = RadarQuestData::kQuests[q.quest];
+            if (std::strncmp(quest.name, "[DNT", 4) == 0) continue;  // unused in the game
+            const bool inProgress = q.current >= 0 && !q.complete;
+            if ((show == 0 && !inProgress) || (show == 1 && !q.complete)) continue;
+            char act[16];
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(QuestActName(quest.act, act));
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(*quest.name ? quest.name : quest.id);
+            ImGui::TableNextColumn();
+            if (q.current < 0) {
+                ImGui::TextDisabled("not started");
+                continue;
+            }
+            const auto& state = RadarQuestData::kStates[q.current];
+            ImGui::TextUnformatted(q.complete ? "Complete" : (*state.message ? state.message : state.text));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s\n\nOrder %d, %d step(s) holding", state.text, state.order, q.holding);
+        }
+        ImGui::EndTable();
+    }
+
+    if (ImGui::TreeNode("Flags set")) {
+        static char filter[64] = "";
+        ImGui::SetNextItemWidth(220.f);
+        ImGui::InputTextWithHint("##QuestFlagFilter", "filter", filter, sizeof(filter));
+        int shown = 0;
+        for (uint32_t row : st.rows) {
+            const char* id = row < static_cast<uint32_t>(RadarQuestData::kFlagCount) ? RadarQuestData::kFlagIds[row] : "?";
+            if (*filter && !RadarData::ContainsCaseInsensitiveRuleText(id, filter)) continue;
+            if (++shown > 400) {
+                ImGui::TextDisabled("... (filter to see more)");
+                break;
+            }
+            ImGui::Text("%5u  %s", row, id);
+        }
+        ImGui::TreePop();
+    }
+}
+
 inline void DrawIgnoreTab(RadarData::TargetDatabase& db, UiState& ui, const std::filesystem::path& pluginDir,
                           RadarRender::RadarOverlay& overlay) {
     auto changed = [&] {
@@ -2694,6 +2850,10 @@ inline void DrawSettings(RadarRender::RadarOverlay& overlay, UiState& ui,
         }
         if (ImGui::BeginTabItem("RuneShape")) {
             DrawRuneShapeTab(overlay.cfg, overlay.icons, ctx);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Quest Log (Debug)")) {
+            DrawQuestLogTab(overlay.cfg, overlay);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

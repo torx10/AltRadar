@@ -198,6 +198,12 @@ public:
 
         const bool picking = m_ui.pickerPoiMode || m_ui.pickerEntityMode || m_ui.pickerRoomMode;
         const auto& snap = FrameSnapshot(picking);
+        // Debug, off by default: the quest flags, read-only, at most once a second (data/QuestLog.h).
+        const bool questLog = m_overlay.cfg.QuestLogDebug;
+        m_overlay.questLog.Update([this](uintptr_t a, void* out, size_t n) { return ctx()->Memory.Read(a, out, n); },
+                                  [this] { return ctx()->Memory.GetPatternAddress("Game States"); }, questLog,
+                                  questLog ? RadarData::NarrowPath(snap.Player.PlayerName) : std::string{},
+                                  std::chrono::steady_clock::now());
         m_overlay.runeIcons.SetPluginDir(DirectoryPath());
 
         if (picking) {

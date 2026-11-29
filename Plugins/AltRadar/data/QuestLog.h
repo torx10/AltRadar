@@ -1,0 +1,323 @@
+#pragma once
+
+// DEBUG, off by default (RadarConfig::QuestLogDebug): the character's quest flags, read from game
+// memory. The SDK has no quest service, so this walks the game's own structures with offsets
+// borrowed from immo0815/immo-poe (MIT, docs/reading-quest-steps.md: the pointer chain, the
+// 9-byte record format, how a quest's current step is picked) and Gordin/GameHelper2 (the 0.5.5g
+// AreaInstance layout). A game patch can move them, so:
+//   - every read goes through the host's guarded Memory.Read (a bad address returns false; nothing
+//     here dereferences game memory itself), and every size and loop is bounded;
+//   - every hop must be a plausible pointer and the records must pass immo-poe's guards, or the
+//     read fails with a reason instead of guessing;
+//   - a read only counts when the flags it finds include CompletedSkillGemTutorial (any character
+//     past its first skill gem has it), so a vector that merely looks right is not taken;
+//   - when the expected offsets fail, nearby offsets are tried one hop at a time.
+// The quest tables (QuestData.h) come from the PoE2 data export, so nothing is read from the
+// game's files at runtime.
+
+#include "QuestData.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace RadarQuest {
+
+using ReadFn = std::function<bool(uintptr_t addr, void* out, size_t size)>;
+
+struct ChainOffsets {
+    int rootDerefs = 1;           // the "Game States" address holds the GameState pointer
+    uint32_t inGameState = 0x90;  // GameState.States 0x50 + InGameStateIndex 4 * entry 0x10
+    uint32_t areaInstance = 0x290;
+    uint32_t serverData = 0x5B8;  // AreaInstance.PlayerInfo (inline; its first qword is ServerData), 0.5.5g
+    uint32_t flagOwner = 0x60;
+    uint32_t flagSet = 0x188;
+    uint32_t records = 0x248;     // std::vector of 9-byte records: u8 chunk, then 64 flag bits
+    bool operator==(const ChainOffsets&) const = default;
+};
+
+inline constexpr const char* kHopNames[] = {"Game States", "GameState", "InGameState", "AreaInstance",
+                                            "ServerData", "QuestFlagOwner", "QuestFlagSet"};
+inline constexpr size_t kMaxRecords = 4096;
+
+enum class ReadStatus { Off, NoRoot, BadPointer, BadRecords, Ok };
+
+inline const char* StatusName(ReadStatus s) {
+    switch (s) {
+        case ReadStatus::Off: return "off";
+        case ReadStatus::NoRoot: return "no Game States address";
+        case ReadStatus::BadPointer: return "pointer chain broken";
+        case ReadStatus::BadRecords: return "flag records not valid";
+        case ReadStatus::Ok: return "ok";
+    }
+    return "?";
+}
+
+struct FlagRead {
+    ReadStatus status = ReadStatus::Off;
+    std::string why;               // what failed, for the debug tab
+    std::vector<uintptr_t> hops;   // address reached at each hop (kHopNames)
+    size_t records = 0;
+    std::vector<uint32_t> rows;    // set QuestFlags rows, ascending
+    size_t unknownRows = 0;        // rows past kFlagCount (game data newer than AltRadar's)
+};
+
+// User-mode, 8-byte aligned: what any object pointer on Windows x64 looks like.
+inline bool PlausiblePtr(uint64_t p) { return p >= 0x10000 && p < 0x7FFFFFFFFFFFull && (p & 7) == 0; }
+
+inline FlagRead ReadFlags(const ReadFn& read, uintptr_t root, const ChainOffsets& o, uint32_t knownRows) {
+    FlagRead r;
+    if (!root) {
+        r.status = ReadStatus::NoRoot;
+        r.why = "POE2Fixer did not provide the \"Game States\" address";
+        return r;
+    }
+    auto fail = [&](ReadStatus s, std::string why) {
+        r.status = s;
+        r.why = std::move(why);
+        r.rows.clear();
+        return r;
+    };
+    auto ptrAt = [&](uintptr_t addr, uint64_t& out) { return read(addr, &out, sizeof(out)) && PlausiblePtr(out); };
+    auto hex = [](uint64_t v) {
+        char b[24];
+        std::snprintf(b, sizeof(b), "0x%llX", static_cast<unsigned long long>(v));
+        return std::string(b);
+    };
+
+    uintptr_t cur = root;
+    r.hops.push_back(cur);
+    for (int i = 0; i < o.rootDerefs; ++i) {
+        uint64_t p = 0;
+        if (!ptrAt(cur, p)) return fail(ReadStatus::BadPointer, "GameState: no pointer at the Game States address");
+        cur = static_cast<uintptr_t>(p);
+    }
+    r.hops.push_back(cur);
+    const uint32_t steps[] = {o.inGameState, o.areaInstance, o.serverData, o.flagOwner, o.flagSet};
+    for (size_t i = 0; i < std::size(steps); ++i) {
+        uint64_t p = 0;
+        if (!ptrAt(cur + steps[i], p))
+            return fail(ReadStatus::BadPointer, std::string(kHopNames[i + 2]) + ": no pointer at +" + hex(steps[i]));
+        cur = static_cast<uintptr_t>(p);
+        r.hops.push_back(cur);
+    }
+
+    uint64_t vec[2] = {0, 0};
+    if (!read(cur + o.records, vec, sizeof(vec))) return fail(ReadStatus::BadRecords, "records: unreadable");
+    const uint64_t begin = vec[0], end = vec[1];
+    if (begin == 0 || end <= begin || begin >= 0x7FFFFFFFFFFFull)
+        return fail(ReadStatus::BadRecords, "records: empty or not a vector");
+    const uint64_t size = end - begin;
+    if (size % 9 != 0) return fail(ReadStatus::BadRecords, "records: size is not a multiple of 9");
+    r.records = static_cast<size_t>(size / 9);
+    if (r.records > kMaxRecords) return fail(ReadStatus::BadRecords, "records: implausibly many");
+    std::vector<uint8_t> buf(static_cast<size_t>(size));
+    if (!read(static_cast<uintptr_t>(begin), buf.data(), buf.size()))
+        return fail(ReadStatus::BadRecords, "records: unreadable");
+    // Room for flags a patch added after QuestData.h was generated, but not for garbage.
+    const int maxChunk = static_cast<int>((knownRows + 1024) / 64);
+    int previous = -1;
+    for (size_t i = 0; i < r.records; ++i) {
+        const int chunk = buf[i * 9];
+        if (chunk <= previous) return fail(ReadStatus::BadRecords, "records: chunks not in order");
+        if (chunk > maxChunk) return fail(ReadStatus::BadRecords, "records: chunk past the flag table");
+        previous = chunk;
+        uint64_t word = 0;
+        std::memcpy(&word, &buf[i * 9 + 1], sizeof(word));  // records straddle the 8-byte grid
+        for (uint32_t bit = 0; bit < 64; ++bit)
+            if (word >> bit & 1) {
+                const uint32_t row = static_cast<uint32_t>(chunk) * 64 + bit;
+                if (row >= knownRows) ++r.unknownRows;
+                r.rows.push_back(row);
+            }
+    }
+    if (r.rows.empty()) return fail(ReadStatus::BadRecords, "records: no flag set");
+    r.status = ReadStatus::Ok;
+    return r;
+}
+
+inline uint32_t FlagRow(std::string_view id) {
+    for (int i = 0; i < RadarQuestData::kFlagCount; ++i)
+        if (id == RadarQuestData::kFlagIds[i]) return static_cast<uint32_t>(i);
+    return UINT32_MAX;
+}
+
+inline bool HasRow(const std::vector<uint32_t>& rows, uint32_t row) {
+    return std::binary_search(rows.begin(), rows.end(), row);
+}
+
+// A structurally good read that lacks the proof flag is not the quest flags (or a brand-new
+// character): it fails, saying which.
+inline FlagRead Proven(FlagRead r, uint32_t proofRow) {
+    if (r.status == ReadStatus::Ok && !HasRow(r.rows, proofRow)) {
+        r.status = ReadStatus::BadRecords;
+        r.why = "flags read, but CompletedSkillGemTutorial is not among them: a new character (pick up a skill "
+                "gem first), or the offsets point at something else";
+        r.rows.clear();
+    }
+    return r;
+}
+
+// The expected offsets, then (when they fail) each hop moved by up to 0x20 on its own, with and
+// without the root dereference.
+inline FlagRead FindFlags(const ReadFn& read, uintptr_t root, const ChainOffsets& expected, uint32_t knownRows,
+                          uint32_t proofRow, ChainOffsets& found) {
+    FlagRead first = Proven(ReadFlags(read, root, expected, knownRows), proofRow);
+    if (first.status == ReadStatus::Ok || first.status == ReadStatus::NoRoot) {
+        found = expected;
+        return first;
+    }
+    uint32_t ChainOffsets::* const fields[] = {&ChainOffsets::serverData, &ChainOffsets::flagOwner,
+                                                &ChainOffsets::flagSet,    &ChainOffsets::records,
+                                                &ChainOffsets::areaInstance, &ChainOffsets::inGameState};
+    for (int derefs : {expected.rootDerefs, 1 - expected.rootDerefs}) {
+        ChainOffsets o = expected;
+        o.rootDerefs = derefs;
+        if (derefs != expected.rootDerefs) {
+            FlagRead r = Proven(ReadFlags(read, root, o, knownRows), proofRow);
+            if (r.status == ReadStatus::Ok) {
+                found = o;
+                return r;
+            }
+        }
+        for (auto field : fields)
+            for (int delta = -0x20; delta <= 0x20; delta += 8) {
+                if (delta == 0) continue;
+                ChainOffsets c = o;
+                c.*field = static_cast<uint32_t>(static_cast<int>(c.*field) + delta);
+                FlagRead r = Proven(ReadFlags(read, root, c, knownRows), proofRow);
+                if (r.status == ReadStatus::Ok) {
+                    found = c;
+                    return r;
+                }
+            }
+    }
+    return first;  // the expected offsets' failure says the most
+}
+
+// Reads at most once a second while enabled, keeps the last good read, and notices a read that
+// loses flags (progress only gains), which means the offsets drifted onto something else.
+class QuestLogReader {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    struct State {
+        FlagRead last;                 // the latest read, good or not
+        std::vector<uint32_t> rows;    // the last good read's flags
+        Clock::time_point goodAt{};
+        ChainOffsets offsets;          // the offsets that last worked
+        bool corrected = false;        // they differ from the expected ones
+        size_t cleared = 0;            // flags the last good read lost against the one before
+        std::string character;
+        bool any = false;              // at least one good read for this character
+    };
+
+    void Update(const ReadFn& read, const std::function<uintptr_t()>& root, bool enabled,
+                const std::string& character, Clock::time_point now) {
+        if (!enabled) {
+            if (m_state.any || m_state.last.status != ReadStatus::Off) *this = QuestLogReader{};
+            return;
+        }
+        if (now - m_readAt < std::chrono::seconds(1)) return;
+        m_readAt = now;
+        if (character != m_state.character) {  // another character: its own flags, none to compare
+            m_state.rows.clear();
+            m_state.any = false;
+            m_state.cleared = 0;
+            m_state.character = character;
+        }
+        const uintptr_t base = root ? root() : 0;
+        FlagRead r = m_searchNeeded ? FlagRead{}
+                                    : Proven(ReadFlags(read, base, m_state.offsets, RadarQuestData::kFlagCount), proofRow());
+        if (r.status != ReadStatus::Ok && (m_searchNeeded || now - m_searchAt >= std::chrono::seconds(10))) {
+            m_searchAt = now;
+            m_searchNeeded = false;
+            ChainOffsets found;
+            r = FindFlags(read, base, ChainOffsets{}, RadarQuestData::kFlagCount, proofRow(), found);
+            if (r.status == ReadStatus::Ok) {
+                m_state.offsets = found;
+                m_state.corrected = !(found == ChainOffsets{});
+            }
+        }
+        if (r.status == ReadStatus::Ok) {
+            size_t lost = 0;
+            for (uint32_t row : m_state.rows)
+                if (!HasRow(r.rows, row)) ++lost;
+            m_state.cleared = lost;
+            if (lost > 0) m_searchNeeded = true;  // look again next second
+            m_state.rows = r.rows;
+            m_state.goodAt = now;
+            m_state.any = true;
+        }
+        m_state.last = std::move(r);
+    }
+
+    const State& Get() const { return m_state; }
+
+    bool Has(uint32_t row) const { return HasRow(m_state.rows, row); }
+
+    static uint32_t proofRow() {
+        static const uint32_t row = FlagRow("CompletedSkillGemTutorial");
+        return row;
+    }
+
+private:
+    State m_state;
+    Clock::time_point m_readAt{};
+    Clock::time_point m_searchAt{};
+    bool m_searchNeeded = false;
+};
+
+// Where each quest stands, from a set of flags (immo-poe, Part 3): a step holds when its present
+// flags are all set and its missing flags none; steps run by Order DESCENDING (a quest's last
+// state is Order 0; ties keep table order), and the current step is the LAST one that holds.
+struct QuestStep {
+    int quest = -1;
+    int current = -1;  // index into states, -1 = not started
+    bool complete = false;
+    int holding = 0;   // how many steps hold (several is ordinary: steps are cumulative)
+};
+
+inline std::vector<QuestStep> QuestProgress(const RadarQuestData::Quest* quests, size_t questCount,
+                                            const RadarQuestData::State* states, size_t stateCount,
+                                            const uint16_t* refs, std::vector<uint32_t> setRows) {
+    std::sort(setRows.begin(), setRows.end());  // the reader's rows already are; any caller's may not be
+    auto isSet = [&](uint32_t row) { return std::binary_search(setRows.begin(), setRows.end(), row); };
+    std::vector<std::vector<int>> byQuest(questCount);
+    for (size_t i = 0; i < stateCount; ++i)
+        if (states[i].quest < questCount) byQuest[states[i].quest].push_back(static_cast<int>(i));
+    std::vector<QuestStep> out;
+    out.reserve(questCount);
+    for (size_t q = 0; q < questCount; ++q) {
+        auto& steps = byQuest[q];
+        std::stable_sort(steps.begin(), steps.end(), [&](int a, int b) { return states[a].order > states[b].order; });
+        QuestStep step;
+        step.quest = static_cast<int>(q);
+        for (int s : steps) {
+            const auto& st = states[s];
+            bool holds = true;
+            for (uint16_t k = 0; holds && k < st.presentCount; ++k) holds = isSet(refs[st.present + k]);
+            for (uint16_t k = 0; holds && k < st.missingCount; ++k) holds = !isSet(refs[st.missing + k]);
+            if (!holds) continue;
+            ++step.holding;
+            step.current = s;
+        }
+        step.complete = step.current >= 0 && states[step.current].order == 0;
+        out.push_back(step);
+    }
+    return out;
+}
+
+inline std::vector<QuestStep> QuestProgress(const std::vector<uint32_t>& setRows) {
+    using namespace RadarQuestData;
+    return QuestProgress(kQuests, std::size(kQuests), kStates, std::size(kStates), kFlagRefs, setRows);
+}
+
+} // namespace RadarQuest

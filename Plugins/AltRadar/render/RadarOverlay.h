@@ -2,6 +2,7 @@
 
 #include "MapProjection.h"
 #include "PathOverlay.h"
+#include "data/QuestLog.h"
 #include "TerrainTexture.h"
 #include "perf/AreaCache.h"
 #include "perf/PerfTiming.h"
@@ -901,6 +902,7 @@ public:
     RadarData::TargetDatabase     targets;
     RadarData::RoomTargetStore    roomTargets;
     PathOverlay                   paths;
+    RadarQuest::QuestLogReader    questLog;  // debug, off by default
     std::vector<PathTargetSpec>   pathTargets;
     std::chrono::steady_clock::time_point pathTargetsAt{};
 
