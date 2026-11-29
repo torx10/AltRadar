@@ -6,6 +6,7 @@
 #include "data/IconTables.h"
 #include "data/TargetDatabase.h"
 #include "data/TextUtil.h"
+#include "data/MemoryDiff.h"
 #include "render/EntityMarkers.h"
 #include "render/RadarOverlay.h"
 
@@ -2373,6 +2374,27 @@ inline void DrawGeneralTab(RadarData::RadarConfig& cfg, UiState& ui, RadarRender
 
 // DEBUG: the quest flags read from game memory (data/QuestLog.h), to check the reader against
 // the game before anything relies on it.
+// DEBUG (data/MemoryDiff.h): snapshot before, a quiet snapshot 2 s later (taken in DrawUI, so
+// closing the menu does not delay it), then compare after doing something in game.
+struct MemDiffTool {
+    RadarQuest::MemSnapshot before, idle;
+    bool idlePending = false;
+    std::chrono::steady_clock::time_point idleDue{};
+    std::vector<std::string> lines;
+    bool compared = false;
+};
+inline MemDiffTool& UiMemDiff() {
+    static MemDiffTool tool;
+    return tool;
+}
+inline void RunMemDiffIdle(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay) {
+    auto& tool = UiMemDiff();
+    if (!tool.idlePending || !ctx || std::chrono::steady_clock::now() < tool.idleDue) return;
+    tool.idlePending = false;
+    tool.idle = RadarQuest::TakeSnapshot([ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); },
+                                         overlay.questLog.Get().last);
+}
+
 inline const char* QuestActName(int act, char (&buf)[16]) {
     if (act == 0) return "Other";
     if (act == 10) return "Endgame";
@@ -2532,6 +2554,50 @@ inline void DrawQuestLogDiagnostics(RadarData::RadarConfig& cfg, RadarRender::Ra
             }
         }
         ImGui::EndTable();
+    }
+
+    if (ImGui::TreeNode("Find where the game keeps something")) {
+        auto& tool = UiMemDiff();
+        PluginUi::Hint("For lists nobody has decoded yet. Unlocked waypoints: stand next to a waypoint you have not "
+                       "used, press Before, wait 2 seconds, touch the waypoint, then press Compare. Completed quests: "
+                       "press Before just before handing a quest in. Then Copy report and send it.");
+        const auto read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+        ImGui::BeginDisabled(!ok || !ctx);
+        if (ImGui::Button("1. Before")) {
+            tool.before = RadarQuest::TakeSnapshot(read, st.last);
+            tool.idle = {};
+            tool.idlePending = true;
+            tool.idleDue = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            tool.lines.clear();
+            tool.compared = false;
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(tool.before.Empty() || tool.idle.Empty());
+        if (ImGui::Button("2. Compare")) {
+            tool.lines = RadarQuest::DiffSnapshots(tool.before, tool.idle, RadarQuest::TakeSnapshot(read, st.last));
+            tool.compared = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        const char* status = tool.idlePending                              ? "Hold still 2 s..."
+                             : !tool.before.Empty() && !tool.compared ? "Ready: do it in game, then Compare."
+                                                                      : nullptr;
+        if (status) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", status);
+        }
+        if (tool.compared) {
+            if (tool.lines.empty()) PluginUi::Hint("Nothing changed near the quest flags.");
+            else {
+                if (PluginUi::SubtleButton(ICON_FA_COPY "  Copy report")) {
+                    std::string all = "AltRadar memory compare\n";
+                    for (const auto& l : tool.lines) all += l + "\n";
+                    ImGui::SetClipboardText(all.c_str());
+                }
+                for (const auto& l : tool.lines) ImGui::TextDisabled("%s", l.c_str());
+            }
+        }
+        ImGui::TreePop();
     }
 
     if (ImGui::TreeNode("Hidden quest list (scan)")) {

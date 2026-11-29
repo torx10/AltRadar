@@ -221,6 +221,7 @@ public:
             | RadarUi::DrawCampaignPanel(m_overlay, context, snap))
             m_overlay.cfg.Save(DirectoryPath());
         RadarUi::RunPanelCapture(const_cast<PluginSDK::Context*>(ctx()), snap);
+        RadarUi::RunMemDiffIdle(const_cast<PluginSDK::Context*>(ctx()), m_overlay);
     }
 
     void SaveSettings() override {

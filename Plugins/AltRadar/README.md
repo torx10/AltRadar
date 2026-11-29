@@ -121,6 +121,11 @@ guarded reads) and shows each quest's current step from the game's own quest tab
 quest service, so the offsets are borrowed (immo-poe, GameHelper2) and can stop matching after a
 patch; every hop is checked, a read only counts when the tutorial flags line up, and a failure is
 shown rather than guessed. Regenerate the tables with `scripts/gen_quest_data.py` after a quest patch.
+Its **Find where the game keeps something** tool (debug) looks for lists nobody has decoded, such
+as a character's unlocked waypoints or the quests the game completes without a quest flag: it
+snapshots the memory around the quest flags and the lists it points to, again 2 seconds later to
+learn what changes by itself, then after you do the thing in game, and reports only what changed
+because of it (`data/MemoryDiff.h`).
 
 ## SDK
 

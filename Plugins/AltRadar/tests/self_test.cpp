@@ -19,6 +19,7 @@
 #include "data/PathArrows.h"
 #include "data/PathService.h"
 #include "data/QuestLog.h"
+#include "data/MemoryDiff.h"
 #include "data/CampaignGuide.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
@@ -1012,6 +1013,35 @@ static void TestQuestLog() {
         assert(found[0].elementSize == 4 && found[0].known == 4 && found[0].has4026);
         for (const auto& c : found) assert(c.offset != 0x2000);
         assert(ScanForStateLists(reader(scan), FlagRead{}).empty());  // no chain, no scan
+    }
+
+    // Before/after snapshots: a list that grows, a byte that flips, a byte that ticks by itself.
+    {
+        FakeMemory m = mem;
+        const uintptr_t sd = 0x500000, body = 0xB00000;
+        uint32_t wps[4] = {11, 12, 13, 0};
+        std::memcpy(m.At(body, sizeof(wps)), wps, sizeof(wps));
+        m.Ptr(sd + 0x3000, body);
+        m.Ptr(sd + 0x3008, body + 12);  // three unlocked
+        const FlagRead chain = ReadFlags(reader(m), 0x100000, expected, known);
+        const MemSnapshot before = TakeSnapshot(reader(m), chain);
+        *m.At(sd + 0x4000, 1) = 0x55;  // a timer
+        const MemSnapshot idle = TakeSnapshot(reader(m), chain);
+        *m.At(sd + 0x4000, 1) = 0x56;
+        wps[3] = 21;
+        std::memcpy(m.At(body, sizeof(wps)), wps, sizeof(wps));
+        m.Ptr(sd + 0x3008, body + 16);  // a fourth waypoint
+        *m.At(sd + 0x5004, 1) = 1;      // and a flag byte
+        const MemSnapshot after = TakeSnapshot(reader(m), chain);
+        const auto lines = DiffSnapshots(before, idle, after);
+        bool sawList = false, sawByte = false;
+        for (const auto& l : lines) {
+            sawList |= l.find("list ServerData+0x3000 (4-byte): 3 -> 4 items, added 21, removed -") != std::string::npos;
+            sawByte |= l.find("ServerData+0x5004 (1 bytes): 00 -> 01") != std::string::npos;
+            assert(l.find("0x4000") == std::string::npos);  // changed by itself
+        }
+        assert(sawList && sawByte);
+        assert(TakeSnapshot(reader(m), FlagRead{}).Empty());
     }
 
     // Quest progress (immo-poe Part 3) on a made-up quest: Order counts down, the current step
