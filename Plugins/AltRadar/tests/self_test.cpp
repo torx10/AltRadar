@@ -132,6 +132,16 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     clamped.Load(pluginDir);
     assert(clamped.PathLineWidth == 3.f && clamped.PathArrowSpacing == 12 && clamped.PathArrowSpeed == 0);
     assert(clamped.PathGroundRange == 500);
+
+    // the old guessed panel list moves to the captured name; a list of the user's own stays
+    WriteRaw(pluginDir / "config" / "settings.json", R"({"PathHidePanels": "world,waypoint,atlas"})");
+    RadarConfig old;
+    old.Load(pluginDir);
+    assert(old.PathHidePanels == "visual_pin_layout");
+    WriteRaw(pluginDir / "config" / "settings.json", R"({"PathHidePanels": "map_control"})");
+    RadarConfig own;
+    own.Load(pluginDir);
+    assert(own.PathHidePanels == "map_control");
 }
 
 static void TestBrokenIconsAreKept(const fs::path& pluginDir) {

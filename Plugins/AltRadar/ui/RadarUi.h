@@ -2437,6 +2437,8 @@ inline void DrawEditRoomModal(UiState& ui, RadarRender::RadarOverlay& overlay,
 struct PanelCapture {
     std::chrono::steady_clock::time_point due{};
     bool pending = false;
+    bool baselinePending = false;     // the frame after the button: what is open before the panel
+    std::vector<std::string> before;  // control names visible then
     std::vector<std::string> lines;
 };
 inline PanelCapture& UiPanelCapture() {
@@ -2444,32 +2446,54 @@ inline PanelCapture& UiPanelCapture() {
     return capture;
 }
 
-inline void RunPanelCapture(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
-    auto& cap = UiPanelCapture();
-    if (!cap.pending || std::chrono::steady_clock::now() < cap.due || !ctx) return;
-    cap.pending = false;
-    cap.lines.clear();
+struct PanelSeen {
+    std::string name;
+    int depth;
+    float share;  // of the screen
+};
+
+// The visible named UI elements covering 25%+ of the screen, in tree order.
+inline std::vector<PanelSeen> LargeVisiblePanels(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
+    std::vector<PanelSeen> out;
     const float screen = static_cast<float>(snap.ScreenWidth) * static_cast<float>(snap.ScreenHeight);
+    if (screen <= 0.f) return out;
     struct Node {
         uintptr_t addr;
         int depth;
     };
     std::vector<Node> stack{{ctx->Ui.GetGameUiRoot(), 0}};
     int budget = 4000;  // elements read at most
-    while (!stack.empty() && budget-- > 0 && cap.lines.size() < 60) {
+    while (!stack.empty() && budget-- > 0 && out.size() < 60) {
         const Node n = stack.back();
         stack.pop_back();
         if (!n.addr || !ctx->Ui.IsVisible(n.addr)) continue;
         float x = 0, y = 0, w = 0, h = 0;
-        const std::string name = ctx->Ui.GetControlName(n.addr);
-        if (!name.empty() && ctx->Ui.ComputeScreenRect(n.addr, x, y, w, h) && screen > 0.f && w * h >= 0.25f * screen) {
-            char line[200];
-            std::snprintf(line, sizeof(line), "%*s%s  (%.0f%% of the screen, depth %d)", n.depth * 2, "", name.c_str(),
-                          100.f * w * h / screen, n.depth);
-            cap.lines.emplace_back(line);
-        }
+        std::string name = ctx->Ui.GetControlName(n.addr);
+        if (!name.empty() && ctx->Ui.ComputeScreenRect(n.addr, x, y, w, h) && w * h >= 0.25f * screen)
+            out.push_back({std::move(name), n.depth, w * h / screen});
         if (n.depth < 10)
             for (const uintptr_t child : ctx->Ui.GetChildren(n.addr)) stack.push_back({child, n.depth + 1});
+    }
+    return out;
+}
+
+inline void RunPanelCapture(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
+    auto& cap = UiPanelCapture();
+    if (!ctx) return;
+    if (cap.baselinePending) {
+        cap.baselinePending = false;
+        cap.before.clear();
+        for (const auto& p : LargeVisiblePanels(ctx, snap)) cap.before.push_back(p.name);
+    }
+    if (!cap.pending || std::chrono::steady_clock::now() < cap.due) return;
+    cap.pending = false;
+    cap.lines.clear();
+    for (const auto& p : LargeVisiblePanels(ctx, snap)) {
+        const bool fresh = std::find(cap.before.begin(), cap.before.end(), p.name) == cap.before.end();
+        char line[200];
+        std::snprintf(line, sizeof(line), "%*s%s  (%.0f%% of the screen, depth %d)%s", p.depth * 2, "", p.name.c_str(),
+                      100.f * p.share, p.depth, fresh ? "  NEW" : "");
+        cap.lines.emplace_back(line);
     }
     if (cap.lines.empty()) cap.lines.emplace_back("(no large named panel visible)");
 }
@@ -2523,11 +2547,13 @@ inline void DrawPathFinderTab(RadarData::RadarConfig& cfg, RadarRender::RadarOve
         auto& cap = UiPanelCapture();
         if (ImGui::Button(cap.pending ? "Capturing..." : "Capture panel names in 5 s")) {
             cap.pending = true;
+            cap.baselinePending = true;
             cap.due = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Press, then open the panel (e.g. a waypoint) within 5 seconds. Lists the large\n"
-                              "visible UI elements by control name; add the panel's to the list above.");
+            ImGui::SetTooltip("Press with the panel closed, then open it (e.g. a waypoint) within 5 seconds. Lists\n"
+                              "the large visible UI elements by control name, NEW for those that were not open\n"
+                              "when you pressed; add the panel's to the list above.");
         if (!cap.lines.empty()) {
             ImGui::SameLine();
             if (ImGui::SmallButton("Copy")) {
