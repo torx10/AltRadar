@@ -1,0 +1,36 @@
+# Third-party sources and their licences
+
+AltRadar is a private fork, not released. This list records where code, data and ideas came from
+and under what licence, so licensing can be sorted out before any release. "No licence file" means
+the repository has none: all rights reserved by default, so only ideas are taken, not code or data.
+
+## Used in AltRadar now
+
+| Source | Licence | What AltRadar uses | Where |
+|---|---|---|---|
+| [POEFixer/Radar](https://github.com/POEFixer/Radar) (upstream) | No licence file | The fork base: overlay, rules, landmarks, SDK headers | whole plugin, `POEFixer/plugin_sdk` |
+| [nlohmann/json](https://github.com/nlohmann/json) | MIT | JSON library, as shipped | `third_party/json.hpp` |
+| [stb_image](https://github.com/nothings/stb) | Public domain or MIT | Image loading, as shipped | `third_party/stb_image.h` |
+| [repoe-fork/dat-export](https://github.com/repoe-fork/dat-export) | No licence file (game data © Grinding Gear Games) | PoE2 0.5.5 tables (Mods, Stats, Chests, MiscAnimated, Azmeri) read to write rules and checks; no file copied | `config/display_rules.json`, `data/RadarTypes.h`, tests |
+| [InfernalVoooid/Wisps](https://github.com/InfernalVoooid/Wisps) | MIT | Idea: wisp value (kind × size, cluster boost), distance-field pathing | `data/WispRoute.h`, `data/PathField.h` |
+| [Sikaka/POE2Radar](https://github.com/Sikaka/POE2Radar) | MIT | Menu and layout inspiration; A* and path smoothing as reference (own implementation) | `ui/`, `data/PathField.h` |
+| [FurkanCodes/POE2Radar](https://github.com/FurkanCodes/POE2Radar), [VanviroDev/POE2Radar](https://github.com/VanviroDev/POE2Radar), [NattKh/POE2Radar](https://github.com/NattKh/POE2Radar) | MIT | Idea: paths drawn on the ground with a destination beacon | `render/PathOverlay.h` |
+| [Gordin/GameHelper2](https://github.com/Gordin/GameHelper2) | No licence file | Idea: hide a path once its target is reached | `render/PathOverlay.h` |
+| [devklex/ThreatSense](https://github.com/devklex/ThreatSense) | No licence file | Idea: mark rares with dangerous affixes (the affix list is our own, from the PoE2 data) | `config/display_rules.json` |
+| [POEFixer/FixerWiki](https://github.com/POEFixer/FixerWiki) | No licence file | Feature reference for the official Radar | — |
+
+## Campaign guide candidates (not used yet)
+
+| Source | Licence | What it has |
+|---|---|---|
+| [domistae/poe2-leveling](https://github.com/domistae/poe2-leveling) | MIT | The 0.5.5 campaign route (Acts 1–4, Interludes) with rewards, as HTML pages |
+| [FurkanCodes/POE2Radar](https://github.com/FurkanCodes/POE2Radar) `Campaign/Data` | MIT (data derived from domistae, MIT) | 438 structured objectives: area codes, target kinds and entity globs, completion rules, rewards |
+| [ParogDev/WhatsARoute](https://github.com/ParogDev/WhatsARoute) | No licence file | Quest flags plus `QuestStates.dat` texts turned into objectives by regex rules; route order with permanent rewards |
+| [Vyary/qutm](https://github.com/Vyary/qutm) | Apache-2.0 | Per-area guide steps and hand-drawn layout sketches by area code |
+| [IronJade/ExileLevelingPoe2](https://github.com/IronJade/ExileLevelingPoe2) | MIT | Quests and their rewards per class, from game data |
+| [Kami-Guru/path-of-levelling-2](https://github.com/Kami-Guru/path-of-levelling-2) | MIT | Act and zone notes; reads Client.txt for zone changes |
+| [Lailloken/Exile-UI](https://github.com/Lailloken/Exile-UI) | MIT | Levelling tracker (AHK) |
+| [noman-omen/poe2-splitstone](https://github.com/noman-omen/poe2-splitstone) | MIT | Campaign splits and Client.txt parsing |
+| [ktu0216/poe2-saegida](https://github.com/ktu0216/poe2-saegida) | MIT | Campaign guide overlay from the game log |
+| [ArtemNA/poe2-location-tracker](https://github.com/ArtemNA/poe2-location-tracker) | MIT | Zone knowledge base: routes, bosses |
+| [guilhermesoaresdata-cpu/EasyExile](https://github.com/guilhermesoaresdata-cpu/EasyExile) | No licence file | Campaign route over 65 zones and 190 steps |
