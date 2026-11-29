@@ -275,6 +275,68 @@ private:
     bool m_searchNeeded = false;
 };
 
+// DEBUG, on a button: look for the list QuestStates columns 130/146 point into. 8 quests (one in
+// the campaign, Finding the Forge) complete only through it, and no public schema or project has
+// decoded it. Every vector header near the quest flags (QuestFlagOwner, QuestFlagSet) and in
+// ServerData is read once, as 2, 4 and 8-byte elements, and ranked by how many of its values are
+// values those columns use. A character that has finished Finding the Forge should show 4026.
+struct ListCandidate {
+    const char* where = "";
+    uint32_t offset = 0;      // of the vector header in `where`
+    int elementSize = 0;      // 2, 4 or 8 (the low 4 bytes counted)
+    size_t count = 0;
+    size_t known = 0;         // elements that are values the columns use
+    bool has4026 = false;     // Finding the Forge's
+    std::vector<uint32_t> sample;
+};
+
+inline std::vector<ListCandidate> ScanForStateLists(const ReadFn& read, const FlagRead& chain, size_t keep = 12) {
+    std::vector<ListCandidate> out;
+    if (chain.hops.size() < 7) return out;
+    const struct { const char* name; uintptr_t base; size_t size; } regions[] = {
+        {"QuestFlagOwner", chain.hops[5], 0x1000}, {"QuestFlagSet", chain.hops[6], 0x1000}, {"ServerData", chain.hops[4], 0x8000}};
+    auto isKnown = [](uint32_t v) {
+        return std::binary_search(std::begin(RadarQuestData::kExtraValues), std::end(RadarQuestData::kExtraValues),
+                                  static_cast<int>(v));
+    };
+    size_t budget = 8u << 20;  // bytes of list bodies read, at most
+    for (const auto& region : regions) {
+        std::vector<uint8_t> head(region.size);
+        for (size_t page = 0; page < region.size; page += 0x1000)  // a page that fails stays zero
+            if (!read(region.base + page, head.data() + page, std::min<size_t>(0x1000, region.size - page)))
+                std::fill(head.begin() + page, head.begin() + std::min(region.size, page + 0x1000), 0);
+        for (size_t off = 0; off + 16 <= region.size; off += 8) {
+            uint64_t begin = 0, end = 0;
+            std::memcpy(&begin, &head[off], 8);
+            std::memcpy(&end, &head[off + 8], 8);
+            if (!PlausiblePtr(begin) || end <= begin || end - begin > 0x10000 || end - begin < 4) continue;
+            const size_t size = static_cast<size_t>(end - begin);
+            if (size > budget) break;
+            budget -= size;
+            std::vector<uint8_t> body(size);
+            if (!read(static_cast<uintptr_t>(begin), body.data(), size)) continue;
+            for (int es : {2, 4, 8}) {
+                if (size % es != 0) continue;
+                ListCandidate c{region.name, static_cast<uint32_t>(off), es, size / es};
+                for (size_t i = 0; i < c.count; ++i) {
+                    uint32_t v = 0;
+                    std::memcpy(&v, &body[i * es], es == 2 ? 2 : 4);
+                    if (isKnown(v)) ++c.known;
+                    c.has4026 |= v == 4026;
+                    if (c.sample.size() < 10) c.sample.push_back(v);
+                }
+                if (c.known >= 2) out.push_back(std::move(c));
+            }
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const ListCandidate& a, const ListCandidate& b) {
+        if (a.has4026 != b.has4026) return a.has4026;
+        return a.known * b.count > b.known * a.count || (a.known * b.count == b.known * a.count && a.known > b.known);
+    });
+    if (out.size() > keep) out.resize(keep);
+    return out;
+}
+
 // Where each quest stands, from a set of flags (immo-poe, Part 3): a step holds when its present
 // flags are all set and its missing flags none; steps run by Order DESCENDING (a quest's last
 // state is Order 0; ties keep table order), and the current step is the LAST one that holds.

@@ -2539,6 +2539,11 @@ inline const char* QuestActName(int act, char (&buf)[16]) {
     return buf;
 }
 
+inline std::vector<RadarQuest::ListCandidate>& QuestListScan() {
+    static std::vector<RadarQuest::ListCandidate> scan;  // the last scan, debug only
+    return scan;
+}
+
 inline std::string QuestLogReport(const RadarQuest::QuestLogReader::State& st) {
     using namespace RadarQuest;
     std::string out = "AltRadar quest log (debug)\n";
@@ -2573,10 +2578,20 @@ inline std::string QuestLogReport(const RadarQuest::QuestLogReader::State& st) {
                       *state.message ? state.message : state.text, state.order, q.holding, q.uncertain ? " (?)" : "");
         out += line;
     }
+    out += "flags:";
+    for (uint32_t row : st.rows) out += " " + std::to_string(row);
+    out += "\n";
+    for (const auto& c : QuestListScan()) {
+        std::snprintf(line, sizeof(line), "list %s+0x%X x%d: %zu values, %zu known%s:", c.where, c.offset, c.elementSize,
+                      c.count, c.known, c.has4026 ? ", has 4026" : "");
+        out += line;
+        for (uint32_t v : c.sample) out += " " + std::to_string(v);
+        out += "\n";
+    }
     return out;
 }
 
-inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay) {
+inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx) {
     using namespace RadarQuest;
     ImGui::TextColored(ImVec4(1.f, 0.65f, 0.2f, 1.f), "DEBUG - experimental");
     ImGui::TextWrapped("Reads your character's quest flags straight from the game's memory: read-only, once a second, "
@@ -2674,6 +2689,25 @@ inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
             }
         }
         ImGui::EndTable();
+    }
+
+    if (ImGui::TreeNode("Hidden quest list (scan)")) {
+        ImGui::TextWrapped("8 quests (Finding the Forge in Act 1) finish through a second list the quest tables point "
+                           "into, which nobody has decoded yet. This looks for it near the quest flags: press Scan, then "
+                           "Copy report and send it. A character that has finished Finding the Forge should show 4026.");
+        ImGui::BeginDisabled(!ok || !ctx);
+        if (ImGui::Button("Scan")) {
+            QuestListScan() = ScanForStateLists(
+                [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); }, st.last);
+        }
+        ImGui::EndDisabled();
+        const auto& scan = QuestListScan();
+        if (scan.empty()) ImGui::TextDisabled("No scan yet, or no candidate found.");
+        for (const auto& c : scan) {
+            ImGui::Text("%s+0x%X  %d-byte x%zu  known %zu%s", c.where, c.offset, c.elementSize, c.count, c.known,
+                        c.has4026 ? "  [4026]" : "");
+        }
+        ImGui::TreePop();
     }
 
     if (ImGui::TreeNode("Flags set")) {
@@ -3018,7 +3052,7 @@ inline void DrawSettings(RadarRender::RadarOverlay& overlay, UiState& ui,
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Quest Log (Debug)")) {
-            DrawQuestLogTab(overlay.cfg, overlay);
+            DrawQuestLogTab(overlay.cfg, overlay, ctx);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

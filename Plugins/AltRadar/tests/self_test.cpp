@@ -969,6 +969,28 @@ static void TestQuestLog() {
     none.Update(reader(mem), [] { return uintptr_t{0}; }, true, "A", t);
     assert(!none.Get().any && none.Get().last.status == ReadStatus::NoRoot);
 
+    // The debug scan for the hidden quest list: a vector of known values in ServerData is found and
+    // ranked first; one of unknown values is not taken for it.
+    {
+        FakeMemory scan = mem;
+        const uintptr_t sd = 0x500000;
+        const uint32_t list[] = {7, 182, 4026, 88};
+        const uintptr_t body = 0xA00000, decoy = 0xA10000;
+        std::memcpy(scan.At(body, sizeof(list)), list, sizeof(list));
+        const uint32_t noise[] = {1, 2, 3, 99999};
+        std::memcpy(scan.At(decoy, sizeof(noise)), noise, sizeof(noise));
+        scan.Ptr(sd + 0x1230, body);
+        scan.Ptr(sd + 0x1238, body + sizeof(list));
+        scan.Ptr(sd + 0x2000, decoy);
+        scan.Ptr(sd + 0x2008, decoy + sizeof(noise));
+        const FlagRead chain = ReadFlags(reader(scan), 0x100000, expected, known);
+        const auto found = ScanForStateLists(reader(scan), chain);
+        assert(!found.empty() && std::string_view(found[0].where) == "ServerData" && found[0].offset == 0x1230);
+        assert(found[0].elementSize == 4 && found[0].known == 4 && found[0].has4026);
+        for (const auto& c : found) assert(c.offset != 0x2000);
+        assert(ScanForStateLists(reader(scan), FlagRead{}).empty());  // no chain, no scan
+    }
+
     // Quest progress (immo-poe Part 3) on a made-up quest: Order counts down, the current step
     // is the LAST that holds, ties keep table order, missing flags must be unset.
     using RadarQuestData::State;

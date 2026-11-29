@@ -36,13 +36,15 @@ def main(src, dst):
     flags = rows(f'{src}/QuestFlags.csv')
     for i, r in enumerate(flags):
         assert int(r['rownum']) == i
-    refs, state_lines = [], []
+    refs, state_lines, extra_values = [], [], set()
     for s in states:
         present = [int(x) for x in re.findall(r'\d+', s['FlagsPresent'])]
         missing = [int(x) for x in re.findall(r'\d+', s['FlagsMissing'])]
         assert all(x < len(flags) for x in present + missing), s['rownum']
         # Columns 130 and 146: two more condition lists (i32, into a list AltRadar cannot read).
-        extra = bool(re.findall(r'\d+', s.get('[i32]_130', '')) or re.findall(r'\d+', s.get('[i32]_146', '')))
+        extra_list = [int(x) for x in re.findall(r'\d+', s.get('[i32]_130', '') + ' ' + s.get('[i32]_146', ''))]
+        extra_values.update(extra_list)
+        extra = bool(extra_list)
         q = int(s['Quest'])
         assert q < len(quests)
         start = len(refs)
@@ -88,6 +90,10 @@ def main(src, dst):
     out += ['    ' + ', '.join(str(x) for x in refs[i:i + 20]) + ',' for i in range(0, len(refs), 20)]
     out += ['};', '', f'inline constexpr State kStates[{len(states)}] = {{']
     out += state_lines
+    out += ['};', '', '// Every value in those columns: what the debug scan for their list looks for.',
+            f'inline constexpr int kExtraValues[{len(extra_values)}] = {{']
+    vals = sorted(extra_values)
+    out += ['    ' + ', '.join(str(v) for v in vals[i:i + 20]) + ',' for i in range(0, len(vals), 20)]
     out += ['};', '', '} // namespace RadarQuestData', '']
     open(dst, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
     print(f'quests={len(quests)} states={len(states)} flags={len(flags)} refs={len(refs)}')
