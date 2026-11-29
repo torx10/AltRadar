@@ -224,6 +224,11 @@ struct RadarConfig {
     // More panels the radar hides under, by control name (comma-separated), on top of the built-in
     // ones (ui/UiBlockerDetector.h): for a panel a game patch added or renamed.
     std::string RadarHidePanels;
+    // The campaign step and wisp counter windows: unlocked they have a title bar (with POE2Fixer's
+    // gear menu) and can be dragged; locked they are fixed, without a title bar, and clicks go
+    // through them to the game.
+    bool  CampaignPanelLocked = false;
+    bool  WispCounterLocked = false;
     ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
     bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
     bool  CampaignEnabled = false;     // the campaign guide (data/CampaignGuide.h)
@@ -332,6 +337,8 @@ struct RadarConfig {
         PathHidePanels = j.value("PathHidePanels", PathHidePanels);
         if (PathHidePanels == "world,waypoint,atlas") PathHidePanels = "visual_pin_layout";  // the old guess
         RadarHidePanels = j.value("RadarHidePanels", RadarHidePanels);
+        CampaignPanelLocked = j.value("CampaignPanelLocked", CampaignPanelLocked);
+        WispCounterLocked = j.value("WispCounterLocked", WispCounterLocked);
         QuestLogDebug = j.value("QuestLogDebug", QuestLogDebug);
         CampaignEnabled = j.value("CampaignEnabled", CampaignEnabled);
         CampaignChapters = j.value("CampaignChapters", CampaignChapters) & 0x1F;
@@ -426,6 +433,8 @@ struct RadarConfig {
         j["PathBeacons"] = PathBeacons;
         j["PathHidePanels"] = PathHidePanels;
         j["RadarHidePanels"] = RadarHidePanels;
+        j["CampaignPanelLocked"] = CampaignPanelLocked;
+        j["WispCounterLocked"] = WispCounterLocked;
         j["QuestLogDebug"] = QuestLogDebug;
         j["CampaignEnabled"] = CampaignEnabled;
         j["CampaignChapters"] = CampaignChapters;

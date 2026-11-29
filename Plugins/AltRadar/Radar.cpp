@@ -217,8 +217,8 @@ public:
         m_overlay.Draw(const_cast<PluginSDK::Context*>(ctx()), snap);
         auto* context = const_cast<PluginSDK::Context*>(ctx());
         // A window closed from its gear menu turns its setting off: keep that.
-        if (RadarUi::DrawWispCounter(context, m_overlay.cfg, m_overlay.cache.entities.wispCounts)
-            | RadarUi::DrawCampaignPanel(m_overlay, context))
+        if (RadarUi::DrawWispCounter(context, m_overlay.cfg, m_overlay.cache.entities.wispCounts, snap)
+            | RadarUi::DrawCampaignPanel(m_overlay, context, snap))
             m_overlay.cfg.Save(DirectoryPath());
         RadarUi::RunPanelCapture(const_cast<PluginSDK::Context*>(ctx()), snap);
     }

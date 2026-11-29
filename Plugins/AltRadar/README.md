@@ -103,9 +103,12 @@ else at its place checked against what the panel is, else a few places away; an 
 (HUD, world view) is never taken for a panel. Diagnostics → Game panels shows how each was found
 and takes extra panel names for one a patch added.
 
-The campaign step and the wisp counter are POE2Fixer info windows (`PluginInfoWindow.h`): their gear
-menu locks them, takes them out of the game or resets their place, and POE2Fixer remembers where
-they were. Closing one turns its option off.
+The campaign step and the wisp counter are overlay windows, each with a **Locked** option next to it
+(Campaign tab, Mechanics tab). Unlocked, a window has a title bar: drag it where you want it.
+Locked, it stays put with no title bar, and clicks go through it to the game. They first appear on
+the left side, at a share of the screen height so it works on any resolution; POE2Fixer remembers
+where you put them (`PluginInfoWindow.h`; its gear menu on the title bar can also reset the place
+or take a window out of the game). Closing one turns its option off.
 
 The quest log reader (General → Diagnostics, and the campaign's "Follow the quest log") reads your
 character's quest flags from the game's memory (read-only, once a second, through POE2Fixer's

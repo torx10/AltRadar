@@ -96,6 +96,24 @@ inline void Card(const char* id, const char* icon, const char* title, const char
 }
 
 
+// An AltRadar info window (PluginInfoWindow.h). Unlocked: a title bar with POE2Fixer's gear menu
+// (lock, out of game, reset place, close) and it can be dragged where you want it. Locked: fixed,
+// no title bar, and clicks go through to the game. The first place is a share of the screen so it
+// lands left of centre on any resolution; after that POE2Fixer remembers where it was put.
+inline PluginSDK::InfoWindowOptions InfoWindowFor(const char* id, const char* title, bool locked,
+                                                  const PluginSDK::Snapshot& snap, float yShare) {
+    PluginSDK::InfoWindowOptions o;
+    o.id = id;
+    o.title = locked ? nullptr : title;
+    o.flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (locked)
+        o.flags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoMouseInputs
+                   | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    const float h = snap.ScreenHeight > 0 ? static_cast<float>(snap.ScreenHeight) : 1080.f;
+    o.defaultPos = ImVec2(h * 0.015f, h * yShare);
+    return o;
+}
+
 struct RulePickerRow {
     enum class Kind {
         Entity,
@@ -1183,8 +1201,13 @@ inline void DrawMechanicsTab(RadarData::RadarConfig& cfg, RadarData::IconTables&
          "Wisp deposits in the Wildwood and Flotsam. The harvest route is on the PathFinder tab.", [&] {
         Check("Size the markers by deposit", "wispScale", &cfg.ScaleWispsBySize,
               "Large deposits 100%, medium 85%, small 70%.");
-        Check("Wisp counter window", "wispCounter", &cfg.ShowWispCounter,
-              "How many deposits of each kind the area has. Its gear menu locks or moves it.");
+        Check("Wisp counter window", "wispCounter", &cfg.ShowWispCounter, "How many deposits of each kind the area has.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!cfg.ShowWispCounter);
+        Check("Locked", "wispCounterLocked", &cfg.WispCounterLocked,
+              "Unlocked: drag the window by its title bar to where you want it.\n"
+              "Locked: it stays put, has no title bar, and clicks go through it to the game.");
+        ImGui::EndDisabled();
         Check("Find far deposits", "wispFar", &cfg.ScanFarWisps,
               "Also read sleeping entities so every deposit of the area shows. Costly: the game then\n"
               "reports every sleeping entity of the map, so leave it off if frames get slow.");
@@ -1192,13 +1215,10 @@ inline void DrawMechanicsTab(RadarData::RadarConfig& cfg, RadarData::IconTables&
 }
 
 // Wisp deposits by kind, in a window with the host's gear menu. Returns true when it was closed.
-inline bool DrawWispCounter(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg, const std::array<int, 5>& counts) {
+inline bool DrawWispCounter(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg, const std::array<int, 5>& counts,
+                            const PluginSDK::Snapshot& snap) {
     if (!ctx || !cfg.ShowWispCounter || std::all_of(counts.begin(), counts.end(), [](int c) { return c == 0; })) return false;
-    PluginSDK::InfoWindowOptions o;
-    o.id = "wisps";
-    o.title = "Wisps";
-    o.flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-    o.defaultPos = ImVec2(20.f, 220.f);
+    const auto o = InfoWindowFor("wisps", "Wisps", cfg.WispCounterLocked, snap, 0.25f);
     ImGui::SetNextWindowBgAlpha(0.6f);
     {
         PluginSDK::InfoWindow window(ctx->Overlay, o, &cfg.ShowWispCounter);
@@ -2419,15 +2439,12 @@ inline void DrawQuestLogDiagnostics(RadarData::RadarConfig& cfg, RadarRender::Ra
 // The current campaign step in its own window while the guide is on. The host's gear menu
 // (PluginInfoWindow.h) locks it, takes it out of the game or resets its place; Close turns
 // "Step window" off. Returns true when it was closed (the caller saves the settings).
-inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx) {
+inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx,
+                              const PluginSDK::Snapshot& snap) {
     auto& cfg = overlay.cfg;
     if (!ctx || !cfg.CampaignEnabled || !cfg.CampaignPanel) return false;
     const auto& st = overlay.campaign;
-    PluginSDK::InfoWindowOptions o;
-    o.id = "campaign";
-    o.title = "Campaign";
-    o.flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-    o.defaultPos = ImVec2(20.f, 320.f);
+    const auto o = InfoWindowFor("campaign", "Campaign", cfg.CampaignPanelLocked, snap, 0.42f);
     ImGui::SetNextWindowBgAlpha(0.7f);
     {
         PluginSDK::InfoWindow window(ctx->Overlay, o, &cfg.CampaignPanel);
@@ -2479,8 +2496,13 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
                 cfg.CampaignChapters = on ? (cfg.CampaignChapters | 1 << c) : (cfg.CampaignChapters & ~(1 << c));
         }
         ImGui::Spacing();
-        Check("Step window", "campaignPanel", &cfg.CampaignPanel,
-              "The current step in a small window over the game. Its gear menu locks or moves it.");
+        Check("Step window", "campaignPanel", &cfg.CampaignPanel, "The current step in a small window over the game.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!cfg.CampaignPanel);
+        Check("Locked", "campaignPanelLocked", &cfg.CampaignPanelLocked,
+              "Unlocked: drag the window by its title bar to where you want it.\n"
+              "Locked: it stays put, has no title bar, and clicks go through it to the game.");
+        ImGui::EndDisabled();
         Check("Path to the step", "campaignPath", &cfg.CampaignPath, "Drawn by the PathFinder, on the maps and the ground.");
         Check("Skippable steps", "campaignSkippable", &cfg.CampaignShowSkippable,
               "Also guide through optional steps with no reward.");
