@@ -20,14 +20,15 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | [immo0815/immo-poe](https://github.com/immo0815/immo-poe) | MIT | The quest-flag pointer chain, the 9-byte record format and its guards, and how a quest's current step is picked (`docs/reading-quest-steps.md`, `schema/poe2.offsets.json`) | `data/QuestLog.h` |
 | [Gordin/GameHelper2](https://github.com/Gordin/GameHelper2) `GameOffsets` | No licence file | The 0.5.5g AreaInstance layout (PlayerInfo at 0x5B8) | `data/QuestLog.h` |
 | repoe-fork/dat-export `Quest`, `QuestStates`, `QuestFlags` | No licence file (game data © Grinding Gear Games) | The quest tables, generated into a header | `data/QuestData.h`, `scripts/gen_quest_data.py` |
+| [FurkanCodes/POE2Radar](https://github.com/FurkanCodes/POE2Radar) `Campaign/Data/Objectives` | MIT (built from domistae/poe2-leveling, MIT) | The campaign route: steps, targets, rewards, optional steps, Interlude parts; generated into a header | `data/CampaignData.h`, `scripts/gen_campaign_data.py` |
+| [domistae/poe2-leveling](https://github.com/domistae/poe2-leveling) | MIT | The route itself (through FurkanCodes' data) | `data/CampaignData.h` |
+| repoe-fork/dat-export `WorldAreas` | No licence file (game data © Grinding Gear Games) | Area names, connections and each area's enter flag | `data/CampaignData.h` |
 | [POEFixer/FixerWiki](https://github.com/POEFixer/FixerWiki) | No licence file | Feature reference for the official Radar | — |
 
-## Campaign guide candidates (not used yet)
+## Other campaign and quest projects (not used)
 
 | Source | Licence | What it has |
 |---|---|---|
-| [domistae/poe2-leveling](https://github.com/domistae/poe2-leveling) | MIT | The 0.5.5 campaign route (Acts 1–4, Interludes) with rewards, as HTML pages |
-| [FurkanCodes/POE2Radar](https://github.com/FurkanCodes/POE2Radar) `Campaign/Data` | MIT (data derived from domistae, MIT) | 438 structured objectives: area codes, target kinds and entity globs, completion rules, rewards |
 | [ParogDev/WhatsARoute](https://github.com/ParogDev/WhatsARoute) | No licence file | Quest flags plus `QuestStates.dat` texts turned into objectives by regex rules; route order with permanent rewards |
 | [Vyary/qutm](https://github.com/Vyary/qutm) | Apache-2.0 | Per-area guide steps and hand-drawn layout sketches by area code |
 | [IronJade/ExileLevelingPoe2](https://github.com/IronJade/ExileLevelingPoe2) | MIT | Quests and their rewards per class, from game data |

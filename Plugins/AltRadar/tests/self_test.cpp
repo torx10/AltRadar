@@ -19,6 +19,7 @@
 #include "data/PathArrows.h"
 #include "data/PathService.h"
 #include "data/QuestLog.h"
+#include "data/CampaignGuide.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
 #include "data/RoomTargets.h"
@@ -1024,6 +1025,99 @@ static void TestQuestLog() {
         }
 }
 
+static void TestCampaignGuide(const fs::path& pluginDir) {
+    using namespace RadarCampaign;
+    using RadarCampaignData::Priority;
+    const size_t n = std::size(kSteps);
+    auto idx = [&](std::string_view id) {
+        for (size_t i = 0; i < n; ++i)
+            if (id == kSteps[i].id) return static_cast<int>(i);
+        return -1;
+    };
+    auto firstMainIn = [&](std::string_view area, std::string_view part = "") {
+        for (size_t i = 0; i < n; ++i)
+            if (kSteps[i].area == area && kSteps[i].branch == part && kSteps[i].priority == Priority::Main)
+                return static_cast<int>(i);
+        return -1;
+    };
+    auto in = [](std::initializer_list<std::string_view> areas) {
+        return [areas](std::string_view a) { return std::find(areas.begin(), areas.end(), a) != areas.end(); };
+    };
+    const unsigned all = 0x1F;
+
+    // The data: every step has an area the graph knows, and the route starts on the Riverbank.
+    for (const auto& s : kSteps) assert(*s.area && FindArea(s.area));
+    assert(std::string_view(kSteps[0].area) == "G1_1" && Anchors().front().step == 0);
+
+    // A new character on the Riverbank: nothing done, the first step is current.
+    Progress p;
+    Advance(p, in({"G1_1"}));
+    assert(Current(p, all, false) == 0 && !Done(p, 0));
+    // In Clearfell Encampment: everything before its first main step is done, nothing after.
+    const int town = firstMainIn("G1_town");
+    assert(town > 0 && Advance(p, in({"G1_town"})));
+    assert(Done(p, town - 1) && !Done(p, town) && Current(p, all, false) == town);
+    // Forward only: back on the Riverbank changes nothing.
+    assert(!Advance(p, in({"G1_1"})) && Current(p, all, false) == town);
+
+    // A side area is not progress: entering the optional Mud Burrow does not finish Clearfell.
+    Progress side;
+    Advance(side, in({"G1_3"}));
+    assert(!Done(side, idx("act1.clearfell.speak-farrow")) && Current(side, all, false) == 0);
+
+    // Ticks move the current step on; Back undoes the last tick only.
+    assert(Tick(p, kSteps[town].id) && !Tick(p, kSteps[town].id));
+    assert(Current(p, all, true) > town);
+    assert(Back(p) && Current(p, all, false) == town && !Back(p));
+
+    // Gray steps are skipped unless shown; chapters that are off are skipped.
+    int gray = -1;
+    for (size_t i = 0; i < n && gray < 0; ++i)
+        if (kSteps[i].priority == Priority::Skippable) gray = static_cast<int>(i);
+    assert(gray >= 0 && !Shown(gray, all, false) && Shown(gray, all, true));
+    Progress fresh;
+    assert(kSteps[Current(fresh, 1u << 4, false)].chapter == 4);  // Interludes only
+
+    // Interlude parts move on by themselves: entering a part's area finishes Acts 1-4 and that
+    // part's earlier steps, not the other parts'.
+    std::vector<std::string> parts;
+    for (const auto& s : kSteps)
+        if (*s.branch && std::find(parts.begin(), parts.end(), s.branch) == parts.end()) parts.emplace_back(s.branch);
+    assert(parts.size() >= 2);
+    int lastOfA = -1;
+    for (size_t i = 0; i < n; ++i)
+        if (kSteps[i].branch == parts[0]) lastOfA = static_cast<int>(i);
+    Progress inter;
+    const Anchor* bAnchor = nullptr;
+    for (const auto& a : Anchors())
+        if (a.part == parts[1]) bAnchor = &a;  // the part's last new area
+    assert(bAnchor);
+    Advance(inter, [&](std::string_view a) { return a == bAnchor->area; });
+    assert(Done(inter, idx("act1.riverbank.speak-wounded-man")));  // Acts 1-4 are behind
+    assert(!Done(inter, lastOfA));                                  // another part is not
+    assert(Current(inter, all, false) >= 0 && kSteps[Current(inter, all, false)].chapter == 4);
+
+    // The way between areas: from the Riverbank to the Grelwood, first to Clearfell Encampment.
+    assert(NextArea("G1_1", "G1_4") == "G1_town");
+    assert(NextArea("G1_4", "G1_4").empty() && NextArea("G1_1", "Nowhere").empty());
+    assert(NextArea("G1_4", "G1_10") == "G1_10");  // only G1_10 lists the connection: walkable both ways
+
+    // Landmark names: a reward note and a leading "The" are ignored; part of a name is weaker.
+    assert(NameMatch("Beira of the Rotten (10% Cold Res)", "Beira of the Rotten") == 2);
+    assert(NameMatch("The Grelwood", "Grelwood") == 2);
+    assert(NameMatch("Encampment", "Clearfell Encampment") == 1);
+    assert(NameMatch("Mud Burrow", "The Grelwood") == 0 && NameMatch("", "x") == 0);
+
+    // Per-character progress survives a save; a broken file loads as nothing, not a crash.
+    std::map<std::string, Progress> all2{{"Torx", p}, {"Alt", inter}};
+    assert(Save(pluginDir, all2));
+    const auto back = Load(pluginDir);
+    assert(back.at("Torx").reached == p.reached && back.at("Alt").parts == inter.parts);
+    assert(back.at("Torx").ticked == p.ticked);
+    WriteRaw(PathFor(pluginDir), "{ \"Characters\": { \"Torx\": [");
+    assert(Load(pluginDir).empty());
+}
+
 int main() {
     const auto dir = fs::temp_directory_path() / "altradar_self_test";
     fs::remove_all(dir);
@@ -1053,6 +1147,7 @@ int main() {
     TestWispRoute();
     TestWalkableMask();
     TestQuestLog();
+    TestCampaignGuide(dir / "plugin12");
     TestWildwoodRoomTargets(dir / "plugin9");
 
     fs::remove_all(dir);

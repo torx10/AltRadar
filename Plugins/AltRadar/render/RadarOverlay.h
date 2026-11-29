@@ -3,6 +3,7 @@
 #include "MapProjection.h"
 #include "PathOverlay.h"
 #include "data/QuestLog.h"
+#include "data/CampaignGuide.h"
 #include "TerrainTexture.h"
 #include "perf/AreaCache.h"
 #include "perf/PerfTiming.h"
@@ -903,6 +904,123 @@ public:
     RadarData::RoomTargetStore    roomTargets;
     PathOverlay                   paths;
     RadarQuest::QuestLogReader    questLog;  // debug, off by default
+
+    // The campaign guide's state for the character in game (data/CampaignGuide.h).
+    struct CampaignState {
+        std::map<std::string, RadarCampaign::Progress> progress;  // by character name
+        bool loaded = false;
+        std::string character;
+        std::string area;       // the current WorldAreas code
+        int step = -1;          // the current step, -1 none
+        bool usedQuestLog = false;
+        std::chrono::steady_clock::time_point at{};
+    } campaign;
+
+    static ImU32 CampaignColor(RadarCampaignData::Priority p) {
+        switch (p) {
+            case RadarCampaignData::Priority::Main: return IM_COL32(255, 70, 70, 255);
+            case RadarCampaignData::Priority::Useful: return IM_COL32(255, 210, 60, 255);
+            case RadarCampaignData::Priority::Skippable: return IM_COL32(170, 170, 170, 255);
+        }
+        return IM_COL32_WHITE;
+    }
+
+    // Once a second while the guide is on: the areas entered move the character on, a boss seen
+    // dead finishes its step, and the progress is saved when it changes.
+    void UpdateCampaign(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const std::filesystem::path& dir) {
+        if (!cfg.CampaignEnabled) {
+            campaign.step = -1;
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now - campaign.at < std::chrono::seconds(1)) return;
+        campaign.at = now;
+        if (!campaign.loaded) {
+            campaign.progress = RadarCampaign::Load(dir);
+            campaign.loaded = true;
+        }
+        campaign.character = RadarData::NarrowPath(snap.Player.PlayerName);
+        if (campaign.character.empty()) campaign.character = "(unnamed)";
+        campaign.area = ctx ? ctx->Game.GetAreaId() : std::string{};
+        auto& p = campaign.progress[campaign.character];
+        const auto& log = questLog.Get();
+        campaign.usedQuestLog = cfg.CampaignUseQuestLog && log.any && log.last.status == RadarQuest::ReadStatus::Ok;
+        bool changed = RadarCampaign::Advance(p, [&](std::string_view code) {
+            if (code == campaign.area) return true;
+            if (!campaign.usedQuestLog) return false;
+            const auto* a = RadarCampaign::FindArea(code);
+            return a && a->enterFlag >= 0 && questLog.Has(static_cast<uint32_t>(a->enterFlag));
+        });
+        for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
+            const auto& s = RadarCampaign::kSteps[i];
+            if (!s.bossDefeated || !*s.globs || campaign.area != s.area || RadarCampaign::Done(p, i)) continue;
+            for (const auto& e : snap.Entities)
+                if (e.IsValid && e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0
+                    && MatchesAnyGlob(RadarData::NarrowPath(e.Path), s.globs)) {
+                    changed |= RadarCampaign::Tick(p, s.id);
+                    break;
+                }
+        }
+        if (changed) RadarCampaign::Save(dir, campaign.progress);
+        campaign.step = RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignShowSkippable);
+    }
+
+    static bool MatchesAnyGlob(std::string_view path, std::string_view globs) {
+        while (!globs.empty()) {
+            const size_t bar = globs.find('|');
+            if (RadarData::MatchesRuleTerm(path, globs.substr(0, bar))) return true;
+            globs = bar == std::string_view::npos ? std::string_view{} : globs.substr(bar + 1);
+        }
+        return false;
+    }
+
+    // Where the path to the current step goes: the exit toward its area when elsewhere, else the
+    // entity it names (nearest), the exit it names, a waypoint, or the landmark of its name.
+    bool CampaignTarget(int i, const PluginSDK::Snapshot& snap, float& gx, float& gy) const {
+        const auto& s = RadarCampaign::kSteps[i];
+        const float px = snap.Player.GridPositionX, py = snap.Player.GridPositionY;
+        auto landmark = [&](std::string_view name) {
+            int best = 0;
+            float bestDist = 0.f;
+            for (const auto& poi : cache.pois.pois) {
+                const int score = RadarCampaign::NameMatch(poi.name, name);
+                const float d = std::hypot(poi.gridX - px, poi.gridY - py);
+                if (score > best || (score == best && score > 0 && d < bestDist)) {
+                    best = score;
+                    bestDist = d;
+                    gx = poi.gridX;
+                    gy = poi.gridY;
+                }
+            }
+            return best > 0;
+        };
+        auto entity = [&](std::string_view globs) {
+            bool found = false;
+            float bestDist = 0.f;
+            for (const auto& e : snap.Entities) {
+                if (!e.IsValid || !MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs)) continue;
+                const float d = std::hypot(e.GridPositionX - px, e.GridPositionY - py);
+                if (!found || d < bestDist) {
+                    found = true;
+                    bestDist = d;
+                    gx = e.GridPositionX;
+                    gy = e.GridPositionY;
+                }
+            }
+            return found;
+        };
+        if (campaign.area != s.area) {
+            const auto* next = RadarCampaign::FindArea(RadarCampaign::NextArea(campaign.area, s.area));
+            return next && landmark(next->name);
+        }
+        using RadarCampaignData::Kind;
+        if ((s.kind == Kind::Npc || s.kind == Kind::Boss || s.kind == Kind::QuestObject) && *s.globs && entity(s.globs))
+            return true;
+        if (s.kind == Kind::AreaTransition && *s.destination)
+            if (const auto* dest = RadarCampaign::FindArea(s.destination); dest && landmark(dest->name)) return true;
+        if (s.kind == Kind::Waypoint && entity("MiscellaneousObjects/Waypoint")) return true;
+        return *s.label && landmark(s.label);
+    }
     std::vector<PathTargetSpec>   pathTargets;
     std::chrono::steady_clock::time_point pathTargetsAt{};
 
@@ -916,6 +1034,14 @@ public:
             if (!p.drawPath) continue;
             const uint64_t key = std::hash<std::string>{}(p.name) * 31u + static_cast<uint64_t>(seen[p.name]++);
             out.push_back({key, p.gridX, p.gridY, p.markerColor.ToImU32(), p.name});
+        }
+        if (cfg.CampaignEnabled && cfg.CampaignPath && campaign.step >= 0) {
+            float gx = 0.f, gy = 0.f;
+            if (CampaignTarget(campaign.step, snap, gx, gy)) {
+                const auto& s = RadarCampaign::kSteps[campaign.step];
+                out.push_back({0x4000000000000000ull | static_cast<uint64_t>(campaign.step), gx, gy,
+                               CampaignColor(s.priority), std::string("Campaign: ") + s.text});
+            }
         }
         if (cfg.RuneShapePathToBest && ctx) {
             const auto runeshapes = ctx->Runeshape.Runeshapes();

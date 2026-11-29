@@ -80,6 +80,12 @@ Open the Plugins tab → **Alt Radar**:
 - **Room Targets** (Objects tab, Add Room from Map) — a marker at the centre of every room whose
   name matches a pattern, for one area or every area of its category (Acts or Endgame); saved in
   `config/targets/rooms.json`; ships with the Viridian Wildwood's feature rooms
+- **Campaign** — off by default: a guide through Acts 1–4 and the Interludes (domistae's 0.5.5 route,
+  via FurkanCodes/POE2Radar): the next step on screen with its rewards, and a path to it through the
+  PathFinder — red for the main story, yellow for a step worth a reward, gray for skippable ones
+  (hidden by default). It moves on by itself, forward only: from the areas the character has entered
+  (the quest flags, so it knows how far you are even on a new install; or just the current area), a
+  boss seen dead, and steps you tick. Chapters switch on and off; progress is kept per character
 - **Quest Log (Debug)** — off by default and experimental: reads your character's quest flags from
   the game's memory (read-only, once a second, through POE2Fixer's guarded reads) and shows each
   quest's current step from the game's own quest tables, with a copyable report. The SDK has no quest

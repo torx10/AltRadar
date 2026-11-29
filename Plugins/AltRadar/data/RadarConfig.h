@@ -232,6 +232,12 @@ struct RadarConfig {
     bool  PathBeacons = true;          // a light pillar on each target in view (ground paths)
     ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
     bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
+    bool  CampaignEnabled = false;     // the campaign guide (data/CampaignGuide.h)
+    int   CampaignChapters = 0x1F;     // bit per chapter: Acts 1-4, the Interludes
+    bool  CampaignUseQuestLog = true;  // the areas entered, from the quest flags (game memory)
+    bool  CampaignShowSkippable = false;
+    bool  CampaignPanel = true;        // the current step on screen
+    bool  CampaignPath = true;         // the path to the current step (needs the PathFinder)
     bool  WispRoute = false;           // harvest route through the area's wisp deposits
     int   WispRouteStops = 16;
     std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip
@@ -358,6 +364,12 @@ struct RadarConfig {
         PathGroundRange = std::clamp(j.value("PathGroundRange", PathGroundRange), 60, 500);
         PathBeacons = j.value("PathBeacons", PathBeacons);
         QuestLogDebug = j.value("QuestLogDebug", QuestLogDebug);
+        CampaignEnabled = j.value("CampaignEnabled", CampaignEnabled);
+        CampaignChapters = j.value("CampaignChapters", CampaignChapters) & 0x1F;
+        CampaignUseQuestLog = j.value("CampaignUseQuestLog", CampaignUseQuestLog);
+        CampaignShowSkippable = j.value("CampaignShowSkippable", CampaignShowSkippable);
+        CampaignPanel = j.value("CampaignPanel", CampaignPanel);
+        CampaignPath = j.value("CampaignPath", CampaignPath);
         readColor("WispRouteColor", WispRouteColor);
         WispRoute = j.value("WispRoute", WispRoute);
         WispRouteStops = std::clamp(j.value("WispRouteStops", WispRouteStops), 2, 48);
@@ -464,6 +476,12 @@ struct RadarConfig {
         j["PathGroundRange"] = PathGroundRange;
         j["PathBeacons"] = PathBeacons;
         j["QuestLogDebug"] = QuestLogDebug;
+        j["CampaignEnabled"] = CampaignEnabled;
+        j["CampaignChapters"] = CampaignChapters;
+        j["CampaignUseQuestLog"] = CampaignUseQuestLog;
+        j["CampaignShowSkippable"] = CampaignShowSkippable;
+        j["CampaignPanel"] = CampaignPanel;
+        j["CampaignPath"] = CampaignPath;
         j["WispRouteColor"] = {WispRouteColor.x, WispRouteColor.y, WispRouteColor.z, WispRouteColor.w};
         j["WispRoute"] = WispRoute;
         j["WispRouteStops"] = WispRouteStops;

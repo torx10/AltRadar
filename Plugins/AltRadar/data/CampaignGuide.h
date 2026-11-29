@@ -1,0 +1,244 @@
+#pragma once
+
+// The campaign guide: where a character is on the route (CampaignData.h) and what comes next.
+// Progress only moves forward, from three sources:
+//   - areas entered. The quest flags record every area a character has ever entered
+//     (WorldAreas.FlagOnEntered), and the current area counts too. Entering the area of a later
+//     main-story step marks everything before that step done. The Interlude parts can be played
+//     in any order, so each part moves on by itself.
+//   - a boss step is done once that boss is seen dead;
+//   - ticks in the Campaign tab (Back undoes the last one).
+// Quest *steps* are not used: a third of them have conditions the quest flags do not hold
+// (QuestLog.h), and matching the route's wording to them linked the wrong quests too often.
+
+#include "CampaignData.h"
+#include "FileIo.h"
+
+#include "../third_party/json.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace RadarCampaign {
+
+using RadarCampaignData::kAreas;
+using RadarCampaignData::kSteps;
+using RadarCampaignData::Priority;
+using RadarCampaignData::Step;
+
+inline constexpr int kChapterCount = 5;  // Acts 1-4, the Interludes
+inline constexpr const char* kChapterNames[kChapterCount] = {"Act 1", "Act 2", "Act 3", "Act 4", "Interludes"};
+
+struct Progress {
+    int reached = -1;                    // the furthest main-story area entered, as a step index
+    std::map<std::string, int> parts;    // the same per Interlude part
+    std::vector<std::string> ticked;     // steps done by hand or by a boss kill, oldest first
+};
+
+// The first main-story step of each area (per Interlude part): entering that area is how far the
+// character has got. A town or hub seen again later does not count again.
+struct Anchor {
+    int step;
+    std::string_view area;
+    std::string_view part;
+};
+
+inline const std::vector<Anchor>& Anchors() {
+    static const std::vector<Anchor> anchors = [] {
+        std::vector<Anchor> out;
+        std::vector<std::string> seen;
+        for (size_t i = 0; i < std::size(kSteps); ++i) {
+            const Step& s = kSteps[i];
+            if (s.priority != Priority::Main || !*s.area) continue;
+            std::string key = std::string(s.branch) + "/" + s.area;
+            if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+            seen.push_back(std::move(key));
+            out.push_back({static_cast<int>(i), s.area, s.branch});
+        }
+        return out;
+    }();
+    return anchors;
+}
+
+// Moves the character on to every anchor whose area `entered` says they have been in.
+inline bool Advance(Progress& p, const std::function<bool(std::string_view area)>& entered) {
+    bool changed = false;
+    for (const Anchor& a : Anchors()) {
+        if (!entered(a.area)) continue;
+        if (a.step > p.reached) {
+            p.reached = a.step;
+            changed = true;
+        }
+        if (!a.part.empty()) {
+            auto [it, added] = p.parts.try_emplace(std::string(a.part), -1);
+            if (a.step > it->second) {
+                it->second = a.step;
+                changed = true;
+            }
+        }
+    }
+    return changed;
+}
+
+inline bool IsTicked(const Progress& p, std::string_view id) {
+    return std::find(p.ticked.begin(), p.ticked.end(), id) != p.ticked.end();
+}
+
+// Done by an area entered further on (forward only), as opposed to a tick.
+// shortcut: a side step behind the area you are in counts as done whether or not you did it (as in
+// other levelling guides); tell them apart once the quest log's own completion list is readable.
+inline bool PassedByArea(const Progress& p, size_t i) {
+    const Step& s = kSteps[i];
+    if (!*s.branch) return static_cast<int>(i) < p.reached;
+    const auto it = p.parts.find(s.branch);
+    return it != p.parts.end() && static_cast<int>(i) < it->second;
+}
+
+inline bool Done(const Progress& p, size_t i) { return PassedByArea(p, i) || IsTicked(p, kSteps[i].id); }
+
+inline bool Shown(size_t i, unsigned chapters, bool showSkippable) {
+    const Step& s = kSteps[i];
+    return (chapters >> s.chapter & 1u) && (showSkippable || s.priority != Priority::Skippable);
+}
+
+// The first step not done in the chapters switched on, or -1 (the campaign is finished there).
+inline int Current(const Progress& p, unsigned chapters, bool showSkippable) {
+    for (size_t i = 0; i < std::size(kSteps); ++i)
+        if (Shown(i, chapters, showSkippable) && !Done(p, i)) return static_cast<int>(i);
+    return -1;
+}
+
+inline bool Tick(Progress& p, std::string_view id) {
+    if (IsTicked(p, id)) return false;
+    p.ticked.emplace_back(id);
+    return true;
+}
+
+// Undoes the last tick. Steps passed by entering a later area stay done.
+inline bool Back(Progress& p) {
+    if (p.ticked.empty()) return false;
+    p.ticked.pop_back();
+    return true;
+}
+
+inline const RadarCampaignData::Area* FindArea(std::string_view code) {
+    for (const auto& a : kAreas)
+        if (code == a.code) return &a;
+    return nullptr;
+}
+
+// The next area on the shortest way from `from` to `to` through the area connections, or ""
+// when already there or there is no way.
+inline std::string NextArea(std::string_view from, std::string_view to) {
+    if (from.empty() || to.empty() || from == to) return {};
+    static const std::unordered_map<std::string, std::vector<std::string>> graph = [] {
+        std::unordered_map<std::string, std::vector<std::string>> g;
+        for (const auto& a : kAreas) {
+            std::string_view rest = a.connections;
+            while (!rest.empty()) {
+                const size_t bar = rest.find('|');
+                const std::string_view next = rest.substr(0, bar);
+                g[a.code].emplace_back(next);
+                g[std::string(next)].emplace_back(a.code);  // walkable both ways
+                rest = bar == std::string_view::npos ? std::string_view{} : rest.substr(bar + 1);
+            }
+        }
+        return g;
+    }();
+    std::unordered_map<std::string, std::string> firstHop;
+    std::deque<std::string> queue;
+    const std::string start(from);
+    firstHop[start] = "";
+    queue.push_back(start);
+    while (!queue.empty()) {
+        const std::string at = queue.front();
+        queue.pop_front();
+        const auto it = graph.find(at);
+        if (it == graph.end()) continue;
+        for (const std::string& next : it->second) {
+            if (firstHop.count(next)) continue;
+            firstHop[next] = at == start ? next : firstHop[at];
+            if (next == to) return firstHop[next];
+            queue.push_back(next);
+        }
+    }
+    return {};
+}
+
+// How well a landmark name names what the guide looks for: 2 the same, 1 one contains the other,
+// 0 neither. Case, a leading "The" and a "(reward)" note are ignored ("Beira of the Rotten (10%
+// Cold Res)" is "Beira of the Rotten"; "Encampment" is part of "Clearfell Encampment").
+inline std::string NameKey(std::string_view name) {
+    std::string out;
+    int depth = 0;
+    for (const char c : name) {
+        if (c == '(') ++depth;
+        else if (c == ')') depth = std::max(0, depth - 1);
+        else if (depth == 0) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    std::string words;
+    std::istringstream in(out);
+    for (std::string w; in >> w;) {
+        if (words.empty() && w == "the") continue;
+        if (!words.empty()) words.push_back(' ');
+        words += w;
+    }
+    return words;
+}
+
+inline int NameMatch(std::string_view landmark, std::string_view wanted) {
+    const std::string a = NameKey(landmark), b = NameKey(wanted);
+    if (a.empty() || b.empty()) return 0;
+    if (a == b) return 2;
+    const std::string& shorter = a.size() < b.size() ? a : b;
+    const std::string& longer = a.size() < b.size() ? b : a;
+    return shorter.size() >= 4 && longer.find(shorter) != std::string::npos ? 1 : 0;
+}
+
+// config/campaign.json: each character's progress, by character name.
+inline std::filesystem::path PathFor(const std::filesystem::path& pluginDir) {
+    return pluginDir / "config" / "campaign.json";
+}
+
+inline std::map<std::string, Progress> Load(const std::filesystem::path& pluginDir) {
+    std::map<std::string, Progress> out;
+    std::ifstream in(PathFor(pluginDir), std::ios::binary);
+    if (!in) return out;
+    const auto j = nlohmann::json::parse(in, nullptr, false);
+    if (!j.is_object() || !j.contains("Characters") || !j["Characters"].is_object()) return out;
+    for (const auto& [name, c] : j["Characters"].items()) {
+        if (!c.is_object()) continue;
+        Progress p;
+        p.reached = c.value("Reached", -1);
+        if (c.contains("Parts") && c["Parts"].is_object())
+            for (const auto& [part, v] : c["Parts"].items())
+                if (v.is_number_integer()) p.parts[part] = v.get<int>();
+        if (c.contains("Ticked") && c["Ticked"].is_array())
+            for (const auto& id : c["Ticked"])
+                if (id.is_string()) p.ticked.push_back(id.get<std::string>());
+        out[name] = std::move(p);
+    }
+    return out;
+}
+
+inline bool Save(const std::filesystem::path& pluginDir, const std::map<std::string, Progress>& all) {
+    nlohmann::json j;
+    j["Characters"] = nlohmann::json::object();
+    for (const auto& [name, p] : all)
+        j["Characters"][name] = {{"Reached", p.reached}, {"Parts", p.parts}, {"Ticked", p.ticked}};
+    std::error_code ec;
+    std::filesystem::create_directories(PathFor(pluginDir).parent_path(), ec);
+    return RadarData::WriteFileAtomic(PathFor(pluginDir), j.dump(2));
+}
+
+} // namespace RadarCampaign
