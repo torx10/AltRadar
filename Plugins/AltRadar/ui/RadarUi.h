@@ -25,9 +25,6 @@
 namespace RadarUi {
 
 struct UiState {
-    bool        shapePickerOpen = false;
-    std::string shapePickerTarget;
-    std::unordered_map<std::string, RadarData::IconDef>* shapePickerMap = nullptr;
     char        rulePickerSearch[128]{};
     int         rulePickerCategory = 0;
     bool        rulePickerOpen = false;
@@ -115,6 +112,23 @@ inline PluginSDK::InfoWindowOptions InfoWindowFor(const char* id, const char* ti
     return o;
 }
 
+// A row of buttons, the chosen one filled. True when the choice changed.
+inline bool Segmented(const char* id, const char* const* labels, int count, int& value) {
+    bool changed = false;
+    ImGui::PushID(id);
+    Flow flow;
+    for (int i = 0; i < count; ++i) {
+        flow.Next(PluginUi::ButtonWidth(labels[i]));
+        const bool chosen = value == i;
+        if (chosen ? ImGui::Button(labels[i]) : PluginUi::SubtleButton(labels[i])) {
+            changed = value != i;
+            value = i;
+        }
+    }
+    ImGui::PopID();
+    return changed;
+}
+
 struct RulePickerRow {
     enum class Kind {
         Entity,
@@ -147,57 +161,6 @@ inline constexpr RadarData::MarkerShape kMarkerShapes[] = {
     RadarData::MarkerShape::Coin,        RadarData::MarkerShape::Sword,
     RadarData::MarkerShape::Fang,        RadarData::MarkerShape::Claw,
 };
-
-inline void DrawShapePicker(UiState& ui) {
-    if (!ui.shapePickerOpen || !ui.shapePickerMap) return;
-    auto it = ui.shapePickerMap->find(ui.shapePickerTarget);
-    if (it == ui.shapePickerMap->end()) {
-        ui.shapePickerOpen = false;
-        return;
-    }
-
-    ImGui::SetNextWindowSize(ImVec2(560, 360), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Marker Picker", &ui.shapePickerOpen)) {
-        ImGui::End();
-        return;
-    }
-
-    ImGui::TextUnformatted(ui.shapePickerTarget.c_str());
-    ImGui::Separator();
-
-    const int cols = 6;
-    constexpr int kShapeCount = static_cast<int>(sizeof(kMarkerShapes) / sizeof(kMarkerShapes[0]));
-    for (int i = 0; i < kShapeCount; ++i) {
-        const auto shape = kMarkerShapes[i];
-        ImGui::PushID(i);
-        if (i % cols != 0) ImGui::SameLine();
-
-        const bool selected = it->second.markerShape == shape;
-        if (ImGui::InvisibleButton("##shapeCell", ImVec2(84.f, 58.f))) {
-            it->second.markerShape = shape;
-            ui.shapePickerOpen = false;
-        }
-        const ImVec2 min = ImGui::GetItemRectMin();
-        const ImVec2 max = ImGui::GetItemRectMax();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(min, max, IM_COL32(22, 26, 34, 255), 4.f);
-        dl->AddRect(min, max,
-                    selected ? IM_COL32(90, 155, 235, 255)
-                             : (ImGui::IsItemHovered() ? IM_COL32(72, 120, 196, 255)
-                                                       : IM_COL32(64, 70, 82, 255)),
-                    4.f, 0, selected ? 2.f : 1.f);
-        const ImVec2 center((min.x + max.x) * 0.5f, min.y + 18.f);
-        RadarRender::DrawEntityMarker(dl, shape, center.x, center.y, 7.f,
-                                      IM_COL32(115, 220, 255, 255));
-        const char* label = RadarData::MarkerShapeName(shape);
-        const ImVec2 textSize = ImGui::CalcTextSize(label);
-        dl->AddText(ImVec2(center.x - textSize.x * 0.5f, min.y + 36.f),
-                    IM_COL32(232, 236, 242, 255), label);
-        ImGui::PopID();
-    }
-
-    ImGui::End();
-}
 
 inline std::string BaseNameForPath(const std::string& path) {
     const size_t slash = path.find_last_of('/');
@@ -366,7 +329,7 @@ inline void DrawMarkerShapeCombo(const char* label, RadarData::MarkerShape& shap
         for (const auto candidate : kMarkerShapes) {
             const bool selected = candidate == shape;
             const std::string rowId = std::string("##markeropt") + RadarData::MarkerShapeName(candidate);
-            if (ImGui::Selectable(rowId.c_str(), selected, 0, ImVec2(0.f, 20.f)))
+            if (ImGui::Selectable(rowId.c_str(), selected, 0, ImVec2(0.f, ImGui::GetFrameHeight())))
                 shape = candidate;
 
             const ImVec2 min = ImGui::GetItemRectMin();
@@ -374,10 +337,10 @@ inline void DrawMarkerShapeCombo(const char* label, RadarData::MarkerShape& shap
             const float cy = (min.y + max.y) * 0.5f;
             ImDrawList* dl = ImGui::GetWindowDrawList();
             if (dl) {
-                RadarRender::DrawEntityMarker(dl, candidate, min.x + 10.f, cy, 5.f,
+                RadarRender::DrawEntityMarker(dl, candidate, min.x + ImGui::GetFontSize() * 0.6f, cy, ImGui::GetFontSize() * 0.32f,
                                               IM_COL32(232, 220, 184, 255));
-                dl->AddText(ImVec2(min.x + 20.f, min.y + 2.f),
-                            ImGui::GetColorU32(selected ? ImGuiCol_Text : ImGuiCol_Text),
+                dl->AddText(ImVec2(min.x + ImGui::GetFontSize() * 1.4f, cy - ImGui::GetFontSize() * 0.5f),
+                            ImGui::GetColorU32(ImGuiCol_Text),
                             RadarData::MarkerShapeName(candidate));
             }
             if (selected) ImGui::SetItemDefaultFocus();
@@ -390,7 +353,8 @@ inline void DrawMarkerShapeCombo(const char* label, RadarData::MarkerShape& shap
         const ImVec2 min = ImGui::GetItemRectMin();
         const ImVec2 max = ImGui::GetItemRectMax();
         const float cy = (min.y + max.y) * 0.5f;
-        RadarRender::DrawEntityMarker(dl, shape, min.x + 10.f, cy, 5.f, IM_COL32(232, 220, 184, 255));
+        RadarRender::DrawEntityMarker(dl, shape, min.x + ImGui::GetFontSize() * 0.6f, cy, ImGui::GetFontSize() * 0.32f,
+                                      IM_COL32(232, 220, 184, 255));
     }
 }
 
@@ -893,21 +857,20 @@ inline void DrawDisplayRuleRow(size_t index, RadarData::IconTables& icons, RuleS
 inline void DrawRulePicker(UiState& ui, PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
                            RadarData::IconTables& icons) {
     if (!ui.rulePickerOpen) return;
-    ImGui::SetNextWindowSize(ImVec2(760.f, 520.f), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Add Rule From Game Data", &ui.rulePickerOpen)) {
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(em * 48.f, em * 34.f), ImGuiCond_FirstUseEver);
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.45f),
+                            ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+    if (!ImGui::Begin("Add a marker rule###AltRadarRulePicker", &ui.rulePickerOpen, ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
         return;
     }
-
-    ImGui::InputTextWithHint("##ruleSearch", "filter by name / metadata ...",
-                              ui.rulePickerSearch, IM_ARRAYSIZE(ui.rulePickerSearch));
-    static constexpr const char* kKinds[] = {"All", "Entities", "Tiles", "Mods"};
-    for (int i = 0; i < static_cast<int>(sizeof(kKinds) / sizeof(kKinds[0])); ++i) {
-        if (i != 0) ImGui::SameLine();
-        if (ImGui::RadioButton(kKinds[i], ui.rulePickerCategory == i))
-            ui.rulePickerCategory = i;
-    }
-    ImGui::Separator();
+    PluginUi::Hint("Everything the radar sees in this area. Click one to start a rule for it under My rules, "
+                   "then open the rule to set how it is drawn.");
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::InputTextWithHint("##ruleSearch", ICON_FA_MAGNIFYING_GLASS "  Search by name, path or mod",
+                             ui.rulePickerSearch, IM_ARRAYSIZE(ui.rulePickerSearch));
 
     const std::string query = ui.rulePickerSearch;
     std::vector<RulePickerRow> rows;
@@ -974,7 +937,28 @@ inline void DrawRulePicker(UiState& ui, PluginSDK::Context* ctx, const PluginSDK
 
     for (auto& [_, row] : modRows) rows.push_back(std::move(row));
 
-    ImGui::BeginChild("##rulePickList", ImVec2(0, 0), true);
+    int counts[4] = {static_cast<int>(rows.size()), 0, 0, 0};
+    for (const auto& row : rows) ++counts[row.kind == RulePickerRow::Kind::Entity ? 1 : row.kind == RulePickerRow::Kind::Tile ? 2 : 3];
+    char kindLabels[4][48];
+    std::snprintf(kindLabels[0], sizeof(kindLabels[0]), "All  %d###all", counts[0]);
+    std::snprintf(kindLabels[1], sizeof(kindLabels[1]), "Entities  %d###ent", counts[1]);
+    std::snprintf(kindLabels[2], sizeof(kindLabels[2]), "Tiles  %d###tile", counts[2]);
+    std::snprintf(kindLabels[3], sizeof(kindLabels[3]), "Monster mods  %d###mod", counts[3]);
+    const char* kinds[4] = {kindLabels[0], kindLabels[1], kindLabels[2], kindLabels[3]};
+    Segmented("ruleKinds", kinds, 4, ui.rulePickerCategory);
+
+    if (!ImGui::BeginTable("##rulePickList", 3,
+                           ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp
+                               | ImGuiTableFlags_BordersOuter,
+                           ImVec2(0.f, 0.f))) {
+        ImGui::End();
+        return;
+    }
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1.f);
+    ImGui::TableSetupColumn("Kind", ImGuiTableColumnFlags_WidthFixed, em * 5.f);
+    ImGui::TableSetupColumn("Details", ImGuiTableColumnFlags_WidthStretch, 2.f);
+    ImGui::TableHeadersRow();
     for (const auto& row : rows) {
         const bool kindFiltered =
             ui.rulePickerCategory == 0
@@ -985,7 +969,9 @@ inline void DrawRulePicker(UiState& ui, PluginSDK::Context* ctx, const PluginSDK
         if (!queryMatches(row.name, row.detail, row.category)) continue;
 
         ImGui::PushID(row.seedValue.c_str());
-        if (ImGui::Selectable((row.name + "##pick").c_str(), false)) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        if (ImGui::Selectable((row.name + "##pick").c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
             if (row.kind == RulePickerRow::Kind::Entity) {
                 for (const auto& e : snap.Entities) {
                     const std::string path = WideToUtf8(e.Path);
@@ -1013,13 +999,14 @@ inline void DrawRulePicker(UiState& ui, PluginSDK::Context* ctx, const PluginSDK
             ImGui::PopID();
             break;
         }
-        ImGui::SameLine(260.f);
+        PluginUi::Tip(row.detail.c_str());
+        ImGui::TableNextColumn();
         ImGui::TextDisabled("%s", row.category.c_str());
-        ImGui::SameLine(340.f);
-        ImGui::TextUnformatted(row.detail.c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("%s", row.detail.c_str());
         ImGui::PopID();
     }
-    ImGui::EndChild();
+    ImGui::EndTable();
     ImGui::End();
 }
 
@@ -1336,13 +1323,18 @@ inline void DrawTargetIconCell(const RadarData::TargetEntry& t, const RadarData:
                                   iconDef.markerColor.ToImU32());
 }
 
-inline void DrawTargetIconFields(RadarData::TargetEntry& t, const RadarData::IconTables& icons) {
-    ImGui::Checkbox("Show as Icon", &t.showIcon);
-    if (!t.showIcon) return;
-    ImGui::DragFloat("Icon Size", &t.iconSize, 1, 5, 80);
+// How a landmark or room target is drawn, on the window's label column. Every label used here is
+// in kLookLabels so the column fits them.
+inline constexpr const char* kLookLabels[] = {"Icon", "Marker", "Marker colour", "Icon size"};
+inline void DrawTargetIconFields(RadarData::TargetEntry& t, const RadarData::IconTables& icons,
+                                 const PluginUi::LabelColumn& col) {
+    using namespace PluginUi;
+    Check("Show an icon", "showIcon", &t.showIcon, "Off: only the name is drawn.");
+    ImGui::BeginDisabled(!t.showIcon);
+    col.Row("Icon");
     // PoiDrawCache::ResolvePoiIcon uses the named icon only when no marker shape is set.
-    if (ImGui::BeginCombo("Icon", t.iconName.empty() ? "(marker shape)" : t.iconName.c_str())) {
-        if (ImGui::Selectable("(marker shape)", t.iconName.empty())) {
+    if (ImGui::BeginCombo("##icon", t.iconName.empty() ? "A marker shape" : t.iconName.c_str())) {
+        if (ImGui::Selectable("A marker shape", t.iconName.empty())) {
             t.iconName.clear();
             if (t.markerShape == RadarData::MarkerShape::None) t.markerShape = RadarData::DefaultTargetMarkerShape();
         }
@@ -1359,12 +1351,16 @@ inline void DrawTargetIconFields(RadarData::TargetEntry& t, const RadarData::Ico
         }
         ImGui::EndCombo();
     }
-    if (!t.iconName.empty()) return;
-    DrawMarkerShapeCombo("Marker Shape", t.markerShape);
+    Tip("A game icon, or a marker shape in a colour you choose.");
+    ImGui::BeginDisabled(!t.iconName.empty());
+    col.Row("Marker");
+    DrawMarkerShapeCombo("##markerShape", t.markerShape);
+    col.RowNoWidth("Marker colour");
     ImVec4 markerColor = t.markerColor.ToImVec4();
-    if (ImGui::ColorEdit4("Marker Colour", &markerColor.x,
-                          ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar))
-        t.markerColor = RadarData::Rgba8::FromImVec4(markerColor);
+    if (Swatch("##markerColour", markerColor)) t.markerColor = RadarData::Rgba8::FromImVec4(markerColor);
+    ImGui::EndDisabled();
+    SliderFloatRow(col, "Icon size", "##iconSize", &t.iconSize, 5.f, 80.f, "%.0f");
+    ImGui::EndDisabled();
 }
 
 inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
@@ -1692,53 +1688,104 @@ inline void DrawCustomTreeSection(RadarData::TargetDatabase& db, const std::stri
 
 inline bool DrawRgbEdit(const char* label, RadarData::Rgba8& c) {
     float rgb[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
-    if (!ImGui::ColorEdit3(label, rgb, ImGuiColorEditFlags_NoInputs)) return false;
+    if (!ImGui::ColorEdit3(label, rgb, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) return false;
     c.r = static_cast<uint8_t>(rgb[0] * 255.f + 0.5f);
     c.g = static_cast<uint8_t>(rgb[1] * 255.f + 0.5f);
     c.b = static_cast<uint8_t>(rgb[2] * 255.f + 0.5f);
     return true;
 }
 
+// The window title, a stable id, and the kit's window padding.
+inline bool BeginEditWindow(const char* title, const char* id, bool* open, float widthEm) {
+    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * widthEm, 0.f), ImGuiCond_Appearing);
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    const std::string name = std::string(title) + "###" + id;
+    return ImGui::Begin(name.c_str(), open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+}
+
+// Save (filled) and Cancel (quiet), right-aligned. Returns 1 for Save, -1 for Cancel, 0 otherwise.
+inline int SaveCancelFooter(bool canSave) {
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    const char* save = ICON_FA_CHECK "  Save";
+    const char* cancel = "Cancel";
+    PluginUi::AlignRight(PluginUi::ButtonWidth(save) + PluginUi::ButtonWidth(cancel) + ImGui::GetStyle().ItemSpacing.x);
+    int result = 0;
+    ImGui::BeginDisabled(!canSave);
+    if (ImGui::Button(save)) result = 1;
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (PluginUi::SubtleButton(cancel)) result = -1;
+    return result;
+}
+
 inline void DrawEditTargetModal(UiState& ui, RadarData::TargetDatabase& db,
                                 const std::filesystem::path& pluginDir,
                                 RadarRender::RadarOverlay& overlay, const std::string& currentArea) {
+    using namespace PluginUi;
     if (!ui.editModalOpen) return;
-    ImGui::SetNextWindowSize(ImVec2(480, 300), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Edit Target", &ui.editModalOpen)) {
+    auto& t = ui.editTarget;
+    if (!BeginEditWindow(ui.editIsNew ? "New landmark" : "Edit landmark", "AltRadarEditTarget", &ui.editModalOpen, 30.f)) {
         ImGui::End();
         return;
     }
-    char nameBuf[256];
-    strncpy_s(nameBuf, ui.editTarget.name.c_str(), sizeof(nameBuf) - 1);
-    ImGui::InputText("Name", nameBuf, sizeof(nameBuf));
-    ui.editTarget.name = nameBuf;
-    char pathBuf[512];
-    strncpy_s(pathBuf, ui.editTarget.path.c_str(), sizeof(pathBuf) - 1);
-    ImGui::InputText("Metadata Path", pathBuf, sizeof(pathBuf));
-    ui.editTarget.path = pathBuf;
-    ImGui::Checkbox("Enabled", &ui.editTarget.enabled);
-    ImGui::SameLine();
-    ImGui::Checkbox("Draw Path", &ui.editTarget.drawPath);
-    ImGui::DragInt("Count", &ui.editTarget.expectedCount, 1, 1, 99);
-    DrawRgbEdit("Name Colour", ui.editTarget.nameColor);
-    ImGui::SameLine();
-    DrawRgbEdit("Text Background", ui.editTarget.bgColor);
-    DrawTargetIconFields(ui.editTarget, overlay.icons);
     const bool isUser = !(ui.editStorageIndex < db.storage.size()
                           && db.storage[ui.editStorageIndex].category != "User");
-    std::string saveKey = ui.editAreaKey;
+    std::vector<const char*> labels = {"Name", "Game path", "How many", "Name colour", "Background"};
+    labels.insert(labels.end(), std::begin(kLookLabels), std::end(kLookLabels));
+    const LabelColumn col(labels);
+
+    Heading(ICON_FA_MAP_PIN, "Landmark");
+    col.Row("Name");
+    InputString("##name", "what the map shows", t.name);
+    col.Row("Game path");
+    InputString("##path", "Metadata/...", t.path);
+    Tip("The game path of the entity or tile it marks. * matches anything.");
+    col.Row("How many");
+    ImGui::SliderInt("##count", &t.expectedCount, 1, 99, "%d", ImGuiSliderFlags_AlwaysClamp);
+    Tip("How many of it an area has: the radar stops looking once it found that many.");
+    Check("Show it on the map", "enabled", &t.enabled);
+    Check("Draw a path to it", "drawPath", &t.drawPath, "The PathFinder leads you here.");
     if (isUser) {
-        ImGui::Checkbox("Global (all areas)", &ui.editGlobal);
-        saveKey = ui.editGlobal ? std::string("*") : (ui.editAreaKey == "*" ? currentArea : ui.editAreaKey);
+        Check("In every area", "global", &ui.editGlobal,
+              "Off: only in the area it was picked in. On: in every area of its kind.");
+    } else {
+        Hint("A built-in landmark: your changes are kept separately (Reset > Changes to built-in landmarks undoes them).");
     }
+
+    ImGui::Spacing();
+    Heading(ICON_FA_PALETTE, "Look");
+    col.RowNoWidth("Name colour");
+    DrawRgbEdit("##nameColour", t.nameColor);
+    col.RowNoWidth("Background");
+    DrawRgbEdit("##bgColour", t.bgColor);
+    Tip("Behind the name, when Background behind names is on.");
+    DrawTargetIconFields(t, overlay.icons, col);
+
+    std::string saveKey = ui.editAreaKey;
+    if (isUser) saveKey = ui.editGlobal ? std::string("*") : (ui.editAreaKey == "*" ? currentArea : ui.editAreaKey);
     const bool needsArea = isUser && saveKey.empty();
-    if (needsArea) ImGui::TextDisabled("Enter an area to save a landmark for this area only.");
-    ImGui::BeginDisabled(needsArea);
-    const bool save = ImGui::Button("Save", ImVec2(90, 0));
-    ImGui::EndDisabled();
-    if (save) {
+    if (needsArea) Hint("Go into an area (or tick In every area) to save it.");
+
+    // An entity landmark (not a tile) can also be hidden everywhere instead.
+    if (!t.hasAnchor && !t.path.empty()) {
+        ImGui::Spacing();
+        if (SubtleButton(ICON_FA_BAN "  Never draw this entity")) {
+            db.AddIgnore(t.name, t.path);
+            db.SaveIgnore(pluginDir);
+            overlay.cache.InvalidatePoi();
+            ui.editModalOpen = false;
+        }
+        Tip("Adds its path to Markers > Never drawn.");
+    }
+
+    const int answer = SaveCancelFooter(!needsArea);
+    if (answer == 1) {
         if (!isUser) {
-            db.storage[ui.editStorageIndex] = ui.editTarget;
+            db.storage[ui.editStorageIndex] = t;
             db.SaveBundledOverride(ui.editStorageIndex, pluginDir);
         } else {
             // Switching between one area and all areas moves the landmark to the other bucket.
@@ -1746,26 +1793,14 @@ inline void DrawEditTargetModal(UiState& ui, RadarData::TargetDatabase& db,
                 db.RemoveUserTargetFromArea(ui.editStorageIndex, ui.editAreaKey);
                 ui.editStorageIndex = SIZE_MAX;
             }
-            db.UpsertUserTarget(saveKey, ui.editTarget, ui.editStorageIndex);
+            db.UpsertUserTarget(saveKey, t, ui.editStorageIndex);
             db.SaveUser(pluginDir);
         }
         overlay.cache.InvalidatePoi();
         ui.editModalOpen = false;
         ui.editStorageIndex = SIZE_MAX;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(90, 0))) ui.editModalOpen = false;
-    // Entity landmarks only: a tile landmark (anchored) is not an entity the radar draws.
-    if (!ui.editTarget.hasAnchor && !ui.editTarget.path.empty()) {
-        ImGui::SameLine();
-        if (ImGui::Button("Ignore this entity")) {
-            db.AddIgnore(ui.editTarget.name, ui.editTarget.path);
-            db.SaveIgnore(pluginDir);
-            overlay.cache.InvalidatePoi();
-            ui.editModalOpen = false;
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Stop drawing entities with this path (Ignore tab).");
+    } else if (answer == -1) {
+        ui.editModalOpen = false;
     }
     ImGui::End();
 }
@@ -1863,49 +1898,53 @@ inline void DrawRoomTargetSection(const char* label, const std::string& category
 
 inline void DrawEditRoomModal(UiState& ui, RadarRender::RadarOverlay& overlay,
                               const std::filesystem::path& pluginDir, const std::string& currentArea) {
+    using namespace PluginUi;
     if (!ui.editRoomOpen) return;
-    ImGui::SetNextWindowSize(ImVec2(520, 320), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Edit Room Target", &ui.editRoomOpen)) {
+    auto& r = ui.editRoom;
+    if (!BeginEditWindow(ui.editRoomIndex == SIZE_MAX ? "New room target" : "Edit room target", "AltRadarEditRoom",
+                         &ui.editRoomOpen, 30.f)) {
         ImGui::End();
         return;
     }
-    auto& r = ui.editRoom;
-    char nameBuf[256];
-    strncpy_s(nameBuf, r.look.name.c_str(), sizeof(nameBuf) - 1);
-    if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf))) r.look.name = nameBuf;
-    char patternBuf[512];
-    strncpy_s(patternBuf, r.pattern.c_str(), sizeof(patternBuf) - 1);
-    if (ImGui::InputTextWithHint("Room pattern", "e.g. *breach*", patternBuf, sizeof(patternBuf)))
-        r.pattern = patternBuf;
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("The whole room name must match; * matches anything. Empty matches nothing.");
-    ImGui::Checkbox("Enabled", &r.look.enabled);
+    std::vector<const char*> labels = {"Name", "Room pattern", "How many"};
+    labels.insert(labels.end(), std::begin(kLookLabels), std::end(kLookLabels));
+    const LabelColumn col(labels);
+
+    Heading(ICON_FA_LAYER_GROUP, "Room target", "A marker at the centre of every room whose name matches the pattern.");
+    col.Row("Name");
+    InputString("##name", "what the map shows", r.look.name);
+    col.Row("Room pattern");
+    InputString("##pattern", "e.g. *breach*", r.pattern);
+    Tip("The whole room name must match; * matches anything. Empty matches nothing.");
+    col.Row("How many");
+    ImGui::SliderInt("##count", &r.look.expectedCount, 0, 99, r.look.expectedCount == 0 ? "every room" : "the %d nearest",
+                     ImGuiSliderFlags_AlwaysClamp);
+    Check("Show it on the map", "enabled", &r.look.enabled);
+    Check("Draw a path to it", "drawPath", &r.look.drawPath, "The PathFinder leads you to it.");
+    Check("In every area", "global", &ui.editRoomGlobal);
     ImGui::SameLine();
-    ImGui::Checkbox("Draw Path", &r.look.drawPath);
-    ImGui::DragInt("Count", &r.look.expectedCount, 1, 0, 99);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = every matching room, N = the N nearest to you.");
-    ImGui::Checkbox("Global (all areas in category)", &ui.editRoomGlobal);
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", r.category == "Endgame" ? "Endgame" : "Acts (Level < 65)");
-    DrawTargetIconFields(r.look, overlay.icons);
+    ImGui::TextDisabled("(%s)", r.category == "Endgame" ? "every endgame area" : "every campaign area");
+
+    ImGui::Spacing();
+    Heading(ICON_FA_PALETTE, "Look");
+    DrawTargetIconFields(r.look, overlay.icons, col);
 
     const std::string area = ui.editRoomGlobal ? std::string("*") : (r.area == "*" ? currentArea : r.area);
     const char* blocked = r.pattern.empty() ? "Enter a room pattern."
-                          : area.empty()    ? "Enter an area to save a target for this area only."
+                          : area.empty()    ? "Go into an area (or tick In every area) to save it."
                                             : nullptr;
-    if (blocked) ImGui::TextDisabled("%s", blocked);
-    ImGui::BeginDisabled(blocked != nullptr);
-    if (ImGui::Button("Save", ImVec2(90, 0))) {
+    if (blocked) Hint(blocked);
+    const int answer = SaveCancelFooter(blocked == nullptr);
+    if (answer == 1) {
         r.area = area;
         auto& targets = overlay.roomTargets.targets;
         if (ui.editRoomIndex < targets.size()) targets[ui.editRoomIndex] = r;
         else targets.push_back(r);
         SaveRoomTargets(overlay, pluginDir);
         ui.editRoomOpen = false;
+    } else if (answer == -1) {
+        ui.editRoomOpen = false;
     }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(90, 0))) ui.editRoomOpen = false;
     ImGui::End();
 }
 
@@ -2832,22 +2871,6 @@ inline RouteSpot RouteSpotOf(const std::string& areaKey) {
     return it == spots.end() ? RouteSpot{} : it->second;
 }
 
-// A row of buttons, the chosen one filled. True when the choice changed.
-inline bool Segmented(const char* id, const char* const* labels, int count, int& value) {
-    bool changed = false;
-    ImGui::PushID(id);
-    Flow flow;
-    for (int i = 0; i < count; ++i) {
-        flow.Next(PluginUi::ButtonWidth(labels[i]));
-        const bool chosen = value == i;
-        if (chosen ? ImGui::Button(labels[i]) : PluginUi::SubtleButton(labels[i])) {
-            changed = value != i;
-            value = i;
-        }
-    }
-    ImGui::PopID();
-    return changed;
-}
 
 inline void DrawAreaNodeLabelled(RadarData::TargetDatabase& db, const std::string& area, const std::string& currentArea,
                                  std::string_view section, UiState& ui, RadarRender::RadarOverlay& overlay,
@@ -3048,7 +3071,6 @@ inline void DrawSettings(RadarRender::RadarOverlay& overlay, UiState& ui,
         tab("Campaign", [&] { DrawCampaignTab(overlay.cfg, overlay, pluginDir); });
         ImGui::EndTabBar();
     }
-    DrawShapePicker(ui);
     DrawRulePicker(ui, ctx, snap, overlay.icons);
     SaveDisplayRulesIfDirty(ui, overlay.icons, pluginDir);
 }
