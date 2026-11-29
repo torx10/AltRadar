@@ -44,6 +44,7 @@ struct UiState {
     bool        displayRulesDirty = false;
     char        landmarkSearch[128]{};
     char        ruleSearch[128]{};
+    int         landmarkView = 0;  // LandmarkView
 
     bool        editModalOpen = false;
     RadarData::TargetEntry editTarget;
@@ -1163,18 +1164,6 @@ inline void DrawMechanicsTab(RadarData::RadarConfig& cfg, RadarData::IconTables&
         const LabelColumn col({"Minimum weight", "Marker", "Colour", "Size"});
         SliderIntRow(col, "Minimum weight", "##runeMinWeight", &cfg.RuneShapeMinimumWeight, -100, 100, "%d",
                      "Runeshapes below this weight get no weight label and no path.");
-        if (ctx) {
-            size_t count = 0;
-            int best = 0;
-            try {
-                const auto runeshapes = ctx->Runeshape.Runeshapes();
-                count = runeshapes.size();
-                for (const auto& r : runeshapes) best = std::max(best, r.comboWeight);
-            } catch (...) {
-                count = 0;
-            }
-            if (count > 0) ImGui::TextDisabled("Here: %zu Runeshapes, best weight %d", count, best);
-        }
 
         ImGui::Spacing();
         auto& rule = EnsureExpeditionRule(icons);
@@ -1195,6 +1184,72 @@ inline void DrawMechanicsTab(RadarData::RadarConfig& cfg, RadarData::IconTables&
         SliderFloatRow(col, "Size", "##ExpeditionMarkerSize", &rule.size, 1.5f, 22.f, "%.1f");
         ImGui::EndDisabled();
         ImGui::PopID();
+    });
+
+    Card("##mWeights", ICON_FA_SCALE_BALANCED, "Rune weights here",
+         "The weights POE2Fixer gives each Runeshape in this area and each recipe it can make: a recipe's\n"
+         "weight is the sum of your per-rune weights over its slots. Change the per-rune weights in\n"
+         "POE2Fixer: Radar > RuneShape (a plugin can read the results but not the weights themselves).", [&] {
+        std::vector<PluginSDK::Runeshape> runeshapes;
+        if (ctx) {
+            try {
+                runeshapes = ctx->Runeshape.Runeshapes();
+            } catch (...) {
+                runeshapes.clear();
+            }
+        }
+        if (runeshapes.empty()) {
+            Hint("No Runeshapes in this area. Stand in an Expedition area to see their weights.");
+            return;
+        }
+        std::stable_sort(runeshapes.begin(), runeshapes.end(),
+                         [](const auto& a, const auto& b) { return a.comboWeight > b.comboWeight; });
+        bool anyWeight = false;
+        for (const auto& r : runeshapes) anyWeight |= r.comboWeight != 0;
+        if (!anyWeight) Hint("Every weight is 0: no per-rune weights are set in POE2Fixer (Radar > RuneShape).");
+        const Palette pal = Colors();
+        for (const auto& r : runeshapes) {
+            ImGui::PushID(static_cast<int>(r.entityId & 0x7FFFFFFF));
+            char title[160];
+            std::snprintf(title, sizeof(title), "%s  |  best weight %d%s", r.anchorName.empty() ? "Runeshape" : r.anchorName.c_str(),
+                          r.comboWeight, r.completed ? "  (done)" : "");
+            const bool belowMin = r.comboWeight < cfg.RuneShapeMinimumWeight;
+            ImGui::PushStyleColor(ImGuiCol_Text, r.completed || belowMin ? pal.TextDisabled : pal.Text);
+            const bool open = Disclosure(title, "runeshape");
+            ImGui::PopStyleColor();
+            if (belowMin && !r.completed) Tip("Below the minimum weight: no weight label and no path.");
+            if (open) {
+                auto rewards = ctx->Runeshape.Rewards(r.entityId);
+                std::stable_sort(rewards.begin(), rewards.end(),
+                                 [](const auto& a, const auto& b) { return a.comboWeight > b.comboWeight; });
+                if (rewards.empty()) Hint("No recipes read yet.");
+                else if (ImGui::BeginTable("recipes", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                    ImGui::TableSetupColumn("Reward", ImGuiTableColumnFlags_WidthStretch, 2.f);
+                    ImGui::TableSetupColumn("Weight", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+                    ImGui::TableSetupColumn("Runes", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+                    ImGui::TableSetupColumn("Price", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+                    ImGui::TableHeadersRow();
+                    for (const auto& w : rewards) {
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        if (w.count > 1) ImGui::Text("%dx %s", w.count, w.name.c_str());
+                        else ImGui::TextUnformatted(w.name.c_str());
+                        if (!w.propagatingRunes.empty())
+                            Tip(("Carries over to the next remnant: " + w.propagatingRunes).c_str());
+                        ImGui::TableNextColumn();
+                        if (w.comboWeight == r.comboWeight && r.comboWeight != 0) ImGui::TextColored(pal.Accent, "%d", w.comboWeight);
+                        else ImGui::Text("%d", w.comboWeight);
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%d", w.recipeSize);
+                        ImGui::TableNextColumn();
+                        if (w.priced) ImGui::Text("%.0fc", w.totalChaos);
+                        else ImGui::TextDisabled("-");
+                    }
+                    ImGui::EndTable();
+                }
+            }
+            ImGui::PopID();
+        }
     });
 
     Card("##mWisps", ICON_FA_WIND, "Azmeri wisps",
@@ -1276,7 +1331,8 @@ inline void DrawTargetIconCell(const RadarData::TargetEntry& t, const RadarData:
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const auto shape = iconDef.markerShape == RadarData::MarkerShape::None ? RadarData::MarkerShape::Circle
                                                                            : iconDef.markerShape;
-    RadarRender::DrawEntityMarker(ImGui::GetWindowDrawList(), shape, p.x + 12.f, p.y + 10.f, 5.f,
+    const float half = ImGui::GetFrameHeight() * 0.5f;
+    RadarRender::DrawEntityMarker(ImGui::GetWindowDrawList(), shape, p.x + half * 0.9f, p.y + half, half * 0.45f,
                                   iconDef.markerColor.ToImU32());
 }
 
@@ -1335,22 +1391,28 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
     ImGui::PushID(areaKey.c_str());
     const ImGuiTableFlags tblFlags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg
                                      | ImGuiTableFlags_SizingStretchProp;
-    if (!ImGui::BeginTable("poi", 8, tblFlags)) {
+    if (!ImGui::BeginTable("poi", 9, tblFlags)) {
         ImGui::PopID();
         ImGui::PopStyleVar();
         return;
     }
-    // Name and path share what is left; the small columns keep their room at any width.
+    // Name and game path share what is left (a clipped path shows whole in its tooltip).
     const float em = ImGui::GetFontSize(), cell = ImGui::GetFrameHeight();
     ImGui::TableSetupColumn("##on", ImGuiTableColumnFlags_WidthFixed, cell);
+    ImGui::TableSetupColumn("##icon", ImGuiTableColumnFlags_WidthFixed, em * 1.6f);
     ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1.f);
-    ImGui::TableSetupColumn("Path", ImGuiTableColumnFlags_WidthStretch, 1.6f);
-    ImGui::TableSetupColumn("Icon", ImGuiTableColumnFlags_WidthFixed, em * 2.2f);
+    ImGui::TableSetupColumn("Game path", ImGuiTableColumnFlags_WidthStretch, 1.4f);
     ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, em * 2.2f);
     ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, em * 2.8f);
+    ImGui::TableSetupColumn("Draw path", ImGuiTableColumnFlags_WidthFixed, std::max(cell, ImGui::CalcTextSize("Draw path").x));
     ImGui::TableSetupColumn("##edit", ImGuiTableColumnFlags_WidthFixed, cell);
     ImGui::TableSetupColumn("##del", ImGuiTableColumnFlags_WidthFixed, cell);
     ImGui::TableHeadersRow();
+    const auto save = [&](size_t idx, const RadarData::TargetEntry& t) {
+        overlay.cache.InvalidatePoi();
+        if (t.category == "User") db.SaveUser(pluginDir);
+        else db.SaveBundledOverride(idx, pluginDir);
+    };
 
     for (size_t idx : indices) {
         if (idx >= db.storage.size()) continue;
@@ -1362,26 +1424,46 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
         bool enabled = t.enabled;
         if (ImGui::Checkbox(("##en" + std::to_string(idx)).c_str(), &enabled)) {
             t.enabled = enabled;
-            overlay.cache.InvalidatePoi();
-            if (t.category == "User") db.SaveUser(pluginDir);
-            else db.SaveBundledOverride(idx, pluginDir);
+            save(idx, t);
         }
+        PluginUi::Tip("Show it on the map");
         ImGui::TableSetColumnIndex(1);
+        DrawTargetIconCell(t, overlay.icons);
+        ImGui::TableSetColumnIndex(2);
+        ImGui::AlignTextToFramePadding();
         if (t.category == "User") {
             ImGui::TextColored(PluginUi::Colors().Accent, "%s", t.name.c_str());
         } else {
             ImGui::TextUnformatted(t.name.c_str());
         }
-        ImGui::TableSetColumnIndex(2);
+        if (t.category == "User") PluginUi::Tip("A landmark you added");
+        ImGui::TableSetColumnIndex(3);
+        ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s", t.path.c_str());
         PluginUi::Tip(t.path.c_str());
-        ImGui::TableSetColumnIndex(3);
-        DrawTargetIconCell(t, overlay.icons);
         ImGui::TableSetColumnIndex(4);
+        ImGui::AlignTextToFramePadding();
         ImGui::Text("%.0f", t.iconSize);
         ImGui::TableSetColumnIndex(5);
+        ImGui::AlignTextToFramePadding();
         ImGui::Text("%d", t.expectedCount);
+        PluginUi::Tip("How many of it an area has");
         ImGui::TableSetColumnIndex(6);
+        ImGui::PushID(static_cast<int>(idx));
+        {
+            const PluginUi::Palette pal = PluginUi::Colors();
+            CenterCursorForCell(cell, cell);
+            ImGui::PushStyleColor(ImGuiCol_Text, t.drawPath ? pal.Accent : pal.TextDisabled);
+            if (PluginUi::SubtleButton(ICON_FA_ROUTE "##path", ImVec2(cell, cell))) {
+                t.drawPath = !t.drawPath;
+                save(idx, t);
+            }
+            ImGui::PopStyleColor();
+            PluginUi::Tip(t.drawPath ? "On: the PathFinder leads you here. Click to turn off."
+                                     : "Off: click to have the PathFinder lead you here.");
+        }
+        ImGui::PopID();
+        ImGui::TableSetColumnIndex(7);
         ImGui::PushID(static_cast<int>(idx * 2));
         PushPoiActionButtonStyle();
         CenterCursorForCell(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
@@ -1395,7 +1477,7 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
         }
         PopPoiActionButtonStyle();
         ImGui::PopID();
-        ImGui::TableSetColumnIndex(7);
+        ImGui::TableSetColumnIndex(8);
         ImGui::PushID(static_cast<int>(idx * 2 + 1));
         PushPoiActionButtonStyle();
         CenterCursorForCell(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
@@ -1438,9 +1520,10 @@ inline void DrawAreaTargetTable(RadarData::TargetDatabase& db, const std::string
                            search);
 }
 
-inline bool AreaHasMatchingTargets(const RadarData::TargetDatabase& db, const std::string& areaKey,
-                                   bool userOnly, std::string_view search,
-                                   std::string_view globalSource = {}) {
+// How many landmarks of an area show (enabled or not), after the search.
+inline int CountMatchingTargets(const RadarData::TargetDatabase& db, const std::string& areaKey,
+                                bool userOnly, std::string_view search,
+                                std::string_view globalSource = {}) {
     const std::string key = RadarData::NormalizeAreaKey(areaKey);
     const std::vector<size_t>* indices = nullptr;
     if (key == "*" || key == "GLOBAL") {
@@ -1450,15 +1533,22 @@ inline bool AreaHasMatchingTargets(const RadarData::TargetDatabase& db, const st
     } else if (auto it = db.byArea.find(key); it != db.byArea.end()) {
         indices = &it->second;
     }
-    if (!indices) return false;
+    if (!indices) return 0;
     const std::string areaLabel = db.DisplayNameForArea(areaKey);
+    int count = 0;
     for (size_t idx : *indices) {
         if (idx >= db.storage.size()) continue;
         const auto& target = db.storage[idx];
         if (!ShouldIncludeLandmarkTarget(db, target, key, userOnly)) continue;
-        if (TargetMatchesLandmarkSearch(target, areaLabel, search)) return true;
+        if (TargetMatchesLandmarkSearch(target, areaLabel, search)) ++count;
     }
-    return false;
+    return count;
+}
+
+inline bool AreaHasMatchingTargets(const RadarData::TargetDatabase& db, const std::string& areaKey,
+                                   bool userOnly, std::string_view search,
+                                   std::string_view globalSource = {}) {
+    return CountMatchingTargets(db, areaKey, userOnly, search, globalSource) > 0;
 }
 
 inline bool DrawAreaSubNode(RadarData::TargetDatabase& db, const std::string& areaKey,
@@ -1468,13 +1558,16 @@ inline bool DrawAreaSubNode(RadarData::TargetDatabase& db, const std::string& ar
                             bool userOnly = false,
                             std::string_view search = {},
                             std::string_view globalSource = {}) {
-    if (!AreaHasMatchingTargets(db, areaKey, userOnly, search, globalSource)) return false;
+    const int count = CountMatchingTargets(db, areaKey, userOnly, search, globalSource);
+    if (count == 0) return false;
     ImGui::PushID(areaKey.c_str());
-    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth;
     if (defaultOpen) flags |= ImGuiTreeNodeFlags_DefaultOpen;
     if (isCurrent) ImGui::PushStyleColor(ImGuiCol_Text, PluginUi::Colors().Accent);
-    const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
+    const bool open = ImGui::TreeNodeEx("##area", flags, "%s", label.c_str());
     if (isCurrent) ImGui::PopStyleColor();
+    ImGui::SameLine();
+    ImGui::TextDisabled("%d", count);
     if (open) {
         DrawAreaTargetTable(db, areaKey, ui, overlay, pluginDir, userOnly,
                             search, globalSource);
@@ -1596,6 +1689,7 @@ inline void DrawCustomTreeSection(RadarData::TargetDatabase& db, const std::stri
     ImGui::TreePop();
 }
 
+
 inline bool DrawRgbEdit(const char* label, RadarData::Rgba8& c) {
     float rgb[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
     if (!ImGui::ColorEdit3(label, rgb, ImGuiColorEditFlags_NoInputs)) return false;
@@ -1685,16 +1779,16 @@ inline void SaveRoomTargets(RadarRender::RadarOverlay& overlay, const std::files
 inline void DrawRoomTargetRows(UiState& ui, RadarRender::RadarOverlay& overlay,
                                const std::filesystem::path& pluginDir, const std::string& category,
                                const std::string& area) {
-    if (!ImGui::BeginTable("rooms", 7, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg
-                                           | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX))
+    if (!ImGui::BeginTable("rooms", 7, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
         return;
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 24.f);
-    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 150.f);
-    ImGui::TableSetupColumn("Pattern", ImGuiTableColumnFlags_WidthFixed, 480.f);
-    ImGui::TableSetupColumn("Icon", ImGuiTableColumnFlags_WidthFixed, 36.f);
-    ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, 40.f);
-    ImGui::TableSetupColumn("Edit", ImGuiTableColumnFlags_WidthFixed, 30.f);
-    ImGui::TableSetupColumn("Del", ImGuiTableColumnFlags_WidthFixed, 30.f);
+    const float em = ImGui::GetFontSize(), cell = ImGui::GetFrameHeight();
+    ImGui::TableSetupColumn("##on", ImGuiTableColumnFlags_WidthFixed, cell);
+    ImGui::TableSetupColumn("##icon", ImGuiTableColumnFlags_WidthFixed, em * 1.6f);
+    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1.f);
+    ImGui::TableSetupColumn("Room pattern", ImGuiTableColumnFlags_WidthStretch, 1.4f);
+    ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, em * 2.8f);
+    ImGui::TableSetupColumn("##edit", ImGuiTableColumnFlags_WidthFixed, cell);
+    ImGui::TableSetupColumn("##del", ImGuiTableColumnFlags_WidthFixed, cell);
     ImGui::TableHeadersRow();
     auto& targets = overlay.roomTargets.targets;
     for (size_t i = 0; i < targets.size(); ++i) {
@@ -1705,11 +1799,13 @@ inline void DrawRoomTargetRows(UiState& ui, RadarRender::RadarOverlay& overlay,
         ImGui::TableSetColumnIndex(0);
         if (ImGui::Checkbox("##en", &r.look.enabled)) SaveRoomTargets(overlay, pluginDir);
         ImGui::TableSetColumnIndex(1);
-        ImGui::TextUnformatted(r.look.name.c_str());
-        ImGui::TableSetColumnIndex(2);
-        ImGui::TextUnformatted(r.pattern.c_str());
-        ImGui::TableSetColumnIndex(3);
         DrawTargetIconCell(r.look, overlay.icons);
+        ImGui::TableSetColumnIndex(2);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(r.look.name.c_str());
+        ImGui::TableSetColumnIndex(3);
+        ImGui::TextDisabled("%s", r.pattern.c_str());
+        PluginUi::Tip(r.pattern.c_str());
         ImGui::TableSetColumnIndex(4);
         if (r.look.expectedCount > 0) ImGui::Text("%d", r.look.expectedCount);
         else ImGui::TextUnformatted("all");
@@ -2698,6 +2794,154 @@ inline void DrawIgnoreSection(RadarData::TargetDatabase& db, UiState& ui, const 
     ImGui::EndTable();
 }
 
+// ---------------------------------------------------------------------------
+// Landmarks: one view at a time instead of one long tree.
+//   Here     - the area you are in: its landmarks, the ones for every area, its room targets
+//   Acts     - by act (Act 1-4, Interludes), areas in the order the campaign visits them
+//   Endgame  - maps by name
+//   Mine     - the landmarks you picked
+//   Rooms    - room targets
+// Typing in the search looks through every area.
+// ---------------------------------------------------------------------------
+enum LandmarkView : int { kViewHere, kViewActs, kViewEndgame, kViewMine, kViewRooms };
+
+// "The Grelwood (G1_4)" for a campaign area, else the area key as stored.
+inline std::string LandmarkAreaLabel(const RadarData::TargetDatabase& db, const std::string& area) {
+    std::string label = db.DisplayNameForArea(area);
+    if (const auto* known = RadarCampaign::FindArea(label)) label = std::string(known->name) + "  (" + label + ")";
+    return label;
+}
+
+// Where the campaign first goes to an area: its chapter (0-3 Acts, 4 Interludes; -1 not on the
+// route) and the step's place in the route, to list areas in the order they are played.
+struct RouteSpot {
+    int chapter = -1;
+    int order = std::numeric_limits<int>::max();
+};
+inline RouteSpot RouteSpotOf(const std::string& areaKey) {
+    static const std::unordered_map<std::string, RouteSpot> spots = [] {
+        std::unordered_map<std::string, RouteSpot> m;
+        for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
+            const auto& step = RadarCampaign::kSteps[i];
+            for (const char* code : {step.area, step.destination})
+                if (*code) m.try_emplace(code, RouteSpot{step.chapter, static_cast<int>(i)});
+        }
+        return m;
+    }();
+    const auto it = spots.find(areaKey);
+    return it == spots.end() ? RouteSpot{} : it->second;
+}
+
+// A row of buttons, the chosen one filled. True when the choice changed.
+inline bool Segmented(const char* id, const char* const* labels, int count, int& value) {
+    bool changed = false;
+    ImGui::PushID(id);
+    Flow flow;
+    for (int i = 0; i < count; ++i) {
+        flow.Next(PluginUi::ButtonWidth(labels[i]));
+        const bool chosen = value == i;
+        if (chosen ? ImGui::Button(labels[i]) : PluginUi::SubtleButton(labels[i])) {
+            changed = value != i;
+            value = i;
+        }
+    }
+    ImGui::PopID();
+    return changed;
+}
+
+inline void DrawAreaNodeLabelled(RadarData::TargetDatabase& db, const std::string& area, const std::string& currentArea,
+                                 std::string_view section, UiState& ui, RadarRender::RadarOverlay& overlay,
+                                 const std::filesystem::path& pluginDir) {
+    const bool current = !currentArea.empty() && RadarData::AreaKeysEqual(area, currentArea);
+    std::string label = LandmarkAreaLabel(db, area);
+    if (current) label = ICON_FA_LOCATION_DOT "  " + label;
+    DrawAreaSubNode(db, area, label, current, current, ui, overlay, pluginDir, false, {}, section);
+}
+
+inline void DrawLandmarksHere(RadarData::TargetDatabase& db, const std::string& currentArea, UiState& ui,
+                              RadarRender::RadarOverlay& overlay, const std::filesystem::path& pluginDir) {
+    using namespace PluginUi;
+    if (currentArea.empty()) {
+        Hint("Not in an area yet. Acts and Endgame list every area.");
+        return;
+    }
+    const std::string section = ResolveCurrentAreaSection(db, currentArea);
+    ImGui::TextColored(Colors().Accent, ICON_FA_LOCATION_DOT "  %s", LandmarkAreaLabel(db, currentArea).c_str());
+    const std::string key = RadarData::NormalizeAreaKey(currentArea);
+    const int here = CountMatchingTargets(db, key, false, {});
+    if (here > 0) DrawAreaTargetTable(db, key, ui, overlay, pluginDir);
+    else Hint("No landmarks for this area yet. Pick a spot or an entity above to add one.");
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("In every %s area", section == "Endgame" ? "endgame" : "campaign");
+    if (CountMatchingTargets(db, "*", false, {}, section) > 0) DrawAreaTargetTable(db, "*", ui, overlay, pluginDir, false, {}, section);
+    else Hint("None.");
+
+    // Room targets of this area and of every area of its kind.
+    bool anyRooms = false;
+    for (const auto& r : overlay.roomTargets.targets)
+        if (r.category == section && (r.area == "*" || RadarData::AreaKeysEqual(r.area, currentArea))) anyRooms = true;
+    if (!anyRooms) return;
+    ImGui::Spacing();
+    ImGui::TextDisabled("Room targets");
+    std::vector<std::string> roomAreas;
+    for (const auto& r : overlay.roomTargets.targets)
+        if (r.category == section && (r.area == "*" || RadarData::AreaKeysEqual(r.area, currentArea))
+            && std::find(roomAreas.begin(), roomAreas.end(), r.area) == roomAreas.end())
+            roomAreas.push_back(r.area);
+    for (const auto& area : roomAreas) {
+        ImGui::PushID(area.c_str());
+        DrawRoomTargetRows(ui, overlay, pluginDir, section, area);
+        ImGui::PopID();
+    }
+}
+
+inline void DrawLandmarksActs(RadarData::TargetDatabase& db, const std::string& currentArea, UiState& ui,
+                              RadarRender::RadarOverlay& overlay, const std::filesystem::path& pluginDir) {
+    auto areas = CollectAreasForSection(db, "Acts");
+    std::stable_sort(areas.begin(), areas.end(), [](const std::string& a, const std::string& b) {
+        return RouteSpotOf(a).order < RouteSpotOf(b).order;
+    });
+    if (!db.actsGlobalTargets.empty()) {
+        ImGui::SetNextItemOpen(false, ImGuiCond_Once);
+        DrawAreaSubNode(db, "*", "Every campaign area", false, false, ui, overlay, pluginDir, false, {}, "Acts");
+    }
+    const int currentChapter = RouteSpotOf(RadarData::NormalizeAreaKey(currentArea)).chapter;
+    static constexpr const char* kGroups[] = {"Act 1", "Act 2", "Act 3", "Act 4", "Interludes", "Other areas"};
+    for (int g = 0; g < 6; ++g) {
+        const int chapter = g < 5 ? g : -1;
+        std::vector<const std::string*> inGroup;
+        int total = 0;
+        for (const auto& a : areas)
+            if (RouteSpotOf(a).chapter == chapter) {
+                const int n = CountMatchingTargets(db, a, false, {}, "Acts");
+                if (n == 0) continue;
+                inGroup.push_back(&a);
+                total += n;
+            }
+        if (inGroup.empty()) continue;
+        ImGui::PushID(g);
+        const bool open = DrawPoiCategoryHeader("group", kGroups[g], chapter == currentChapter);
+        if (open) {
+            for (const auto* a : inGroup) DrawAreaNodeLabelled(db, *a, currentArea, "Acts", ui, overlay, pluginDir);
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+}
+
+inline void DrawLandmarksEndgame(RadarData::TargetDatabase& db, const std::string& currentArea, UiState& ui,
+                                 RadarRender::RadarOverlay& overlay, const std::filesystem::path& pluginDir) {
+    auto areas = CollectAreasForSection(db, "Endgame");
+    std::sort(areas.begin(), areas.end(), [&](const std::string& a, const std::string& b) {
+        return LandmarkAreaLabel(db, a) < LandmarkAreaLabel(db, b);
+    });
+    if (!db.endgameGlobalTargets.empty())
+        DrawAreaSubNode(db, "*", "Every map", false, false, ui, overlay, pluginDir, false, {}, "Endgame");
+    for (const auto& a : areas) DrawAreaNodeLabelled(db, a, currentArea, "Endgame", ui, overlay, pluginDir);
+    if (areas.empty() && db.endgameGlobalTargets.empty()) PluginUi::Hint("No endgame landmarks.");
+}
+
 inline void DrawLandmarksTab(RadarData::RadarConfig& cfg, RadarData::TargetDatabase& db,
                              UiState& ui, const PluginSDK::Snapshot& snap,
                              const std::filesystem::path& pluginDir,
@@ -2742,23 +2986,45 @@ inline void DrawLandmarksTab(RadarData::RadarConfig& cfg, RadarData::TargetDatab
     const std::string currentSection = ResolveCurrentAreaSection(db, currentArea);
     const std::string landmarkSearch = ui.landmarkSearch;
 
-    ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 12.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f, 2.f));
+    static constexpr const char* kViews[] = {ICON_FA_LOCATION_DOT "  Here", "Acts", "Endgame", "Mine", "Room targets"};
+    ImGui::BeginDisabled(!landmarkSearch.empty());
+    Segmented("landmarkViews", kViews, 5, ui.landmarkView);
+    ImGui::EndDisabled();
+    if (!landmarkSearch.empty()) Hint("Searching every area.");
+
+    ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, ImGui::GetFontSize() * 0.9f);
     ImGui::BeginChild("##poiTree", ImVec2(0, 0), false, ImGuiWindowFlags_AlwaysVerticalScrollbar);
-    DrawCustomTreeSection(db, currentArea, ui, overlay, pluginDir, landmarkSearch);
-    DrawAreaTreeSection(db, "Endgame", "Endgame", currentArea, currentSection == "Endgame",
-                        ui, overlay, pluginDir, landmarkSearch);
-    DrawAreaTreeSection(db, "Acts (Level < 65)", "Acts", currentArea, currentSection != "Endgame",
-                        ui, overlay, pluginDir, landmarkSearch);
-    DrawRoomTargetSection("Room Targets (Level < 65)", "Acts", ui, overlay, pluginDir, currentArea);
-    DrawRoomTargetSection("Room Targets Endgame", "Endgame", ui, overlay, pluginDir, currentArea);
-    if (const auto missing = overlay.roomTargets.Missing(RadarData::RoomTargetStore::WildwoodTargets());
-        !missing.empty() && ImGui::Button(("Add Wildwood room targets (" + std::to_string(missing.size()) + ")").c_str())) {
-        overlay.roomTargets.targets.insert(overlay.roomTargets.targets.end(), missing.begin(), missing.end());
-        SaveRoomTargets(overlay, pluginDir);
+    if (!landmarkSearch.empty()) {
+        DrawCustomTreeSection(db, currentArea, ui, overlay, pluginDir, landmarkSearch);
+        DrawAreaTreeSection(db, "Endgame", "Endgame", currentArea, currentSection == "Endgame",
+                            ui, overlay, pluginDir, landmarkSearch);
+        DrawAreaTreeSection(db, "Acts", "Acts", currentArea, currentSection != "Endgame",
+                            ui, overlay, pluginDir, landmarkSearch);
+    } else {
+        switch (ui.landmarkView) {
+            case kViewActs: DrawLandmarksActs(db, currentArea, ui, overlay, pluginDir); break;
+            case kViewEndgame: DrawLandmarksEndgame(db, currentArea, ui, overlay, pluginDir); break;
+            case kViewMine:
+                if (CollectCustomAreas(db).empty()) Hint("You have not picked any landmarks yet. Use Pick a spot or Pick an entity above.");
+                else DrawCustomTreeSection(db, currentArea, ui, overlay, pluginDir, {});
+                break;
+            case kViewRooms: {
+                Hint("A marker at the centre of every room whose name matches a pattern. Add one with Pick a room.");
+                DrawRoomTargetSection("Campaign", "Acts", ui, overlay, pluginDir, currentArea);
+                DrawRoomTargetSection("Endgame", "Endgame", ui, overlay, pluginDir, currentArea);
+                if (const auto missing = overlay.roomTargets.Missing(RadarData::RoomTargetStore::WildwoodTargets());
+                    !missing.empty()
+                    && ImGui::Button(("Add the Wildwood room targets (" + std::to_string(missing.size()) + ")").c_str())) {
+                    overlay.roomTargets.targets.insert(overlay.roomTargets.targets.end(), missing.begin(), missing.end());
+                    SaveRoomTargets(overlay, pluginDir);
+                }
+                break;
+            }
+            default: DrawLandmarksHere(db, currentArea, ui, overlay, pluginDir); break;
+        }
     }
     ImGui::EndChild();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar();
 
     DrawEditTargetModal(ui, db, pluginDir, overlay, currentArea);
     DrawEditRoomModal(ui, overlay, pluginDir, currentArea);

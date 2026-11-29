@@ -72,8 +72,11 @@ hidden, and every reset asks first. Six tabs:
   and Etched Beetle strongboxes are told apart. Rares with dangerous affixes (PoE2 0.5.5 data) are
   marked and labelled Slow, Drain, Immune or Hazard. **Never drawn** at the bottom lists entities
   that are never drawn (`config/targets/ignore.json`): add by pattern or pick from the map
-- **Landmarks** — landmarks by area (shown by name, the current area first), picked spots, entities
-  and rooms. **Room targets** put a marker at the centre of every room whose name matches a pattern,
+- **Landmarks** — one view at a time: **Here** (the area you are in, the landmarks for every area,
+  and its room targets), **Acts** (by act, areas in the order the campaign visits them, with how many
+  landmarks each has), **Endgame** (maps by name), **Mine** (the ones you picked) and **Room
+  targets**; the search looks through every area. Each row shows the landmark's icon, name, game
+  path, size and count, with a Draw path toggle (the PathFinder leads you there) and edit / delete. **Room targets** put a marker at the centre of every room whose name matches a pattern,
   for one area or every area of its category (Acts or Endgame); saved in `config/targets/rooms.json`;
   ships with the Viridian Wildwood's feature rooms
 - **PathFinder** — the walking route to every landmark and room target with Draw Path ticked, to the
@@ -84,7 +87,9 @@ hidden, and every reset asks first. Six tabs:
   leaves a kind out) and a status list: each target, its distance, and whether a path was found.
   Paths are computed on a worker thread, so they never slow the frame
 - **Mechanics** — Expedition and Runeshape (weights on the map, minimum weight, the Expedition
-  marker) and the **Azmeri wisps**: deposits by kind (Vivid, Primal, Wild, Sacred) sized by deposit,
+  marker; **Rune weights here** lists each Runeshape in the area with its best weight and every
+  recipe's weight, rune count and price; the per-rune weights themselves are set in POE2Fixer, Radar
+  → RuneShape, which plugins can read the results of but not change) and the **Azmeri wisps**: deposits by kind (Vivid, Primal, Wild, Sacred) sized by deposit,
   far deposits in the Wildwood and Flotsam, and a counter window
 - **Campaign** — off by default: a guide through Acts 1–4 and the Interludes (domistae's 0.5.5 route,
   via FurkanCodes/POE2Radar): the next step in a small window with its rewards, and a path to it
