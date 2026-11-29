@@ -230,6 +230,9 @@ struct RadarConfig {
     int   PathArrowSpeed = 30;         // px a second the arrows drift (0 = still)
     int   PathGroundRange = 250;       // cells of each path drawn on the ground
     bool  PathBeacons = true;          // a light pillar on each target in view (ground paths)
+    // Ground paths hide while a visible UI element whose control name starts with one of these
+    // (comma-separated) covers 40%+ of the screen: the waypoint / world map and the like.
+    std::string PathHidePanels = "world,waypoint,atlas";
     ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
     bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
     bool  CampaignEnabled = false;     // the campaign guide (data/CampaignGuide.h)
@@ -363,6 +366,7 @@ struct RadarConfig {
         PathArrowSpeed = std::clamp(j.value("PathArrowSpeed", PathArrowSpeed), 0, 120);
         PathGroundRange = std::clamp(j.value("PathGroundRange", PathGroundRange), 60, 500);
         PathBeacons = j.value("PathBeacons", PathBeacons);
+        PathHidePanels = j.value("PathHidePanels", PathHidePanels);
         QuestLogDebug = j.value("QuestLogDebug", QuestLogDebug);
         CampaignEnabled = j.value("CampaignEnabled", CampaignEnabled);
         CampaignChapters = j.value("CampaignChapters", CampaignChapters) & 0x1F;
@@ -475,6 +479,7 @@ struct RadarConfig {
         j["PathArrowSpeed"] = PathArrowSpeed;
         j["PathGroundRange"] = PathGroundRange;
         j["PathBeacons"] = PathBeacons;
+        j["PathHidePanels"] = PathHidePanels;
         j["QuestLogDebug"] = QuestLogDebug;
         j["CampaignEnabled"] = CampaignEnabled;
         j["CampaignChapters"] = CampaignChapters;

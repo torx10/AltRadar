@@ -2431,6 +2431,49 @@ inline void DrawEditRoomModal(UiState& ui, RadarRender::RadarOverlay& overlay,
 }
 
 // Entities matching an enabled pattern are not drawn (EntityDrawCache) or used as landmarks (PoiDrawCache).
+// Which large game panels are open, by control name: to learn the name of a panel (the waypoint
+// map) that ground paths should hide under. Captured in DrawUI a few seconds after the button, so
+// the panel can be opened meanwhile.
+struct PanelCapture {
+    std::chrono::steady_clock::time_point due{};
+    bool pending = false;
+    std::vector<std::string> lines;
+};
+inline PanelCapture& UiPanelCapture() {
+    static PanelCapture capture;
+    return capture;
+}
+
+inline void RunPanelCapture(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
+    auto& cap = UiPanelCapture();
+    if (!cap.pending || std::chrono::steady_clock::now() < cap.due || !ctx) return;
+    cap.pending = false;
+    cap.lines.clear();
+    const float screen = static_cast<float>(snap.ScreenWidth) * static_cast<float>(snap.ScreenHeight);
+    struct Node {
+        uintptr_t addr;
+        int depth;
+    };
+    std::vector<Node> stack{{ctx->Ui.GetGameUiRoot(), 0}};
+    int budget = 4000;  // elements read at most
+    while (!stack.empty() && budget-- > 0 && cap.lines.size() < 60) {
+        const Node n = stack.back();
+        stack.pop_back();
+        if (!n.addr || !ctx->Ui.IsVisible(n.addr)) continue;
+        float x = 0, y = 0, w = 0, h = 0;
+        const std::string name = ctx->Ui.GetControlName(n.addr);
+        if (!name.empty() && ctx->Ui.ComputeScreenRect(n.addr, x, y, w, h) && screen > 0.f && w * h >= 0.25f * screen) {
+            char line[200];
+            std::snprintf(line, sizeof(line), "%*s%s  (%.0f%% of the screen, depth %d)", n.depth * 2, "", name.c_str(),
+                          100.f * w * h / screen, n.depth);
+            cap.lines.emplace_back(line);
+        }
+        if (n.depth < 10)
+            for (const uintptr_t child : ctx->Ui.GetChildren(n.addr)) stack.push_back({child, n.depth + 1});
+    }
+    if (cap.lines.empty()) cap.lines.emplace_back("(no large named panel visible)");
+}
+
 // Every global PathFinder setting in one place, and what it is doing right now.
 inline void DrawPathFinderTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
                               const PluginSDK::Snapshot& snap) {
@@ -2469,6 +2512,32 @@ inline void DrawPathFinderTab(RadarData::RadarConfig& cfg, RadarRender::RadarOve
     ImGui::SliderInt("Ground range", &cfg.PathGroundRange, 60, 500, "%d cells");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much of each path, from you, is drawn on the ground.");
     ImGui::Checkbox("Light pillars on targets", &cfg.PathBeacons);
+    {
+        char buf[256];
+        std::snprintf(buf, sizeof(buf), "%s", cfg.PathHidePanels.c_str());
+        ImGui::SetNextItemWidth(260.f);
+        if (ImGui::InputText("Hide under panels", buf, sizeof(buf))) cfg.PathHidePanels = buf;
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Ground paths hide while a game panel whose UI control name starts with one of these\n"
+                              "(comma-separated) covers 40%% or more of the screen, like the waypoint map.");
+        auto& cap = UiPanelCapture();
+        if (ImGui::Button(cap.pending ? "Capturing..." : "Capture panel names in 5 s")) {
+            cap.pending = true;
+            cap.due = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Press, then open the panel (e.g. a waypoint) within 5 seconds. Lists the large\n"
+                              "visible UI elements by control name; add the panel's to the list above.");
+        if (!cap.lines.empty()) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Copy")) {
+                std::string all;
+                for (const auto& l : cap.lines) all += l + "\n";
+                ImGui::SetClipboardText(all.c_str());
+            }
+            for (const auto& l : cap.lines) ImGui::TextDisabled("%s", l.c_str());
+        }
+    }
     ImGui::EndDisabled();
 
     ImGui::SeparatorText("Wisp harvest route");

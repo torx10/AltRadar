@@ -961,6 +961,21 @@ public:
                 return std::find(left.begin(), left.end(), code) != left.end();
             });
         }
+        // A waypoint stood next to is unlocked; a town's is once there. Kept per character, so the
+        // guide only suggests waypoints this character has.
+        if (!campaign.area.empty()
+            && std::find(p.waypoints.begin(), p.waypoints.end(), campaign.area) == p.waypoints.end()) {
+            const auto* here = RadarCampaign::FindArea(campaign.area);
+            bool atWaypoint = here && here->town;
+            for (const auto& e : snap.Entities)
+                if (!atWaypoint && e.IsValid && MatchesAnyGlob(RadarData::NarrowPath(e.Path), "MiscellaneousObjects/Waypoint")
+                    && std::hypot(e.GridPositionX - snap.Player.GridPositionX, e.GridPositionY - snap.Player.GridPositionY) < 25.f)
+                    atWaypoint = true;
+            if (atWaypoint) {
+                p.waypoints.push_back(campaign.area);
+                changed = true;
+            }
+        }
         for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
             const auto& s = RadarCampaign::kSteps[i];
             if (!s.bossDefeated || !*s.globs || campaign.area != s.area || RadarCampaign::Done(p, i)) continue;
@@ -974,6 +989,42 @@ public:
         if (changed) RadarCampaign::Save(dir, campaign.progress);
         campaign.step = RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignShowSkippable);
     }
+
+    bool WaypointKnown(std::string_view code) const {
+        const auto it = campaign.progress.find(campaign.character);
+        return it != campaign.progress.end()
+               && std::find(it->second.waypoints.begin(), it->second.waypoints.end(), code) != it->second.waypoints.end();
+    }
+
+    // A large game panel over the view (the waypoint / world map): ground paths would draw over it.
+    // Checked at most every 250 ms; see RadarConfig::PathHidePanels.
+    bool GroundCoveredByPanel(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) const {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - panelCheckAt < std::chrono::milliseconds(250)) return panelOpen;
+        panelCheckAt = now;
+        panelOpen = false;
+        if (!ctx || !ctx->Ui.HasFindElements()) return false;
+        const float screen = static_cast<float>(snap.ScreenWidth) * static_cast<float>(snap.ScreenHeight);
+        std::string_view list = cfg.PathHidePanels;
+        while (!list.empty() && !panelOpen) {
+            const size_t comma = list.find(',');
+            std::string prefix(list.substr(0, comma));
+            list = comma == std::string_view::npos ? std::string_view{} : list.substr(comma + 1);
+            prefix.erase(0, prefix.find_first_not_of(' '));
+            prefix.erase(prefix.find_last_not_of(' ') + 1);
+            if (prefix.empty()) continue;
+            for (const uintptr_t el : ctx->Ui.FindElements(0, prefix, PluginSDK::UiMatchKind::ControlNamePrefix, 12, true, 8)) {
+                float x = 0, y = 0, w = 0, h = 0;
+                if (ctx->Ui.ComputeScreenRect(el, x, y, w, h) && w * h >= 0.4f * screen) {
+                    panelOpen = true;
+                    break;
+                }
+            }
+        }
+        return panelOpen;
+    }
+    mutable bool panelOpen = false;
+    mutable std::chrono::steady_clock::time_point panelCheckAt{};
 
     bool Entered(std::string_view code) const {
         const auto* a = RadarCampaign::FindArea(code);
@@ -1085,10 +1136,10 @@ public:
         if (campaign.area != s.area) {
             const auto route = RadarCampaign::RouteAreas(campaign.area, s.area);
             if (route.empty()) return false;
-            if (route.size() >= 2 && campaign.usedQuestLog)
+            if (route.size() >= 2)
                 for (size_t k = route.size() - 1; k >= 1; --k) {
                     const auto* ahead = RadarCampaign::FindArea(route[k]);
-                    if (!ahead || !ahead->waypoint || !Entered(route[k])) continue;
+                    if (!ahead || !ahead->waypoint || !WaypointKnown(route[k])) continue;
                     if (!entity("MiscellaneousObjects/Waypoint")) break;  // none here: walk
                     campaign.hint = std::string("Take the waypoint to ") + ahead->name;
                     return true;
@@ -1506,7 +1557,7 @@ public:
             perf.flags.terrainTextureDrawSkippedReason = UsesTextureTerrain(cfg)
                                                             ? "cached terrain large-map only"
                                                             : "texture terrain mode disabled";
-            if (cfg.PathInWorld) paths.DrawWorld(dl, ctx, snap, cfg);
+            if (cfg.PathInWorld && !GroundCoveredByPanel(ctx, snap)) paths.DrawWorld(dl, ctx, snap, cfg);
             paths.Draw(dl, ctx, snap, cfg, nullptr);
             if (cfg.DrawMiniMapEntities) {
                 const auto entityDrawStart = std::chrono::steady_clock::now();

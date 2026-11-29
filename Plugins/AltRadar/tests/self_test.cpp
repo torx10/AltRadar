@@ -1177,11 +1177,12 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     assert((RouteAreas("G1_town", "G1_4") == std::vector<std::string>{"G1_2", "G1_4"}));
 
     // Per-character progress survives a save; a broken file loads as nothing, not a crash.
+    p.waypoints = {"G1_town", "G1_4"};
     std::map<std::string, Progress> all2{{"Torx", p}, {"Alt", inter}};
     assert(Save(pluginDir, all2));
     const auto back = Load(pluginDir);
     assert(back.at("Torx").reached == p.reached && back.at("Alt").parts == inter.parts);
-    assert(back.at("Torx").ticked == p.ticked);
+    assert(back.at("Torx").ticked == p.ticked && back.at("Torx").waypoints == p.waypoints);
     WriteRaw(PathFor(pluginDir), "{ \"Characters\": { \"Torx\": [");
     assert(Load(pluginDir).empty());
 }

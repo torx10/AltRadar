@@ -217,6 +217,7 @@ public:
         m_overlay.Draw(const_cast<PluginSDK::Context*>(ctx()), snap);
         if (m_overlay.cfg.ShowWispCounter) RadarUi::DrawWispCounter(m_overlay.cache.entities.wispCounts);
         RadarUi::DrawCampaignPanel(m_overlay);
+        RadarUi::RunPanelCapture(const_cast<PluginSDK::Context*>(ctx()), snap);
     }
 
     void SaveSettings() override {

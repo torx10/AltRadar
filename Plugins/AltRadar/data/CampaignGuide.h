@@ -45,6 +45,7 @@ struct Progress {
     int reached = -1;                    // the furthest main-story area entered, as a step index
     std::map<std::string, int> parts;    // the same per Interlude part
     std::vector<std::string> ticked;     // steps done by hand or by a boss kill, oldest first
+    std::vector<std::string> waypoints;  // areas whose waypoint this character has been at
 };
 
 // The first main-story step of each area (per Interlude part): entering that area is how far the
@@ -282,6 +283,9 @@ inline std::map<std::string, Progress> Load(const std::filesystem::path& pluginD
         if (c.contains("Ticked") && c["Ticked"].is_array())
             for (const auto& id : c["Ticked"])
                 if (id.is_string()) p.ticked.push_back(id.get<std::string>());
+        if (c.contains("Waypoints") && c["Waypoints"].is_array())
+            for (const auto& code : c["Waypoints"])
+                if (code.is_string()) p.waypoints.push_back(code.get<std::string>());
         out[name] = std::move(p);
     }
     return out;
@@ -291,7 +295,7 @@ inline bool Save(const std::filesystem::path& pluginDir, const std::map<std::str
     nlohmann::json j;
     j["Characters"] = nlohmann::json::object();
     for (const auto& [name, p] : all)
-        j["Characters"][name] = {{"Reached", p.reached}, {"Parts", p.parts}, {"Ticked", p.ticked}};
+        j["Characters"][name] = {{"Reached", p.reached}, {"Parts", p.parts}, {"Ticked", p.ticked}, {"Waypoints", p.waypoints}};
     std::error_code ec;
     std::filesystem::create_directories(PathFor(pluginDir).parent_path(), ec);
     return RadarData::WriteFileAtomic(PathFor(pluginDir), j.dump(2));
