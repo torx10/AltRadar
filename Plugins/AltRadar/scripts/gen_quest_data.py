@@ -41,12 +41,15 @@ def main(src, dst):
         present = [int(x) for x in re.findall(r'\d+', s['FlagsPresent'])]
         missing = [int(x) for x in re.findall(r'\d+', s['FlagsMissing'])]
         assert all(x < len(flags) for x in present + missing), s['rownum']
+        # Columns 130 and 146: two more condition lists (i32, into a list AltRadar cannot read).
+        extra = bool(re.findall(r'\d+', s.get('[i32]_130', '')) or re.findall(r'\d+', s.get('[i32]_146', '')))
         q = int(s['Quest'])
         assert q < len(quests)
         start = len(refs)
         refs += present + missing
         state_lines.append(f'    {{{q}, {int(s["Order"])}, {start}, {len(present)}, {start + len(present)}, '
-                           f'{len(missing)}, {cstr(s.get("Message", ""))}, {cstr(s["Text"])}}},')
+                           f'{len(missing)}, {cstr(s.get("Message", ""))}, {cstr(s["Text"])}, '
+                           f'{"true" if extra else "false"}}},')
     assert len(refs) < 65536 and len(flags) < 65536
     out = [
         '#pragma once',
@@ -72,6 +75,7 @@ def main(src, dst):
         '    uint16_t missing, missingCount;',
         '    const char* message;  // the objective as the quest tracker shows it',
         '    const char* text;     // the longer detail',
+        '    bool extra = false;   // also has conditions outside the quest flags (unreadable)',
         '};',
         '',
         f'inline constexpr int kFlagCount = {len(flags)};',

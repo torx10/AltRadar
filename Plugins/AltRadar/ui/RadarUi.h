@@ -2569,8 +2569,8 @@ inline std::string QuestLogReport(const RadarQuest::QuestLogReader::State& st) {
         if (q.current < 0 || q.complete) continue;
         const auto& quest = RadarQuestData::kQuests[q.quest];
         const auto& state = RadarQuestData::kStates[q.current];
-        std::snprintf(line, sizeof(line), "  [act %d] %s: %s (order %d, %d holding)\n", quest.act, quest.name,
-                      *state.message ? state.message : state.text, state.order, q.holding);
+        std::snprintf(line, sizeof(line), "  [act %d] %s: %s (order %d, %d holding)%s\n", quest.act, quest.name,
+                      *state.message ? state.message : state.text, state.order, q.holding, q.uncertain ? " (?)" : "");
         out += line;
     }
     return out;
@@ -2663,9 +2663,15 @@ inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
             }
             const auto& state = RadarQuestData::kStates[q.current];
             ImGui::TextUnformatted(q.complete ? "Complete" : (*state.message ? state.message : state.text));
-            // Steps with no flag conditions are skipped (QuestProgress), so a finished quest can show its last flag step.
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s\n\nOrder %d, %d step(s) holding", state.text, state.order, q.holding);
+            if (q.uncertain) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(?)");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("This quest has steps with conditions outside the quest flags, which AltRadar\n"
+                                      "cannot read yet: it may be further along than shown, or complete.");
+            }
         }
         ImGui::EndTable();
     }

@@ -1007,8 +1007,21 @@ static void TestQuestLog() {
     for (const auto& s : QuestProgress(act1)) {
         const std::string_view id = RadarQuestData::kQuests[s.quest].id;
         if (id == "EndgameLeagueBreach" || id == "RenlysTools") assert(s.current == -1);
-        if (id == "TheIronCount") assert(std::string_view(RadarQuestData::kStates[s.current].message) == "Travel East");
+        if (id == "TheIronCount") {  // matches the game's tracker in the report's screenshot
+            assert(std::string_view(RadarQuestData::kStates[s.current].message) == "Travel East");
+            assert(!s.uncertain);
+        }
     }
+    // Finding the Forge completes on a step with only unreadable conditions, and its tools flag
+    // clears when they are handed in: past "Find Renly's tools" it is marked uncertain.
+    std::vector<uint32_t> forge = act1;
+    for (const char* id : {"TreeOfSoulsMentorReleased", "RenlyToolsIntroductionSeen", "Visited-G1_13_2"})
+        forge.push_back(FlagRow(id));
+    for (const auto& s : QuestProgress(forge))
+        if (std::string_view(RadarQuestData::kQuests[s.quest].id) == "RenlysTools") {
+            assert(std::string_view(RadarQuestData::kStates[s.current].message) == "Find Renly's tools");
+            assert(s.uncertain && !s.complete);
+        }
 }
 
 int main() {

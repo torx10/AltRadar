@@ -289,6 +289,9 @@ struct QuestStep {
     int current = -1;  // index into states, -1 = not started
     bool complete = false;
     int holding = 0;   // how many steps hold (several is ordinary: steps are cumulative)
+    // The current step has conditions outside the flags, or a later step has only those: the
+    // quest may be further along than shown (Finding the Forge completes on such a step).
+    bool uncertain = false;
 };
 
 inline std::vector<QuestStep> QuestProgress(const RadarQuestData::Quest* quests, size_t questCount,
@@ -317,6 +320,11 @@ inline std::vector<QuestStep> QuestProgress(const RadarQuestData::Quest* quests,
             step.current = s;
         }
         step.complete = step.current >= 0 && states[step.current].order == 0;
+        if (step.current >= 0 && !step.complete) {
+            step.uncertain = states[step.current].extra;
+            for (int s : steps)
+                step.uncertain |= states[s].presentCount == 0 && states[s].order < states[step.current].order;
+        }
         out.push_back(step);
     }
     return out;
