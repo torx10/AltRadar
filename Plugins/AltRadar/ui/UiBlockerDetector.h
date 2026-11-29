@@ -1,11 +1,13 @@
 #pragma once
 
+#include "data/UiPanels.h"
 #include "render/MapProjection.h"
 #include "plugin_sdk/PluginSDK.h"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -56,6 +58,8 @@ struct UiBlockerDetector {
         std::string blockerType;
         std::string expectedShapeGate;
         std::string rejectedReason;
+        std::string label;  // the panel, in words
+        std::string how;  // how the panel was found: by name, at its place, moved, or not found
         NodeStatus  node;
         bool        enabled = false;
         bool        matched = false;
@@ -74,11 +78,25 @@ struct UiBlockerDetector {
     NodeStatus  optionalChild{"root/1/22/0/6"};
     std::vector<RuleDebugState> builtInRuleStates;
     std::vector<RuleDebugState> matchedRuleStates;
-    std::vector<RuleDebugState> contextOnlyStates;
+    // Patch tolerance (data/UiPanels.h): names learned per rule, kept in config/ui_panels.json under
+    // storeDir; extraNames are panels the player listed (General > Diagnostics > Game panels).
+    RadarData::LearnedPanels learned;
+    std::filesystem::path storeDir;
+    bool learnedLoaded = false;
+    std::vector<std::string> extraNames;
+    std::string extraNamesSource;
+
+    void SetExtraNames(const std::string& csv) {
+        if (csv == extraNamesSource) return;
+        extraNamesSource = csv;
+        extraNames = RadarData::SplitPanelNames(csv);
+    }
     std::chrono::steady_clock::time_point lastScanTime = std::chrono::steady_clock::time_point{};
     uint64_t    lastAreaCounter = 0;
 
     static constexpr int kScanIntervalMs = 300;
+    static constexpr int kNameSearchDepth = 8;  // panels sit a few levels below the root
+    static constexpr int kMaxDrift = 4;         // places a patch may move a panel among its siblings
 
     static bool LooksHeapLike(uintptr_t address) {
         return address >= 0x10000ull && address <= 0x00007FFFFFFFFFFFull;
@@ -100,64 +118,24 @@ struct UiBlockerDetector {
         return lastValid;
     }
 
-    static std::vector<int> ParsePath(std::string_view path) {
-        std::vector<int> indices;
-        size_t start = 0;
-        while (start < path.size()) {
-            const size_t slash = path.find('/', start);
-            const std::string_view token =
-                slash == std::string_view::npos ? path.substr(start) : path.substr(start, slash - start);
-            if (!token.empty() && token != "root") {
-                int value = 0;
-                for (const char ch : token) {
-                    if (ch < '0' || ch > '9') return {};
-                    value = value * 10 + (ch - '0');
-                }
-                indices.push_back(value);
-            }
-            if (slash == std::string_view::npos) break;
-            start = slash + 1;
-        }
-        return indices;
-    }
-
-    static NodeStatus ResolveNode(PluginSDK::Context* ctx, uintptr_t root, std::string_view path) {
+    // What the element at `address` is and where it is on screen; `label` names how it was found.
+    static NodeStatus StatusAt(PluginSDK::Context* ctx, uintptr_t address, std::string label) {
         NodeStatus out;
-        out.path = std::string(path);
-        if (!ctx || root == 0) return out;
-
-        const auto indices = ParsePath(path);
-        if (path.empty() || (indices.empty() && path != "root")) return out;
-
-        uintptr_t current = root;
+        out.path = std::move(label);
+        if (!ctx || address == 0) return out;
         out.exists = true;
-        for (const int index : indices) {
-            const auto children = ctx->Ui.GetChildren(current);
-            if (index < 0 || static_cast<size_t>(index) >= children.size()) {
-                out.exists = false;
-                return out;
-            }
-            out.parentAddress = current;
-            current = children[static_cast<size_t>(index)];
-            if (current == 0) {
-                out.exists = false;
-                return out;
-            }
-        }
-
-        out.address = current;
-        const PluginSDK::UiElement element = ctx->Ui.Read(current);
+        out.address = address;
+        const PluginSDK::UiElement element = ctx->Ui.Read(address);
+        out.parentAddress = element.ParentAddress;
         out.valid = element.Valid;
         if (!element.Valid) return out;
-
         out.localVisible = element.IsVisible;
-        out.uiVisible = ctx->Ui.IsVisible(current);
+        out.uiVisible = ctx->Ui.IsVisible(address);
         out.flags = element.Flags;
         out.elementType = element.ElementType;
         out.childCount = element.ChildCount;
-
         float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
-        if (ctx->Ui.ComputeScreenRect(current, x, y, w, h)) {
+        if (ctx->Ui.ComputeScreenRect(address, x, y, w, h)) {
             out.hasRect = true;
             out.rectX = x;
             out.rectY = y;
@@ -167,6 +145,27 @@ struct UiBlockerDetector {
         return out;
     }
 
+    static NodeStatus ResolveNode(PluginSDK::Context* ctx, uintptr_t root, std::string_view path) {
+        if (!ctx || root == 0) return NodeStatus{std::string(path)};
+        const auto indices = RadarData::ParseUiPath(path);
+        const uintptr_t node = RadarData::WalkUiPath(root, indices, Children(ctx));
+        return node ? StatusAt(ctx, node, std::string(path)) : NodeStatus{std::string(path)};
+    }
+
+    static RadarData::UiChildren Children(PluginSDK::Context* ctx) {
+        return [ctx](uintptr_t a) { return ctx->Ui.GetChildren(a); };
+    }
+    static RadarData::UiInfo Info(PluginSDK::Context* ctx) {
+        return [ctx](uintptr_t a) {
+            const PluginSDK::UiElement e = ctx->Ui.Read(a);
+            RadarData::UiNodeInfo n;
+            n.valid = e.Valid;
+            n.elementType = e.ElementType;
+            n.childCount = e.ChildCount;
+            return n;
+        };
+    }
+
     void ForceRefresh(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
         primary = NodeStatus{"root/1/22"};
         optionalChild = NodeStatus{"root/1/22/0/6"};
@@ -174,10 +173,13 @@ struct UiBlockerDetector {
         active = false;
         builtInRuleStates.clear();
         matchedRuleStates.clear();
-        contextOnlyStates.clear();
         lastAreaCounter = snap.AreaChangeCounter;
         lastScanTime = std::chrono::steady_clock::now();
         if (!ctx || !enabled) return;
+        if (!learnedLoaded && !storeDir.empty()) {
+            learned.Load(storeDir);
+            learnedLoaded = true;
+        }
 
         const uintptr_t topUiRoot = WalkUpToRoot(ctx, ctx->Ui.GetUiRoot());
         if (topUiRoot != 0) {
@@ -185,9 +187,24 @@ struct UiBlockerDetector {
             optionalChild = ResolveNode(ctx, topUiRoot, "root/1/22/0/6");
         }
 
+        bool learnedChanged = false;
         for (const RuleDef& rule : BuiltInRules()) {
-            const NodeStatus node = rule.isAtlasCompatibility ? primary : ResolveNode(ctx, topUiRoot, rule.path);
-            RuleDebugState state = EvaluateRule(rule, node, ctx, snap, enabled);
+            bool byName = false;
+            std::string how = "no game UI";
+            const NodeStatus node = topUiRoot ? FindPanel(ctx, topUiRoot, rule, how, byName) : NodeStatus{rule.path};
+            if (rule.isAtlasCompatibility) primary = node;
+            RuleDebugState state = EvaluateRule(rule, node, ctx, snap, enabled, byName);
+            state.how = how;
+            state.label = rule.label;
+            if (state.matched) {
+                const std::string name = ctx->Ui.GetControlName(node.address);
+                if (RadarData::IsAlwaysOnLayer(name)) {  // a moved place landed on the HUD or the world view
+                    state.matched = false;
+                    state.rejectedReason = "always-on layer " + name;
+                } else if (!byName) {
+                    learnedChanged |= learned.Learn(rule.name, name);
+                }
+            }
             builtInRuleStates.push_back(state);
             if (!state.matched) continue;
             matchedRuleStates.push_back(state);
@@ -210,24 +227,36 @@ struct UiBlockerDetector {
             active = true;
         }
 
-        for (const char* path : ContextOnlyPaths()) {
-            RuleDebugState state;
-            state.rootName = "TopUiRoot";
-            state.ruleName = "ContextOnlyPath";
-            state.path = path;
-            state.blockerType = "ContextOnly";
-            state.expectedShapeGate = "None";
-            state.enabled = false;
-            state.node = ResolveNode(ctx, topUiRoot, path);
-            const OverlapInfo overlap = ComputeMapOverlap(ctx, snap, state.node);
-            state.hasOverlap = overlap.hasOverlap;
-            state.overlapX = overlap.x;
-            state.overlapY = overlap.y;
-            state.overlapW = overlap.w;
-            state.overlapH = overlap.h;
-            state.overlapArea = overlap.area;
-            state.rejectedReason = "context-only path (not blocker rule)";
-            contextOnlyStates.push_back(std::move(state));
+        if (learnedChanged && !storeDir.empty()) learned.Save(storeDir);
+
+        // Panels the player named: any visible one covering 40%+ of the screen over the map.
+        const float screen = static_cast<float>(snap.ScreenWidth) * static_cast<float>(snap.ScreenHeight);
+        for (const std::string& name : extraNames) {
+            if (active || !topUiRoot || !ctx->Ui.HasFindElements() || screen <= 0.f) break;
+            for (const uintptr_t hit : ctx->Ui.FindElements(topUiRoot, name, PluginSDK::UiMatchKind::ControlNamePrefix,
+                                                            kNameSearchDepth, true, 4)) {
+                const NodeStatus node = StatusAt(ctx, hit, name);
+                if (!node.hasRect || node.rectW * node.rectH < 0.4f * screen) continue;
+                if (RadarData::IsAlwaysOnLayer(ctx->Ui.GetControlName(hit))) continue;
+                const OverlapInfo overlap = ComputeMapOverlap(ctx, snap, node);
+                if (!overlap.hasOverlap) continue;
+                match.blocked = true;
+                match.ruleName = "panel " + name;
+                match.reason = "A panel you listed is open";
+                match.hasRect = true;
+                match.rectX = node.rectX;
+                match.rectY = node.rectY;
+                match.rectW = node.rectW;
+                match.rectH = node.rectH;
+                match.hasOverlap = true;
+                match.overlapX = overlap.x;
+                match.overlapY = overlap.y;
+                match.overlapW = overlap.w;
+                match.overlapH = overlap.h;
+                match.overlapArea = overlap.area;
+                active = true;
+                break;
+            }
         }
     }
 
@@ -292,6 +321,7 @@ private:
         int         childCount;
         Shape       shape;
         bool        isAtlasCompatibility;
+        const char* label;
     };
 
     struct OverlapInfo {
@@ -305,20 +335,15 @@ private:
 
     static const std::array<RuleDef, 7>& BuiltInRules() {
         static const std::array<RuleDef, 7> rules{{
-            {"TopUiRootAtlasBlocker", "TopUiRoot", "root/1/22", "Atlas UI visible", "AtlasCompatibility", true, 0, -1, Shape::Any, true},
-            {"TopUiRootPassiveTreeFullscreen", "TopUiRoot", "root/1/24", "Passive tree fullscreen UI visible", "FullscreenPanel", true, 0x5921, 8, Shape::Fullscreen, false},
-            {"TopUiRootAtlasSkillsTreeFullscreen", "TopUiRoot", "root/1/25", "Atlas skills tree fullscreen UI visible", "FullscreenPanel", true, 0x5921, 9, Shape::Fullscreen, false},
-            {"TopUiRootMtxStoreFullscreen", "TopUiRoot", "root/1/29", "MTX store fullscreen UI visible", "FullscreenPanel", true, 0x0, 10, Shape::Fullscreen, false},
-            {"TopUiRootMarketPanel", "TopUiRoot", "root/1/98/1", "Market fullscreen child visible", "FullscreenPanel", true, 0x0, 1, Shape::Fullscreen, false},
-            {"TopUiRootCenteredPanel", "TopUiRoot", "root/1/76", "Large centered UI panel visible", "CenteredPanel", true, 0x0, -1, Shape::CenteredPanel, false},
-            {"TopUiRootLeftSidePanel", "TopUiRoot", "root/1/38", "Large left-side UI panel visible", "LeftPanel", false, 0x0, -1, Shape::LeftPanel, false},
+            {"TopUiRootAtlasBlocker", "TopUiRoot", "root/1/22", "Atlas UI visible", "AtlasCompatibility", true, 0, -1, Shape::Any, true, "Atlas"},
+            {"TopUiRootPassiveTreeFullscreen", "TopUiRoot", "root/1/24", "Passive tree fullscreen UI visible", "FullscreenPanel", true, 0x5921, 8, Shape::Fullscreen, false, "Passive tree"},
+            {"TopUiRootAtlasSkillsTreeFullscreen", "TopUiRoot", "root/1/25", "Atlas skills tree fullscreen UI visible", "FullscreenPanel", true, 0x5921, 9, Shape::Fullscreen, false, "Atlas skill tree"},
+            {"TopUiRootMtxStoreFullscreen", "TopUiRoot", "root/1/29", "MTX store fullscreen UI visible", "FullscreenPanel", true, 0x0, 10, Shape::Fullscreen, false, "Store"},
+            {"TopUiRootMarketPanel", "TopUiRoot", "root/1/98/1", "Market fullscreen child visible", "FullscreenPanel", true, 0x0, 1, Shape::Fullscreen, false, "Market"},
+            {"TopUiRootCenteredPanel", "TopUiRoot", "root/1/76", "Large centered UI panel visible", "CenteredPanel", true, 0x0, -1, Shape::CenteredPanel, false, "Large panel in the middle"},
+            {"TopUiRootLeftSidePanel", "TopUiRoot", "root/1/38", "Large left-side UI panel visible", "LeftPanel", false, 0x0, -1, Shape::LeftPanel, false, "Left side panel (off)"},
         }};
         return rules;
-    }
-
-    static const std::array<const char*, 3>& ContextOnlyPaths() {
-        static const std::array<const char*, 3> paths{{"root/1/25/1", "root/1/25/7", "root/1/97/9"}};
-        return paths;
     }
 
     static const char* ShapeName(Shape shape) {
@@ -410,9 +435,11 @@ private:
                && std::fabs(centerY - screenH * 0.5f) <= screenH * 0.20f;
     }
 
+    // byName: found by its learned control name, so its element type and child count (which a
+    // patch may change) are not checked; it must still be visible, over the map and the right shape.
     static RuleDebugState EvaluateRule(const RuleDef& rule, const NodeStatus& node,
                                        PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
-                                       bool detectorEnabled) {
+                                       bool detectorEnabled, bool byName) {
         RuleDebugState out;
         out.rootName = rule.rootName;
         out.ruleName = rule.name;
@@ -458,15 +485,11 @@ private:
             out.rejectedReason = "HasRect=no";
             return out;
         }
-        if (node.path != rule.path) {
-            out.rejectedReason = "path mismatch";
-            return out;
-        }
-        if (rule.childCount >= 0 && node.childCount != rule.childCount) {
+        if (!byName && rule.childCount >= 0 && node.childCount != rule.childCount) {
             out.rejectedReason = "child count mismatch";
             return out;
         }
-        if (!rule.isAtlasCompatibility && node.elementType != rule.elementType) {
+        if (!byName && !rule.isAtlasCompatibility && node.elementType != rule.elementType) {
             out.rejectedReason = "ElementType mismatch";
             return out;
         }
@@ -502,6 +525,29 @@ private:
         out.matched = true;
         out.rejectedReason = "matched";
         return out;
+    }
+
+    // A rule's panel: by the name learned for it, else at its place in the tree or moved a few
+    // places by a patch (data/UiPanels.h). `how` says which.
+    NodeStatus FindPanel(PluginSDK::Context* ctx, uintptr_t root, const RuleDef& rule, std::string& how, bool& byName) const {
+        byName = false;
+        const std::string name = learned.NameFor(rule.name);
+        if (!name.empty() && ctx->Ui.HasFindElements()) {
+            const auto hits = ctx->Ui.FindElements(root, name, PluginSDK::UiMatchKind::ControlName, kNameSearchDepth, true, 1);
+            if (!hits.empty()) {
+                how = "by name " + name;
+                byName = true;
+                return StatusAt(ctx, hits.front(), rule.path);
+            }
+        }
+        const RadarData::UiPanelSignature sig{rule.elementType, rule.childCount};
+        const auto hit = RadarData::DriftSearch(root, RadarData::ParseUiPath(rule.path), sig, 1, kMaxDrift, Children(ctx), Info(ctx));
+        if (!hit.node) {
+            how = "not found";
+            return NodeStatus{rule.path};
+        }
+        how = hit.shift == 0 ? "at its place" : "moved " + std::to_string(hit.shift) + " (game patch?)";
+        return StatusAt(ctx, hit.node, rule.path);
     }
 };
 

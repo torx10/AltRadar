@@ -25,6 +25,7 @@
 #include "data/RoomTargets.h"
 #include "data/TargetDatabase.h"
 #include "data/WalkableMask.h"
+#include "data/UiPanels.h"
 
 #include <cassert>
 #include <cstdio>
@@ -1072,6 +1073,68 @@ static void TestQuestLog() {
         }
 }
 
+// Panels found by name or by a checked place that may have moved (data/UiPanels.h).
+static void TestUiPanels(const fs::path& pluginDir) {
+    using namespace RadarData;
+    assert((ParseUiPath("root/1/24/0") == std::vector<int>{1, 24, 0}));
+    assert(ParseUiPath("root/1/x").empty());
+
+    // A fake tree: root (1) -> container (2) -> 30 panels (100 + i); the passive tree is element
+    // type 0x5921 with 8 children, everything else type 1 with 3.
+    struct Tree {
+        int passiveAt = 24;
+        std::vector<uintptr_t> Kids(uintptr_t a) const {
+            if (a == 1) return {50, 2};
+            if (a == 2) {
+                std::vector<uintptr_t> k;
+                for (uintptr_t i = 0; i < 30; ++i) k.push_back(100 + i);
+                return k;
+            }
+            return {};
+        }
+        UiNodeInfo Info(uintptr_t a) const {
+            UiNodeInfo n;
+            n.valid = a >= 100;
+            n.elementType = a == 100u + passiveAt ? 0x5921 : 1;
+            n.childCount = a == 100u + passiveAt ? 8 : 3;
+            return n;
+        }
+    } tree;
+    const UiChildren kids = [&](uintptr_t a) { return tree.Kids(a); };
+    const UiInfo info = [&](uintptr_t a) { return tree.Info(a); };
+    const UiPanelSignature passive{0x5921, 8};
+    const auto path = ParseUiPath("root/1/24");
+    auto hit = DriftSearch(1, path, passive, 1, 4, kids, info);
+    assert(hit.node == 124 && hit.shift == 0);
+    tree.passiveAt = 25;  // a patch added a sibling before it
+    hit = DriftSearch(1, path, passive, 1, 4, kids, info);
+    assert(hit.node == 125 && hit.shift == 1);
+    tree.passiveAt = 22;  // ... or took two away
+    hit = DriftSearch(1, path, passive, 1, 4, kids, info);
+    assert(hit.node == 122 && hit.shift == -2);
+    tree.passiveAt = 29;  // too far: not guessed
+    assert(DriftSearch(1, path, passive, 1, 4, kids, info).node == 0);
+    // no signature (the atlas rule): only the place itself, whatever is there
+    hit = DriftSearch(1, path, UiPanelSignature{}, 1, 4, kids, info);
+    assert(hit.node == 124 && hit.shift == 0);
+    assert(DriftSearch(1, ParseUiPath("root/1/99"), passive, 1, 4, kids, info).node == 0);
+
+    // learned names: never an always-on layer; kept across restarts
+    LearnedPanels learned;
+    assert(!learned.Learn("Passive", "") && !learned.Learn("Passive", "HUD") && !learned.Learn("Passive", "WorldScreen"));
+    assert(learned.Learn("Passive", "passive_skill_tree") && !learned.Learn("Passive", "passive_skill_tree"));
+    assert(learned.Save(pluginDir));
+    LearnedPanels back;
+    back.Load(pluginDir);
+    assert(back.NameFor("Passive") == "passive_skill_tree" && back.NameFor("Atlas").empty());
+    WriteRaw(LearnedPanels::PathFor(pluginDir), R"({"Learned": {"Atlas": "HUD", "Store": 5}})");
+    back.Load(pluginDir);
+    assert(back.byRule.empty());
+
+    assert((SplitPanelNames(" a, b ,,c") == std::vector<std::string>{"a", "b", "c"}));
+    assert(SplitPanelNames("").empty());
+}
+
 static void TestCampaignGuide(const fs::path& pluginDir) {
     using namespace RadarCampaign;
     using RadarCampaignData::Priority;
@@ -1242,6 +1305,7 @@ int main() {
     TestWalkableMask();
     TestQuestLog();
     TestCampaignGuide(dir / "plugin12");
+    TestUiPanels(dir / "plugin13");
     TestWildwoodRoomTargets(dir / "plugin9");
 
     fs::remove_all(dir);

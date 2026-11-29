@@ -1224,6 +1224,8 @@ public:
         const auto drawStart = std::chrono::steady_clock::now();
         cache.BeginOverlayFrame(perfCaptureEnabled);
         uiBlocker.enabled = cfg.EnableUiBlockerDetection;
+        if (uiBlocker.storeDir != pluginDir) uiBlocker.storeDir = pluginDir;
+        uiBlocker.SetExtraNames(cfg.RadarHidePanels);
 
         const bool mapVisible = snap.LargeMap.IsVisible || snap.MiniMap.IsVisible;
         RadarPerf::OverlayPerfTiming::FrameFlags frameFlags{};

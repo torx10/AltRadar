@@ -2031,12 +2031,41 @@ inline void DrawPanelDiagnostics(RadarData::RadarConfig& cfg, RadarRender::Radar
     else StatusPill("No", ToU32(Colors().Success));
     Tip("Off: General > Hide the radar > Behind large game panels.");
 
+    if (Disclosure("Built-in panels", "blockerRules")) {
+        Hint("How each built-in panel was found. After a game patch, \"moved\" means AltRadar found it a few "
+             "places away; \"by name\" means it was found by the name learned before the patch.");
+        if (ImGui::BeginTable("BlockerRules", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("Panel");
+            ImGui::TableSetupColumn("Found");
+            ImGui::TableSetupColumn("Now");
+            ImGui::TableHeadersRow();
+            for (const auto& r : blocker.builtInRuleStates) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(r.label.c_str());
+                const std::string learnedName = blocker.learned.NameFor(r.ruleName);
+                if (!learnedName.empty()) Tip(("Learned name: " + learnedName).c_str());
+                ImGui::TableNextColumn();
+                if (r.how.rfind("moved", 0) == 0 || r.how == "not found") ImGui::TextColored(Colors().Warning, "%s", r.how.c_str());
+                else ImGui::TextDisabled("%s", r.how.c_str());
+                ImGui::TableNextColumn();
+                if (r.matched) ImGui::TextColored(Colors().Warning, "open");
+                else ImGui::TextDisabled("%s", r.rejectedReason.c_str());
+            }
+            ImGui::EndTable();
+        }
+    }
+
     ImGui::Spacing();
-    Hint("Ground paths hide while one of these game panels (by UI control name) covers 40% or more of the screen.");
-    const LabelColumn col({"Panel names"});
-    col.Row("Panel names");
-    InputString("##hidePanels", "comma-separated", cfg.PathHidePanels);
-    Tip("A panel's control name starts with one of these. visual_pin_layout is the waypoint map.");
+    const LabelColumn col({"Hide the radar under", "Hide ground paths under"});
+    col.Row("Hide the radar under");
+    InputString("##radarHidePanels", "panel names, comma-separated", cfg.RadarHidePanels);
+    Tip("More panels the radar hides under, by UI control name (as the capture below lists them), for a\n"
+        "panel a game patch added. It counts when it covers 40% or more of the screen over the map.");
+    col.Row("Hide ground paths under");
+    InputString("##hidePanels", "panel names, comma-separated", cfg.PathHidePanels);
+    Tip("Ground paths hide while one of these covers 40% or more of the screen.\n"
+        "visual_pin_layout is the waypoint map.");
 
     auto& cap = UiPanelCapture();
     if (SubtleButton(cap.pending ? "Capturing..." : ICON_FA_CROSSHAIRS "  Capture panel names in 5 s")) {

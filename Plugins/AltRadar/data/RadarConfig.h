@@ -221,6 +221,9 @@ struct RadarConfig {
     // (inside map_control), from a capture in game; map_control itself is not used, as it may also
     // be there with the map closed.
     std::string PathHidePanels = "visual_pin_layout";
+    // More panels the radar hides under, by control name (comma-separated), on top of the built-in
+    // ones (ui/UiBlockerDetector.h): for a panel a game patch added or renamed.
+    std::string RadarHidePanels;
     ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
     bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
     bool  CampaignEnabled = false;     // the campaign guide (data/CampaignGuide.h)
@@ -328,6 +331,7 @@ struct RadarConfig {
         PathBeacons = j.value("PathBeacons", PathBeacons);
         PathHidePanels = j.value("PathHidePanels", PathHidePanels);
         if (PathHidePanels == "world,waypoint,atlas") PathHidePanels = "visual_pin_layout";  // the old guess
+        RadarHidePanels = j.value("RadarHidePanels", RadarHidePanels);
         QuestLogDebug = j.value("QuestLogDebug", QuestLogDebug);
         CampaignEnabled = j.value("CampaignEnabled", CampaignEnabled);
         CampaignChapters = j.value("CampaignChapters", CampaignChapters) & 0x1F;
@@ -421,6 +425,7 @@ struct RadarConfig {
         j["PathGroundRange"] = PathGroundRange;
         j["PathBeacons"] = PathBeacons;
         j["PathHidePanels"] = PathHidePanels;
+        j["RadarHidePanels"] = RadarHidePanels;
         j["QuestLogDebug"] = QuestLogDebug;
         j["CampaignEnabled"] = CampaignEnabled;
         j["CampaignChapters"] = CampaignChapters;

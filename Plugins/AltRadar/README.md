@@ -96,6 +96,13 @@ hidden, and every reset asks first. Six tabs:
   from the exit itself), or to this area's waypoint when a waypoint further along has been visited.
   Chapters switch on and off; progress is kept per character
 
+The radar hides under large game panels (atlas, passive and atlas skill trees, store, market,
+large centre panels). A game patch that adds UI elements moves panels around in the game's UI
+tree, so each panel is found by the control name AltRadar learned for it (`config/ui_panels.json`),
+else at its place checked against what the panel is, else a few places away; an always-on layer
+(HUD, world view) is never taken for a panel. Diagnostics → Game panels shows how each was found
+and takes extra panel names for one a patch added.
+
 The campaign step and the wisp counter are POE2Fixer info windows (`PluginInfoWindow.h`): their gear
 menu locks them, takes them out of the game or resets their place, and POE2Fixer remembers where
 they were. Closing one turns its option off.
