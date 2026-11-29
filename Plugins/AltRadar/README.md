@@ -8,7 +8,7 @@ Current version: **AltRadar v0.1.0**
 
 POE2Fixer disables a plugin whose DrawUI is consistently over 50 ms, so DrawUI does little per frame:
 
-- A light snapshot (player, maps) every frame; the full entity list every 33 ms (General settings →
+- A light snapshot (player, maps) every frame; the full entity list every 33 ms (General →
   Performance), classified against the display rules with a per-entity mod cache.
 - The walkable grid is unpacked once per area. The large map's terrain texture is drawn on a
   background thread and shown when ready, so opening the large map never stalls a frame.
@@ -58,51 +58,62 @@ POE2Fixer/Plugins/AltRadar/
 
 ## Settings UI
 
-Open the Plugins tab → **Alt Radar**:
+Open the Plugins tab → **Alt Radar**. The settings use POE2Fixer's plugin UI kit (`PluginUi.h`):
+one card per section, a "?" or tooltip on anything not obvious, dependent options dimmed rather than
+hidden, and every reset asks first. Six tabs:
 
-- **General Settings** — overlay toggle, walkable map, visibility rules, player names (character
-  name or "Player", text size, optionally yourself)
-- **Azmeri wisps** — deposits by kind (Vivid, Primal, Wild, Sacred) scaled by size, far deposits in
-  the Wildwood and Flotsam, a per-kind counter, Wildwood fuel and light, free wisps, and possessed
-  or spirit-touched monsters by tier; optionally a numbered **harvest route** through the deposits
-  (weights per kind, 0 leaves a kind out; PathFinder tab)
-- **PathFinder** (its own tab) — the walking route to every landmark and room target with Draw Path
-  ticked, and to the best Runeshape; one colour per target or Multicolor, with animated arrows.
-  With the large map closed the paths are also drawn on the ground, with a light pillar on each
-  target in view; a path is hidden once you are within a set distance of its target. The tab holds
-  every global path setting (line width, arrow spacing and speed, ground range, the wisp route and
-  its colour) and a status list: each target, its distance, and whether a path was found. Paths are
-  computed on a worker thread, so they never slow the frame
-- **Display Rules** — generated vector marker rules and sizes; rules can also match an entity's
-  model (`Model`), which is how the Vaal, Ezomyte, Ventor's and Etched Beetle strongboxes are told apart.
-  Rares with dangerous affixes (PoE2 0.5.5 data) are marked and labelled Slow, Drain, Immune or Hazard
-- **Objects** — landmarks by area, Add POI/Entity from map
-- **Room Targets** (Objects tab, Add Room from Map) — a marker at the centre of every room whose
-  name matches a pattern, for one area or every area of its category (Acts or Endgame); saved in
-  `config/targets/rooms.json`; ships with the Viridian Wildwood's feature rooms
+- **General** — the radar on or off, when it hides (towns, pause, alt-tab, large game panels), the
+  terrain look, player names (character name or "Player", text size, optionally yourself),
+  performance limits and resets. The closed **Diagnostics** card at the bottom holds the checking
+  tools: frame times against POE2Fixer's 50 ms limit (with a copyable report), the quest log reader,
+  and game panel names (which panels ground paths hide under, and a capture to find a panel's name)
+- **Markers** — the display rules (generated vector markers and sizes, checked top to bottom, with a
+  search); rules can also match an entity's model (`Model`), which is how the Vaal, Ezomyte, Ventor's
+  and Etched Beetle strongboxes are told apart. Rares with dangerous affixes (PoE2 0.5.5 data) are
+  marked and labelled Slow, Drain, Immune or Hazard. **Never drawn** at the bottom lists entities
+  that are never drawn (`config/targets/ignore.json`): add by pattern or pick from the map
+- **Landmarks** — landmarks by area (shown by name, the current area first), picked spots, entities
+  and rooms. **Room targets** put a marker at the centre of every room whose name matches a pattern,
+  for one area or every area of its category (Acts or Endgame); saved in `config/targets/rooms.json`;
+  ships with the Viridian Wildwood's feature rooms
+- **PathFinder** — the walking route to every landmark and room target with Draw Path ticked, to the
+  best Runeshape and to the campaign step; one colour per target or one per path, with animated
+  arrows. With the large map closed the paths are also drawn on the ground, with a light pillar on
+  each target in view; a path is hidden once you are within a set distance of its target, and
+  ground paths hide under the waypoint map. Also the wisp **harvest route** (weights per kind, 0
+  leaves a kind out) and a status list: each target, its distance, and whether a path was found.
+  Paths are computed on a worker thread, so they never slow the frame
+- **Mechanics** — Expedition and Runeshape (weights on the map, minimum weight, the Expedition
+  marker) and the **Azmeri wisps**: deposits by kind (Vivid, Primal, Wild, Sacred) sized by deposit,
+  far deposits in the Wildwood and Flotsam, and a counter window
 - **Campaign** — off by default: a guide through Acts 1–4 and the Interludes (domistae's 0.5.5 route,
-  via FurkanCodes/POE2Radar): the next step on screen with its rewards, and a path to it through the
-  PathFinder — red for the main story, yellow for a step worth a reward, gray for skippable ones
-  (hidden by default). It moves on by itself, forward only: from the areas the character has entered
-  and the areas the main story has moved on from (both from the quest flags, so it knows how far you
-  are even on a new install; or just the current area), a boss seen dead, and steps you tick. Away
-  from the step's area, the path goes to the exit that leads toward it (read from the exit itself),
-  or to this area's waypoint when a waypoint further along has been visited. Chapters switch on and
-  off; progress is kept per character
-- **Quest Log (Debug)** — off by default and experimental: reads your character's quest flags from
-  the game's memory (read-only, once a second, through POE2Fixer's guarded reads) and shows each
-  quest's current step from the game's own quest tables, with a copyable report. The SDK has no quest
-  service, so the offsets are borrowed (immo-poe, GameHelper2) and can stop matching after a patch;
-  every hop is checked, a read only counts when the tutorial flags line up, and a failure is shown
-  rather than guessed. Regenerate the tables with `scripts/gen_quest_data.py` after a quest patch
-- **Ignore** — entities that are never drawn (`config/targets/ignore.json`): add by pattern or
-  from the map, switch or delete entries
+  via FurkanCodes/POE2Radar): the next step in a small window with its rewards, and a path to it
+  through the PathFinder — red for the main story, yellow for a step worth a reward, gray for
+  skippable ones (hidden by default). It moves on by itself, forward only: from the areas the
+  character has entered and the areas the main story has moved on from (both from the quest flags,
+  so it knows how far you are even on a new install; or just the current area), a boss seen dead,
+  and steps you tick. Away from the step's area, the path goes to the exit that leads toward it (read
+  from the exit itself), or to this area's waypoint when a waypoint further along has been visited.
+  Chapters switch on and off; progress is kept per character
+
+The campaign step and the wisp counter are POE2Fixer info windows (`PluginInfoWindow.h`): their gear
+menu locks them, takes them out of the game or resets their place, and POE2Fixer remembers where
+they were. Closing one turns its option off.
+
+The quest log reader (General → Diagnostics, and the campaign's "Follow the quest log") reads your
+character's quest flags from the game's memory (read-only, once a second, through POE2Fixer's
+guarded reads) and shows each quest's current step from the game's own quest tables. The SDK has no
+quest service, so the offsets are borrowed (immo-poe, GameHelper2) and can stop matching after a
+patch; every hop is checked, a read only counts when the tutorial flags line up, and a failure is
+shown rather than guessed. Regenerate the tables with `scripts/gen_quest_data.py` after a quest patch.
 
 ## SDK
 
 Targets Plugin SDK **v6**. Headers come from the shared `POEFixer/plugin_sdk/` and `POEFixer/imgui/`
 folders at the repo root (kept identical to upstream POEFixer/Radar - do not edit them)
-and must match the host.
+and must match the host. `PluginUi.h`, `PluginInfoWindow.h` and `IconsFontAwesome6.h` are copied
+unchanged from POEFixer/ExamplePlugin (upstream Radar does not ship them); info windows need
+POE2Fixer 366 or newer (older hosts show a plain window).
 
 ## Build
 

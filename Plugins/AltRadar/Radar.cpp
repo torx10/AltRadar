@@ -175,7 +175,7 @@ public:
         const auto snap = m_ui.rulePickerOpen ? ctx()->Game.GetSnapshot()
                                               : ctx()->Game.GetSnapshot(static_cast<PluginSDK::EntityType>(0x7FFFFFFF));
         const bool perfCaptureEnabled =
-            m_overlay.cfg.EnablePerformanceDebug && m_overlay.cfg.EnablePerfTimingCapture;
+            m_overlay.cfg.EnablePerfTimingCapture;
         const auto settingsStart = perfCaptureEnabled ? std::optional(std::chrono::steady_clock::now())
                                                       : std::nullopt;
         RadarUi::DrawSettings(m_overlay, m_ui, const_cast<PluginSDK::Context*>(ctx()), snap, pluginDir);
@@ -215,8 +215,11 @@ public:
         UpdateWispArea(snap);
         SetSleepingScan(m_overlay.cfg.ScanFarWisps && m_wispArea);
         m_overlay.Draw(const_cast<PluginSDK::Context*>(ctx()), snap);
-        if (m_overlay.cfg.ShowWispCounter) RadarUi::DrawWispCounter(m_overlay.cache.entities.wispCounts);
-        RadarUi::DrawCampaignPanel(m_overlay);
+        auto* context = const_cast<PluginSDK::Context*>(ctx());
+        // A window closed from its gear menu turns its setting off: keep that.
+        if (RadarUi::DrawWispCounter(context, m_overlay.cfg, m_overlay.cache.entities.wispCounts)
+            | RadarUi::DrawCampaignPanel(m_overlay, context))
+            m_overlay.cfg.Save(DirectoryPath());
         RadarUi::RunPanelCapture(const_cast<PluginSDK::Context*>(ctx()), snap);
     }
 
@@ -271,7 +274,7 @@ private:
             m_snap.Entities = std::move(entities);
             m_snap.LastUpdateTime = entitiesTime;
         }
-        const bool capture = m_overlay.cfg.EnablePerformanceDebug && m_overlay.cfg.EnablePerfTimingCapture;
+        const bool capture = m_overlay.cfg.EnablePerfTimingCapture;
         m_overlay.perf.RecordExternal(
             RadarPerf::OverlayPerfTiming::Section::SnapshotFetch,
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), capture,

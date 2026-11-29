@@ -129,11 +129,6 @@ inline const char* DotMatrixRenderModeName(DotMatrixRenderMode mode) {
     }
 }
 
-inline DotMatrixRenderMode EffectiveDotMatrixRenderMode(bool debugToolsEnabled,
-                                                        DotMatrixRenderMode configuredMode) {
-    return debugToolsEnabled ? configuredMode : DotMatrixRenderMode::CachedTexture;
-}
-
 inline int SanitizeBoundaryEdgeThickness(int thickness) {
     return std::clamp(thickness, 1, 3);
 }
@@ -176,20 +171,7 @@ inline Rgba8 ParseRgbString(const std::string& s, Rgba8 fallback = {}) {
 struct RadarConfig {
 
     bool  OverlayEnabled = true;
-    bool  EnableDebugTools = false;
-    bool  EnablePerformanceDebug = false;
-    bool  EnablePerfTimingCapture = false;
-    bool  ShowPerfTimingPanel = false;
-    bool  EnableUiDiscoveryDebug = false;
-    bool  EnableUiDiscoveryTools = false;
-    bool  EnableUiDiscoveryAutoRefresh = false;
-    bool  EnablePinnedUiWatch = false;
-    bool  EnableUiBlockerDebug = false;
-    bool  ShowUiBlockerDebugDetails = false;
-    bool  EnableDrawDebug = false;
-    bool  ShowTerrainTextureDebug = false;
-    bool  ShowDotMatrixDebug = false;
-    bool  ShowBoundaryDebug = false;
+    bool  EnablePerfTimingCapture = false;  // Diagnostics "Record frame times"; not saved
     bool  DrawWhenNotInHideoutOrTown = true;
     bool  DrawWhenNotPaused = true;
     bool  HideWhenNotForeground = true;
@@ -199,6 +181,10 @@ struct RadarConfig {
     bool  DrawMiniMapEntities = true;
     bool  ShowBoundaryEdges = false;
     int   WalkableMapBorderThickness = 1;
+    // The terrain draws from cached textures. The other render modes were debug experiments; they
+    // are no longer loaded from settings (a value saved while debugging stayed in force unseen).
+    // shortcut: the vector-line and per-dot code paths are still there, unreachable; delete them
+    // with the next renderer change.
     DotMatrixRenderMode       DotRenderMode = DotMatrixRenderMode::CachedTexture;
     TerrainBoundaryRenderMode  BoundaryRenderMode = TerrainBoundaryRenderMode::CachedTexture;
     TerrainBoundaryQualityMode BoundaryQuality = TerrainBoundaryQualityMode::Medium;
@@ -289,27 +275,6 @@ struct RadarConfig {
 
         try {
         OverlayEnabled = j.value("OverlayEnabled", OverlayEnabled);
-        EnableDebugTools = j.value("EnableDebugTools", EnableDebugTools);
-        EnablePerfTimingCapture = j.value("EnablePerfTimingCapture", EnablePerfTimingCapture);
-        ShowPerfTimingPanel = j.value("ShowPerfTimingPanel", ShowPerfTimingPanel);
-        EnableUiDiscoveryTools = j.value("EnableUiDiscoveryTools", EnableUiDiscoveryTools);
-        EnableUiDiscoveryAutoRefresh = j.value("EnableUiDiscoveryAutoRefresh", EnableUiDiscoveryAutoRefresh);
-        EnablePinnedUiWatch = j.value("EnablePinnedUiWatch", EnablePinnedUiWatch);
-        ShowUiBlockerDebugDetails = j.value("ShowUiBlockerDebugDetails",
-                                            j.value("ShowAtlasBlockerDebug",
-                                                    ShowUiBlockerDebugDetails));
-        ShowTerrainTextureDebug = j.value("ShowTerrainTextureDebug", ShowTerrainTextureDebug);
-        ShowDotMatrixDebug = j.value("ShowDotMatrixDebug", ShowDotMatrixDebug);
-        ShowBoundaryDebug = j.value("ShowBoundaryDebug", ShowBoundaryDebug);
-        const bool legacyPerformanceDebug = ShowPerfTimingPanel || EnablePerfTimingCapture;
-        const bool legacyUiDiscoveryDebug = EnableUiDiscoveryTools || EnableUiDiscoveryAutoRefresh
-                                            || EnablePinnedUiWatch;
-        const bool legacyUiBlockerDebug = ShowUiBlockerDebugDetails;
-        const bool legacyDrawDebug = ShowTerrainTextureDebug || ShowDotMatrixDebug || ShowBoundaryDebug;
-        EnablePerformanceDebug = j.value("EnablePerformanceDebug", legacyPerformanceDebug);
-        EnableUiDiscoveryDebug = j.value("EnableUiDiscoveryDebug", legacyUiDiscoveryDebug);
-        EnableUiBlockerDebug = j.value("EnableUiBlockerDebug", legacyUiBlockerDebug);
-        EnableDrawDebug = j.value("EnableDrawDebug", legacyDrawDebug);
         DrawWhenNotInHideoutOrTown = j.value("DrawWhenNotInHideoutOrTown", DrawWhenNotInHideoutOrTown);
         DrawWhenNotPaused = j.value("DrawWhenNotPaused", DrawWhenNotPaused);
         HideWhenNotForeground = j.value("HideWhenNotForeground", HideWhenNotForeground);
@@ -322,18 +287,11 @@ struct RadarConfig {
         DrawMiniMapEntities = j.value("DrawMiniMapEntities", DrawMiniMapEntities);
         const int loadedBoundaryThickness =
             j.value("WalkableMapBorderThickness", WalkableMapBorderThickness);
-        DotRenderMode = static_cast<DotMatrixRenderMode>(
-            std::clamp(j.value("DotRenderMode", static_cast<int>(DotRenderMode)), 0, 1));
-        BoundaryRenderMode = static_cast<TerrainBoundaryRenderMode>(
-            std::clamp(j.value("BoundaryRenderMode", static_cast<int>(BoundaryRenderMode)), 0, 2));
-        BoundaryQuality = static_cast<TerrainBoundaryQualityMode>(
-            std::clamp(j.value("BoundaryQuality", static_cast<int>(BoundaryQuality)), 0, 4));
-        BoundaryScope = static_cast<TerrainBoundaryScopeMode>(
-            std::clamp(j.value("BoundaryScope", static_cast<int>(BoundaryScope)), 0, 1));
-        BoundaryNearPlayerRadius = std::clamp(j.value("BoundaryNearPlayerRadius", BoundaryNearPlayerRadius),
-                                              50.f, 5000.f);
+        // Only for the old way of switching edges off (render mode Off) below; the modes stay at their defaults.
+        const bool legacyBoundaryOff =
+            j.value("BoundaryRenderMode", 0) == static_cast<int>(TerrainBoundaryRenderMode::Off);
         const bool legacyBoundaryEnabled = loadedBoundaryThickness > 0
-                                           && BoundaryRenderMode != TerrainBoundaryRenderMode::Off;
+                                           && !legacyBoundaryOff;
         ShowBoundaryEdges = j.value("ShowBoundaryEdges", legacyBoundaryEnabled);
         WalkableMapBorderThickness = SanitizeBoundaryEdgeThickness(loadedBoundaryThickness);
         TerrainStyle = static_cast<TerrainRenderStyle>(
@@ -428,21 +386,6 @@ struct RadarConfig {
         std::filesystem::create_directories(path.parent_path(), ec);
         nlohmann::json j;
         j["OverlayEnabled"] = OverlayEnabled;
-        j["EnableDebugTools"] = EnableDebugTools;
-        j["EnablePerformanceDebug"] = EnablePerformanceDebug;
-        j["EnablePerfTimingCapture"] = EnablePerfTimingCapture;
-        j["ShowPerfTimingPanel"] = ShowPerfTimingPanel;
-        j["EnableUiDiscoveryDebug"] = EnableUiDiscoveryDebug;
-        j["EnableUiDiscoveryTools"] = EnableUiDiscoveryTools;
-        j["EnableUiDiscoveryAutoRefresh"] = EnableUiDiscoveryAutoRefresh;
-        j["EnablePinnedUiWatch"] = EnablePinnedUiWatch;
-        j["EnableUiBlockerDebug"] = EnableUiBlockerDebug;
-        j["ShowUiBlockerDebugDetails"] = ShowUiBlockerDebugDetails;
-        j["ShowAtlasBlockerDebug"] = ShowUiBlockerDebugDetails;
-        j["EnableDrawDebug"] = EnableDrawDebug;
-        j["ShowTerrainTextureDebug"] = ShowTerrainTextureDebug;
-        j["ShowDotMatrixDebug"] = ShowDotMatrixDebug;
-        j["ShowBoundaryDebug"] = ShowBoundaryDebug;
         j["DrawWhenNotInHideoutOrTown"] = DrawWhenNotInHideoutOrTown;
         j["DrawWhenNotPaused"] = DrawWhenNotPaused;
         j["HideWhenNotForeground"] = HideWhenNotForeground;
@@ -452,11 +395,6 @@ struct RadarConfig {
         j["DrawMiniMapEntities"] = DrawMiniMapEntities;
         j["ShowBoundaryEdges"] = ShowBoundaryEdges;
         j["WalkableMapBorderThickness"] = SanitizeBoundaryEdgeThickness(WalkableMapBorderThickness);
-        j["DotRenderMode"] = static_cast<int>(DotRenderMode);
-        j["BoundaryRenderMode"] = static_cast<int>(BoundaryRenderMode);
-        j["BoundaryQuality"] = static_cast<int>(BoundaryQuality);
-        j["BoundaryScope"] = static_cast<int>(BoundaryScope);
-        j["BoundaryNearPlayerRadius"] = BoundaryNearPlayerRadius;
         j["TerrainStyle"] = static_cast<int>(TerrainStyle);
         j["TerrainHeightMode"] = static_cast<int>(TerrainHeightMode);
         j["DotCellStep"] = DotCellStep;

@@ -9,6 +9,8 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | Source | Licence | What AltRadar uses | Where |
 |---|---|---|---|
 | [POEFixer/Radar](https://github.com/POEFixer/Radar) (upstream) | No licence file | The fork base: overlay, rules, landmarks, SDK headers | whole plugin, `POEFixer/plugin_sdk` |
+| [POEFixer/ExamplePlugin](https://github.com/POEFixer/ExamplePlugin) | No licence file (the SDK authors' sample for plugin writers) | The plugin UI kit, info windows, and the Font Awesome 6 icon names, copied unchanged | `POEFixer/plugin_sdk/PluginUi.h`, `POEFixer/plugin_sdk/PluginInfoWindow.h`, `POEFixer/imgui/IconsFontAwesome6.h` |
+| [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) / [Font Awesome 6](https://github.com/FortAwesome/Font-Awesome) | zlib / CC BY 4.0 (icons; the font itself is POE2Fixer's) | Icon codepoint names (inside the ExamplePlugin copy) | `POEFixer/imgui/IconsFontAwesome6.h` |
 | [nlohmann/json](https://github.com/nlohmann/json) | MIT | JSON library, as shipped | `third_party/json.hpp` |
 | [stb_image](https://github.com/nothings/stb) | Public domain or MIT | Image loading, as shipped | `third_party/stb_image.h` |
 | [repoe-fork/dat-export](https://github.com/repoe-fork/dat-export) | No licence file (game data © Grinding Gear Games) | PoE2 0.5.5 tables (Mods, Stats, Chests, MiscAnimated, Azmeri) read to write rules and checks; no file copied | `config/display_rules.json`, `data/RadarTypes.h`, tests |

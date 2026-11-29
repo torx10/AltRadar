@@ -252,8 +252,7 @@ inline TerrainGridExtents ResolveTerrainGridExtents(const RadarData::RadarConfig
 }
 
 inline bool UsesTextureTerrain(const RadarData::RadarConfig& cfg) {
-    const auto effectiveDotMode = RadarData::EffectiveDotMatrixRenderMode(cfg.EnableDrawDebug,
-                                                                          cfg.DotRenderMode);
+    const auto effectiveDotMode = cfg.DotRenderMode;
     return cfg.TerrainStyle == RadarData::TerrainRenderStyle::Texture
            || cfg.TerrainStyle == RadarData::TerrainRenderStyle::TextureAndDotMatrix
            || (cfg.TerrainStyle == RadarData::TerrainRenderStyle::DotMatrix
@@ -1221,7 +1220,7 @@ public:
     void Draw(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
         if (!ShouldDraw(snap)) return;
 
-        const bool perfCaptureEnabled = cfg.EnablePerformanceDebug && cfg.EnablePerfTimingCapture;
+        const bool perfCaptureEnabled = cfg.EnablePerfTimingCapture;
         const auto drawStart = std::chrono::steady_clock::now();
         cache.BeginOverlayFrame(perfCaptureEnabled);
         uiBlocker.enabled = cfg.EnableUiBlockerDetection;
@@ -1229,15 +1228,8 @@ public:
         const bool mapVisible = snap.LargeMap.IsVisible || snap.MiniMap.IsVisible;
         RadarPerf::OverlayPerfTiming::FrameFlags frameFlags{};
         frameFlags.mapVisible = mapVisible;
-        frameFlags.debugToolsEnabled = cfg.EnableDebugTools;
-        frameFlags.perfTimingCaptureEnabled = cfg.EnablePerformanceDebug && cfg.EnablePerfTimingCapture;
-        frameFlags.uiDiscoveryEnabled = cfg.EnableUiDiscoveryDebug && cfg.EnableUiDiscoveryTools;
-        frameFlags.uiDiscoveryAutoRefreshEnabled = cfg.EnableUiDiscoveryDebug && cfg.EnableUiDiscoveryTools
-                                                   && cfg.EnableUiDiscoveryAutoRefresh;
-        frameFlags.pinnedWatchEnabled = cfg.EnableUiDiscoveryDebug && cfg.EnableUiDiscoveryTools
-                                        && cfg.EnablePinnedUiWatch;
-        const auto effectiveDotMode = RadarData::EffectiveDotMatrixRenderMode(cfg.EnableDrawDebug,
-                                                                              cfg.DotRenderMode);
+        frameFlags.perfTimingCaptureEnabled = cfg.EnablePerfTimingCapture;
+        const auto effectiveDotMode = cfg.DotRenderMode;
         frameFlags.dotRenderMode = UsesDotMatrixTerrain(cfg)
                                        ? RadarData::DotMatrixRenderModeName(effectiveDotMode)
                                        : "Disabled";

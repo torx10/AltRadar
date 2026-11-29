@@ -61,11 +61,7 @@ public:
         bool heavyRebuildFrame = false;
         bool skippedOptionalDetail = false;
         const char* optionalDetailSkipReason = nullptr;
-        bool debugToolsEnabled = false;
         bool perfTimingCaptureEnabled = false;
-        bool uiDiscoveryEnabled = false;
-        bool uiDiscoveryAutoRefreshEnabled = false;
-        bool pinnedWatchEnabled = false;
         const char* dotRenderMode = nullptr;
         int  dotCandidatesTotal = 0;
         int  dotUserCellStep = 0;
@@ -267,12 +263,7 @@ public:
         out << "SkippedOptionalDetail: " << (flags.skippedOptionalDetail ? "yes" : "no") << "\n";
         out << "OptionalDetailSkipReason: "
             << (flags.optionalDetailSkipReason ? flags.optionalDetailSkipReason : "(none)") << "\n";
-        out << "DebugToolsEnabled: " << (flags.debugToolsEnabled ? "yes" : "no") << "\n";
-        out << "PerfTimingCaptureEnabled: " << (flags.perfTimingCaptureEnabled ? "yes" : "no") << "\n";
-        out << "UiDiscoveryEnabled: " << (flags.uiDiscoveryEnabled ? "yes" : "no") << "\n";
-        out << "UiDiscoveryAutoRefreshEnabled: "
-            << (flags.uiDiscoveryAutoRefreshEnabled ? "yes" : "no") << "\n";
-        out << "PinnedWatchEnabled: " << (flags.pinnedWatchEnabled ? "yes" : "no") << "\n\n";
+        out << "PerfTimingCaptureEnabled: " << (flags.perfTimingCaptureEnabled ? "yes" : "no") << "\n\n";
         out << "DotMatrixRenderMode: " << (flags.dotRenderMode ? flags.dotRenderMode : "Disabled") << "\n";
         out << "DotCandidatesTotal: " << flags.dotCandidatesTotal << "\n";
         out << "DotUserCellStep: " << flags.dotUserCellStep << "\n";

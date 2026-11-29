@@ -6,11 +6,14 @@
 #include "data/IconTables.h"
 #include "data/TargetDatabase.h"
 #include "data/TextUtil.h"
-#include "GameUiDiscovery.h"
 #include "render/EntityMarkers.h"
 #include "render/RadarOverlay.h"
 
 #include <imgui.h>
+#include <IconsFontAwesome6.h>
+#include "plugin_sdk/PluginInfoWindow.h"
+#include "plugin_sdk/PluginUi.h"
+#include "ui/UiBlockerDetector.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -20,13 +23,6 @@
 #include <unordered_set>
 
 namespace RadarUi {
-
-enum class DebugTab : int {
-    Performance = 0,
-    UiDiscovery,
-    UiBlocker,
-    DrawDebug,
-};
 
 struct UiState {
     bool        shapePickerOpen = false;
@@ -47,8 +43,7 @@ struct UiState {
     bool        requestResetLandmarkOverrides = false;
     bool        displayRulesDirty = false;
     char        landmarkSearch[128]{};
-    DebugTab    selectedDebugTab = DebugTab::Performance;
-    UiDiscoveryState uiDiscovery;
+    char        ruleSearch[128]{};
 
     bool        editModalOpen = false;
     RadarData::TargetEntry editTarget;
@@ -62,6 +57,44 @@ struct UiState {
     size_t                editRoomIndex = SIZE_MAX;  // SIZE_MAX: a new room target
     bool                  editRoomGlobal = false;
 };
+
+// ---------------------------------------------------------------------------
+// Layout helpers on top of POE2Fixer's plugin UI kit (PluginUi.h): one card per section,
+// labels in one measured column, a tip on every non-obvious control, dependents dimmed.
+// ---------------------------------------------------------------------------
+inline ImU32 ToU32(const ImVec4& c) { return ImGui::ColorConvertFloat4ToU32(c); }
+
+// Lays items left to right, starting a new line when the next one would not fit.
+struct Flow {
+    float right;
+    bool first = true;
+    Flow() : right(ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) {}
+    void Next(float width) {
+        if (!first && ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <= right) ImGui::SameLine();
+        first = false;
+    }
+    static float CheckWidth(const char* label) {
+        return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label, nullptr, true).x;
+    }
+};
+
+// A quiet button that asks before it acts. True on the frame the answer is yes.
+inline bool ConfirmButton(const char* label, const char* popupId, const char* question, const char* tip = nullptr) {
+    if (PluginUi::SubtleButton(label)) ImGui::OpenPopup(popupId);
+    PluginUi::Tip(tip);
+    return PluginUi::ConfirmPopup(popupId, question);
+}
+
+// A setting card: heading, then the body, then a gap before the next card.
+template <class Body>
+inline void Card(const char* id, const char* icon, const char* title, const char* help, Body&& body) {
+    PluginUi::BeginCard(id);
+    PluginUi::Heading(icon, title, help);
+    body();
+    PluginUi::EndCard();
+    ImGui::Spacing();
+}
+
 
 struct RulePickerRow {
     enum class Kind {
@@ -145,652 +178,6 @@ inline void DrawShapePicker(UiState& ui) {
     }
 
     ImGui::End();
-}
-
-inline const char* BoolText(bool value) {
-    return value ? "yes" : "no";
-}
-
-inline void DrawUiBlockerRectCell(bool hasRect, float x, float y, float w, float h) {
-    if (!hasRect) {
-        ImGui::TextUnformatted("(none)");
-        return;
-    }
-    ImGui::Text("[%.0f, %.0f] %.0fx%.0f", x, y, w, h);
-}
-
-inline void DrawUiBlockerRuleTable(const char* id,
-                                   const std::vector<RadarUi::UiBlockerDetector::RuleDebugState>& rows,
-                                   float height = 240.f) {
-    if (!ImGui::BeginTable(id, 18,
-                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg
-                               | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY
-                               | ImGuiTableFlags_SizingFixedFit,
-                           ImVec2(0.f, height)))
-        return;
-
-    ImGui::TableSetupColumn("Rule");
-    ImGui::TableSetupColumn("Enabled");
-    ImGui::TableSetupColumn("Root");
-    ImGui::TableSetupColumn("Path");
-    ImGui::TableSetupColumn("Type");
-    ImGui::TableSetupColumn("Shape Gate");
-    ImGui::TableSetupColumn("Matched");
-    ImGui::TableSetupColumn("Rejected Reason", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-    ImGui::TableSetupColumn("Node Exists");
-    ImGui::TableSetupColumn("Valid");
-    ImGui::TableSetupColumn("LocalVisible");
-    ImGui::TableSetupColumn("UiIsVisible");
-    ImGui::TableSetupColumn("HasRect");
-    ImGui::TableSetupColumn("Rect");
-    ImGui::TableSetupColumn("Overlap");
-    ImGui::TableSetupColumn("Area");
-    ImGui::TableSetupColumn("ChildCount");
-    ImGui::TableSetupColumn("ElementType");
-    ImGui::TableHeadersRow();
-
-    for (size_t i = 0; i < rows.size(); ++i) {
-        const auto& row = rows[i];
-        ImGui::TableNextRow();
-        ImGui::PushID(static_cast<int>(i));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(row.ruleName.c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.enabled));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(row.rootName.c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(row.path.c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(row.blockerType.c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(row.expectedShapeGate.c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.matched));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(row.rejectedReason.c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.exists));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.valid));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.localVisible));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.uiVisible));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.hasRect));
-        ImGui::TableNextColumn(); DrawUiBlockerRectCell(row.node.hasRect, row.node.rectX, row.node.rectY,
-                                                        row.node.rectW, row.node.rectH);
-        ImGui::TableNextColumn(); DrawUiBlockerRectCell(row.hasOverlap, row.overlapX, row.overlapY,
-                                                        row.overlapW, row.overlapH);
-        ImGui::TableNextColumn(); ImGui::Text("%.0f", row.overlapArea);
-        ImGui::TableNextColumn(); ImGui::Text("%d", row.node.childCount);
-        ImGui::TableNextColumn(); ImGui::Text("0x%04X", row.node.elementType);
-        ImGui::PopID();
-    }
-
-    ImGui::EndTable();
-}
-
-inline void DrawUiBlockerContextTable(const char* id,
-                                      const std::vector<RadarUi::UiBlockerDetector::RuleDebugState>& rows,
-                                      float height = 140.f) {
-    if (!ImGui::BeginTable(id, 11,
-                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg
-                               | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY
-                               | ImGuiTableFlags_SizingFixedFit,
-                           ImVec2(0.f, height)))
-        return;
-
-    ImGui::TableSetupColumn("Root");
-    ImGui::TableSetupColumn("Path");
-    ImGui::TableSetupColumn("Reason", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-    ImGui::TableSetupColumn("Exists");
-    ImGui::TableSetupColumn("Valid");
-    ImGui::TableSetupColumn("LocalVisible");
-    ImGui::TableSetupColumn("UiIsVisible");
-    ImGui::TableSetupColumn("HasRect");
-    ImGui::TableSetupColumn("Rect");
-    ImGui::TableSetupColumn("Overlap");
-    ImGui::TableSetupColumn("Area");
-    ImGui::TableHeadersRow();
-
-    for (size_t i = 0; i < rows.size(); ++i) {
-        const auto& row = rows[i];
-        ImGui::TableNextRow();
-        ImGui::PushID(static_cast<int>(i));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(row.rootName.c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(row.path.c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(row.rejectedReason.c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.exists));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.valid));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.localVisible));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.uiVisible));
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(BoolText(row.node.hasRect));
-        ImGui::TableNextColumn(); DrawUiBlockerRectCell(row.node.hasRect, row.node.rectX, row.node.rectY,
-                                                        row.node.rectW, row.node.rectH);
-        ImGui::TableNextColumn(); DrawUiBlockerRectCell(row.hasOverlap, row.overlapX, row.overlapY,
-                                                        row.overlapW, row.overlapH);
-        ImGui::TableNextColumn(); ImGui::Text("%.0f", row.overlapArea);
-        ImGui::PopID();
-    }
-
-    ImGui::EndTable();
-}
-
-inline void DrawGeneralTab(RadarData::RadarConfig& cfg, UiState& ui,
-                           const RadarRender::RadarOverlay& overlay,
-                           PluginSDK::Context* ctx,
-                           const PluginSDK::Snapshot& snap) {
-    auto drawTerrainRenderStyleCombo = [&](const char* label) {
-        const char* preview = RadarData::TerrainRenderStyleName(cfg.TerrainStyle);
-        ImGui::SetNextItemWidth(240.f);
-        if (!ImGui::BeginCombo(label, preview, ImGuiComboFlags_HeightLargest)) return;
-
-        const auto drawOption = [&](RadarData::TerrainRenderStyle style) {
-            const bool selected = cfg.TerrainStyle == style;
-            if (ImGui::Selectable(RadarData::TerrainRenderStyleName(style), selected))
-                cfg.TerrainStyle = style;
-            if (selected) ImGui::SetItemDefaultFocus();
-        };
-
-        drawOption(RadarData::TerrainRenderStyle::Texture);
-        drawOption(RadarData::TerrainRenderStyle::DotMatrix);
-        drawOption(RadarData::TerrainRenderStyle::TextureAndDotMatrix);
-        ImGui::EndCombo();
-    };
-    auto drawBoundaryQualityCombo = [&](const char* label) {
-        const char* preview = RadarData::TerrainBoundaryQualityModeName(cfg.BoundaryQuality);
-        ImGui::SetNextItemWidth(240.f);
-        if (!ImGui::BeginCombo(label, preview, ImGuiComboFlags_HeightLargest)) return;
-        for (int i = 0; i <= static_cast<int>(RadarData::TerrainBoundaryQualityMode::Unlimited); ++i) {
-            const auto mode = static_cast<RadarData::TerrainBoundaryQualityMode>(i);
-            const bool selected = cfg.BoundaryQuality == mode;
-            if (ImGui::Selectable(RadarData::TerrainBoundaryQualityModeName(mode), selected))
-                cfg.BoundaryQuality = mode;
-            if (selected) ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    };
-    auto drawBoundaryRenderModeCombo = [&](const char* label) {
-        const char* preview = RadarData::TerrainBoundaryRenderModeName(cfg.BoundaryRenderMode);
-        ImGui::SetNextItemWidth(240.f);
-        if (!ImGui::BeginCombo(label, preview, ImGuiComboFlags_HeightLargest)) return;
-        for (int i = 0; i <= static_cast<int>(RadarData::TerrainBoundaryRenderMode::Off); ++i) {
-            const auto mode = static_cast<RadarData::TerrainBoundaryRenderMode>(i);
-            const bool selected = cfg.BoundaryRenderMode == mode;
-            if (ImGui::Selectable(RadarData::TerrainBoundaryRenderModeName(mode), selected))
-                cfg.BoundaryRenderMode = mode;
-            if (selected) ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    };
-    auto drawDotRenderModeCombo = [&](const char* label) {
-        const char* preview = RadarData::DotMatrixRenderModeName(cfg.DotRenderMode);
-        ImGui::SetNextItemWidth(240.f);
-        if (!ImGui::BeginCombo(label, preview, ImGuiComboFlags_HeightLargest)) return;
-        for (int i = 0; i <= static_cast<int>(RadarData::DotMatrixRenderMode::VectorDotsDebug); ++i) {
-            const auto mode = static_cast<RadarData::DotMatrixRenderMode>(i);
-            const bool selected = cfg.DotRenderMode == mode;
-            if (ImGui::Selectable(RadarData::DotMatrixRenderModeName(mode), selected))
-                cfg.DotRenderMode = mode;
-            if (selected) ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    };
-    auto drawBoundaryScopeCombo = [&](const char* label) {
-        const char* preview = RadarData::TerrainBoundaryScopeModeName(cfg.BoundaryScope);
-        ImGui::SetNextItemWidth(240.f);
-        if (!ImGui::BeginCombo(label, preview, ImGuiComboFlags_HeightLargest)) return;
-        for (int i = 0; i <= static_cast<int>(RadarData::TerrainBoundaryScopeMode::NearPlayerOnly); ++i) {
-            const auto mode = static_cast<RadarData::TerrainBoundaryScopeMode>(i);
-            const bool selected = cfg.BoundaryScope == mode;
-            if (ImGui::Selectable(RadarData::TerrainBoundaryScopeModeName(mode), selected))
-                cfg.BoundaryScope = mode;
-            if (selected) ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    };
-    bool en = cfg.OverlayEnabled;
-    ImGui::TextDisabled("%s", AltRadar::kVersionLabel);
-    if (ImGui::Checkbox("Enable Alt Radar Overlay", &en)) cfg.OverlayEnabled = en;
-    ImGui::Separator();
-
-    if (ImGui::CollapsingHeader("Terrain Overlay", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const bool usesTexture = cfg.TerrainStyle == RadarData::TerrainRenderStyle::Texture
-                                 || cfg.TerrainStyle == RadarData::TerrainRenderStyle::TextureAndDotMatrix;
-        const bool usesDot = cfg.TerrainStyle == RadarData::TerrainRenderStyle::DotMatrix
-                             || cfg.TerrainStyle == RadarData::TerrainRenderStyle::TextureAndDotMatrix;
-        const auto effectiveDotMode = RadarData::EffectiveDotMatrixRenderMode(cfg.EnableDrawDebug,
-                                                                              cfg.DotRenderMode);
-        const bool supportsBoundaryEdges = usesTexture
-                                           || (cfg.TerrainStyle == RadarData::TerrainRenderStyle::DotMatrix
-                                               && effectiveDotMode == RadarData::DotMatrixRenderMode::CachedTexture);
-        ImGui::Indent(12.f);
-        ImGui::Checkbox("Enable Terrain Overlay", &cfg.DrawWalkableMap);
-        ImGui::BeginDisabled(!cfg.DrawWalkableMap);
-        drawTerrainRenderStyleCombo("Terrain Render Style");
-        if (usesTexture) {
-            ImGui::SetNextItemWidth(240.f);
-            ImGui::ColorEdit4("Texture Interior Fill", &cfg.TextureInteriorColor.x,
-                              ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar);
-        }
-        if (usesDot) {
-            ImGui::SetNextItemWidth(240.f);
-            ImGui::ColorEdit4("Dot Matrix Fill", &cfg.DotMatrixFillColor.x,
-                              ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("Dot Cell Step");
-            ImGui::SameLine(160.f);
-            ImGui::SetNextItemWidth(140.f);
-            ImGui::SliderInt("##DotCellStep", &cfg.DotCellStep, 1, 16, "%d");
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("Dot Size");
-            ImGui::SameLine(160.f);
-            ImGui::SetNextItemWidth(140.f);
-            ImGui::SliderFloat("##DotSize", &cfg.DotSize, 0.5f, 6.0f, "%.1f");
-        }
-        if (supportsBoundaryEdges) {
-            ImGui::Spacing();
-            ImGui::SeparatorText("Boundary / Wall Edge");
-            cfg.WalkableMapBorderThickness = RadarData::SanitizeBoundaryEdgeThickness(
-                cfg.WalkableMapBorderThickness);
-            ImGui::Checkbox("Show Boundary / Wall Edges", &cfg.ShowBoundaryEdges);
-            ImGui::BeginDisabled(!cfg.ShowBoundaryEdges);
-            ImGui::SetNextItemWidth(240.f);
-            ImGui::ColorEdit4("Boundary Edge Colour", &cfg.TextureWallEdgeColor.x,
-                              ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("Edge Thickness");
-            ImGui::SameLine(160.f);
-            ImGui::SetNextItemWidth(140.f);
-            ImGui::SliderInt("##EdgeThickness", &cfg.WalkableMapBorderThickness, 1, 3, "%d");
-            ImGui::EndDisabled();
-        }
-        ImGui::EndDisabled();
-        ImGui::Unindent(12.f);
-    }
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    if (ImGui::CollapsingHeader("Minimap Overlay", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Indent(12.f);
-        ImGui::Checkbox("Enemies", &cfg.DrawMiniMapEntities);
-        ImGui::Unindent(12.f);
-    }
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    if (ImGui::CollapsingHeader("Display Conditions", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Indent(12.f);
-        ImGui::Checkbox("Hide in Towns/Hideouts", &cfg.DrawWhenNotInHideoutOrTown);
-        ImGui::Checkbox("Hide on Pause", &cfg.DrawWhenNotPaused);
-        ImGui::Checkbox("Hide when alt-tabbed", &cfg.HideWhenNotForeground);
-        ImGui::Checkbox("Enable UI Blocker Detection", &cfg.EnableUiBlockerDetection);
-        ImGui::Checkbox("Scale wisps by deposit size", &cfg.ScaleWispsBySize);
-        ImGui::Checkbox("Find far wisp deposits", &cfg.ScanFarWisps);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("In the Wildwood and Flotsam (or once you meet a deposit), also read sleeping\n"
-                              "entities so every deposit of the area shows. Costly: the game then reports\n"
-                              "every sleeping entity of the map, so leave it off if frames get slow.");
-        ImGui::Checkbox("Wisp counter", &cfg.ShowWispCounter);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Azmeri wisp deposits: large 100%%, medium 85%%, small 70%%.");
-        ImGui::Unindent(12.f);
-    }
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    if (ImGui::CollapsingHeader("Player Names", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Indent(12.f);
-        ImGui::Checkbox("Draw player names", &cfg.ShowPlayerNames);
-        ImGui::BeginDisabled(!cfg.ShowPlayerNames);
-        ImGui::SetNextItemWidth(180.f);
-        ImGui::Combo("Show", &cfg.PlayerNameStyle, "Character name\0\"Player\"\0");
-        ImGui::SetNextItemWidth(180.f);
-        ImGui::SliderFloat("Text size", &cfg.PlayerNameTextScale, 0.5f, 3.f, "%.1fx");
-        ImGui::Checkbox("Include yourself", &cfg.PlayerNameIncludeSelf);
-        ImGui::EndDisabled();
-        ImGui::Unindent(12.f);
-    }
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    if (ImGui::CollapsingHeader("Performance / Entity Limits", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Indent(12.f);
-        ImGui::Checkbox("Hide Distant Entities (network bubble)", &cfg.HideOutsideNetworkBubble);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Max entities drawn");
-        ImGui::SameLine(160.f);
-        ImGui::SetNextItemWidth(160.f);
-        ImGui::SliderInt("##MaxEntitiesDrawn", &cfg.MaxEntitiesDrawn, 64, 2048, "%d");
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Entity update every");
-        ImGui::SameLine(160.f);
-        ImGui::SetNextItemWidth(160.f);
-        ImGui::SliderInt("##EntityUpdateIntervalMs", &cfg.EntityUpdateIntervalMs, 0, 250, "%d ms");
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("How often monster/chest markers are refreshed. Higher is cheaper; POE2Fixer\n"
-                              "disables a plugin whose frame time stays over 50 ms. 33 ms = 30 times a second.");
-        ImGui::Unindent(12.f);
-    }
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    if (ImGui::CollapsingHeader("Reset / Maintenance", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Indent(12.f);
-        if (ImGui::Button("Reset General Settings", ImVec2(180.f, 0.f))) {
-            ui.requestResetSettings = true;
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Restore Alt Radar settings to their built-in defaults.\nDoes not change display rules or custom landmarks.");
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Reset Custom Landmarks", ImVec2(190.f, 0.f))) {
-            ui.requestResetCustomLandmarks = true;
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Delete custom map-picked landmarks saved in user.json.\nBundled curated landmarks and display rules stay unchanged.");
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Reset Landmark Overrides", ImVec2(210.f, 0.f))) {
-            ui.requestResetLandmarkOverrides = true;
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Delete bundled landmark changes saved in overrides.json.\nCustom user landmarks stay unchanged.");
-        }
-        ImGui::Unindent(12.f);
-    }
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    if (ImGui::CollapsingHeader("Debug", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Indent(12.f);
-        ImGui::Checkbox("Enable Debug Tools", &cfg.EnableDebugTools);
-        if (cfg.EnableDebugTools) {
-            if (ImGui::BeginTabBar("DebugTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
-                if (ImGui::BeginTabItem("Performance##DebugTabPerformance")) {
-                    ui.selectedDebugTab = DebugTab::Performance;
-                    ImGui::Checkbox("Enable Performance Debug", &cfg.EnablePerformanceDebug);
-                    if (cfg.EnablePerformanceDebug) {
-                        ImGui::Indent(12.f);
-                        ImGui::Checkbox("Show performance timing debug panel", &cfg.ShowPerfTimingPanel);
-                        if (cfg.ShowPerfTimingPanel) {
-                            ImGui::Indent(12.f);
-                            ImGui::Checkbox("Enable perf timing capture", &cfg.EnablePerfTimingCapture);
-                            ImGui::Checkbox("Freeze timing display", &const_cast<RadarPerf::OverlayPerfTiming&>(overlay.perf).freezeDisplay);
-                            if (ImGui::Button("Reset Timing Samples", ImVec2(150.f, 0.f)))
-                                const_cast<RadarPerf::OverlayPerfTiming&>(overlay.perf).Reset();
-                            if (ImGui::Button("Copy Last Frame Timings", ImVec2(150.f, 0.f))) {
-                                const std::string report = overlay.perf.BuildLastFrameReport();
-                                ImGui::SetClipboardText(report.c_str());
-                            }
-                            ImGui::SameLine();
-                            if (ImGui::Button("Copy Rolling Timing Summary", ImVec2(170.f, 0.f))) {
-                                const std::string report = overlay.perf.BuildRollingSummary();
-                                ImGui::SetClipboardText(report.c_str());
-                            }
-                            ImGui::SameLine();
-                            if (ImGui::Button("Copy Full Perf Report", ImVec2(150.f, 0.f))) {
-                                const std::string report = overlay.perf.BuildFullReport(snap);
-                                ImGui::SetClipboardText(report.c_str());
-                            }
-                            ImGui::Text("Samples: %zu",
-                                        overlay.perf.Stats(RadarPerf::OverlayPerfTiming::Section::DrawUiTotal).sampleCount);
-                            ImGui::Text("DrawUI total: last %.2f ms avg %.2f ms max %.2f ms",
-                                        overlay.perf.Stats(RadarPerf::OverlayPerfTiming::Section::DrawUiTotal).lastMs,
-                                        overlay.perf.Stats(RadarPerf::OverlayPerfTiming::Section::DrawUiTotal).avgMs,
-                                        overlay.perf.Stats(RadarPerf::OverlayPerfTiming::Section::DrawUiTotal).maxMs);
-                            for (size_t i = 1; i < RadarPerf::OverlayPerfTiming::kSectionCount; ++i) {
-                                const auto section = static_cast<RadarPerf::OverlayPerfTiming::Section>(i);
-                                const auto& stats = overlay.perf.Stats(section);
-                                ImGui::Text("%s: last %.2f ms avg %.2f ms max %.2f ms samples %zu ran %s",
-                                            RadarPerf::OverlayPerfTiming::Name(section), stats.lastMs,
-                                            stats.avgMs, stats.maxMs, stats.sampleCount,
-                                            stats.ranThisFrame ? "yes" : "no");
-                            }
-                            ImGui::Unindent(12.f);
-                        }
-                        ImGui::Unindent(12.f);
-                    }
-                    ImGui::EndTabItem();
-                }
-                if (ImGui::BeginTabItem("UI Discovery##DebugTabUiDiscovery")) {
-                    ui.selectedDebugTab = DebugTab::UiDiscovery;
-                    ImGui::Checkbox("Enable UI Discovery Debug", &cfg.EnableUiDiscoveryDebug);
-                    if (cfg.EnableUiDiscoveryDebug) {
-                        ImGui::Indent(12.f);
-                        ImGui::Checkbox("Enable UI Discovery tools", &cfg.EnableUiDiscoveryTools);
-                        if (cfg.EnableUiDiscoveryTools) {
-                            ImGui::Indent(12.f);
-                            ImGui::Checkbox("Auto refresh", &cfg.EnableUiDiscoveryAutoRefresh);
-                            DrawUiDiscoverySection(ui.uiDiscovery, ctx, cfg.EnableUiDiscoveryAutoRefresh);
-                            ImGui::Checkbox("Enable pinned UI candidate watch/resolve", &cfg.EnablePinnedUiWatch);
-                            if (cfg.EnablePinnedUiWatch) {
-                                ImGui::Indent(12.f);
-                                ImGui::Text("Pinned candidates: %zu", ui.uiDiscovery.pins.size());
-                                ImGui::Text("Pinned baseline results: %zu", ui.uiDiscovery.pinnedBaseline.size());
-                                ImGui::Text("Pinned current results: %zu", ui.uiDiscovery.pinnedCurrent.size());
-                                ImGui::Text("Show pinned compare: %s",
-                                            ui.uiDiscovery.showPinnedCompare ? "yes" : "no");
-                                DrawPinnedCandidatesSection(ui.uiDiscovery, ctx);
-                                ImGui::Unindent(12.f);
-                            } else {
-                                ui.uiDiscovery.showPinnedCompare = false;
-                            }
-                            ImGui::Unindent(12.f);
-                        } else {
-                            ui.uiDiscovery.autoRefresh = false;
-                            ui.uiDiscovery.showPinnedCompare = false;
-                        }
-                        ImGui::Unindent(12.f);
-                    } else {
-                        ui.uiDiscovery.autoRefresh = false;
-                        ui.uiDiscovery.showPinnedCompare = false;
-                    }
-                    ImGui::EndTabItem();
-                }
-                if (ImGui::BeginTabItem("UI Blocker##DebugTabUiBlocker")) {
-                    ui.selectedDebugTab = DebugTab::UiBlocker;
-                    ImGui::Checkbox("Enable UI Blocker Debug", &cfg.EnableUiBlockerDebug);
-                    if (cfg.EnableUiBlockerDebug) {
-                        ImGui::Indent(12.f);
-                        ImGui::Checkbox("Enable UI blocker debug details", &cfg.ShowUiBlockerDebugDetails);
-                        if (cfg.ShowUiBlockerDebugDetails) {
-                            ImGui::Indent(12.f);
-                            ImGui::Text("UI blocker enabled: %s",
-                                        overlay.uiBlocker.enabled ? "yes" : "no");
-                            ImGui::Text("UI blocker active: %s",
-                                        overlay.uiBlocker.active ? "yes" : "no");
-                            ImGui::Text("Blocker rule: %s",
-                                        overlay.uiBlocker.match.ruleName.empty()
-                                            ? "(none)"
-                                            : overlay.uiBlocker.match.ruleName.c_str());
-                            ImGui::Text("Blocker reason: %s",
-                                        overlay.uiBlocker.match.reason.empty()
-                                            ? "(none)"
-                                            : overlay.uiBlocker.match.reason.c_str());
-                            ImGui::Text("Evaluated built-in rules: %d",
-                                        overlay.perf.flags.uiBlockerEvaluatedRuleCount);
-                            ImGui::Text("Matched built-in rules: %d",
-                                        overlay.perf.flags.uiBlockerMatchedRuleCount);
-                            ImGui::TextWrapped("Rejected built-in summary: %s",
-                                               overlay.perf.flags.uiBlockerRejectedRulesSummary.empty()
-                                                   ? "(none)"
-                                                   : overlay.perf.flags.uiBlockerRejectedRulesSummary.c_str());
-                            ImGui::Text("Atlas compatibility path: %s", overlay.uiBlocker.primary.path.c_str());
-                            if (overlay.uiBlocker.match.hasRect) {
-                                ImGui::Text("Blocker rect: (%.0f, %.0f %.0fx%.0f)",
-                                            overlay.uiBlocker.match.rectX,
-                                            overlay.uiBlocker.match.rectY,
-                                            overlay.uiBlocker.match.rectW,
-                                            overlay.uiBlocker.match.rectH);
-                            } else {
-                                ImGui::Text("Blocker rect: (none)");
-                            }
-                            if (overlay.uiBlocker.match.hasOverlap) {
-                                ImGui::Text("Blocker overlap: (%.0f, %.0f %.0fx%.0f) area %.0f",
-                                            overlay.uiBlocker.match.overlapX,
-                                            overlay.uiBlocker.match.overlapY,
-                                            overlay.uiBlocker.match.overlapW,
-                                            overlay.uiBlocker.match.overlapH,
-                                            overlay.uiBlocker.match.overlapArea);
-                            } else {
-                                ImGui::Text("Blocker overlap: (none)");
-                            }
-                            ImGui::Text("Built-in rules only. Rejected paths stay context-only.");
-                            ImGui::SeparatorText("Atlas-specific details");
-                            ImGui::Text("Primary valid: %s", overlay.uiBlocker.primary.valid ? "yes" : "no");
-                            ImGui::Text("Primary Ui.IsVisible: %s",
-                                        overlay.uiBlocker.primary.uiVisible ? "yes" : "no");
-                            ImGui::Text("Primary LocalVisible: %s",
-                                        overlay.uiBlocker.primary.localVisible ? "yes" : "no");
-                            ImGui::Text("Primary flags: 0x%08X", overlay.uiBlocker.primary.flags);
-                            ImGui::Text("Primary child count: %d", overlay.uiBlocker.primary.childCount);
-                            ImGui::Text("Optional child path: %s", overlay.uiBlocker.optionalChild.path.c_str());
-                            ImGui::Text("Optional child valid: %s",
-                                        overlay.uiBlocker.optionalChild.valid ? "yes" : "no");
-                            ImGui::Text("Optional child Ui.IsVisible: %s",
-                                        overlay.uiBlocker.optionalChild.uiVisible ? "yes" : "no");
-                            ImGui::Text("Optional child LocalVisible: %s",
-                                        overlay.uiBlocker.optionalChild.localVisible ? "yes" : "no");
-                            ImGui::Text("Optional child flags: 0x%08X", overlay.uiBlocker.optionalChild.flags);
-                            ImGui::Text("Optional child child count: %d",
-                                        overlay.uiBlocker.optionalChild.childCount);
-                            const long long blockerAgeMs = overlay.uiBlocker.LastScanAgeMs();
-                            if (blockerAgeMs >= 0)
-                                ImGui::Text("UI blocker last scan age: %lld ms", blockerAgeMs);
-                            else
-                                ImGui::TextDisabled("UI blocker has not scanned yet.");
-                            ImGui::SeparatorText("Built-in blocker rules");
-                            DrawUiBlockerRuleTable("UiBlockerBuiltInRules", overlay.uiBlocker.builtInRuleStates);
-                            ImGui::SeparatorText("Active matched blockers");
-                            if (overlay.uiBlocker.matchedRuleStates.empty()) {
-                                ImGui::TextUnformatted("(none)");
-                            } else {
-                                DrawUiBlockerRuleTable("UiBlockerMatchedRules",
-                                                       overlay.uiBlocker.matchedRuleStates,
-                                                       140.f);
-                            }
-                            ImGui::SeparatorText("Rejected/context-only paths");
-                            DrawUiBlockerContextTable("UiBlockerContextOnlyPaths",
-                                                      overlay.uiBlocker.contextOnlyStates);
-                            ImGui::Unindent(12.f);
-                        }
-                        ImGui::Unindent(12.f);
-                    }
-                    ImGui::EndTabItem();
-                }
-                if (ImGui::BeginTabItem("Draw Debug##DebugTabDrawDebug")) {
-                    ui.selectedDebugTab = DebugTab::DrawDebug;
-                    ImGui::Checkbox("Enable Draw Debug", &cfg.EnableDrawDebug);
-                    if (cfg.EnableDrawDebug) {
-                        ImGui::Indent(12.f);
-                        ImGui::Checkbox("Show terrain texture debug", &cfg.ShowTerrainTextureDebug);
-                        if (cfg.ShowTerrainTextureDebug) {
-                            ImGui::Indent(12.f);
-                            ImGui::Text("Heavy rebuild this frame: %s",
-                                        overlay.cache.frameSafety.heavyRebuildThisFrame ? "yes" : "no");
-                            ImGui::Text("Skipped optional terrain detail: %s",
-                                        overlay.cache.frameSafety.skipOptionalDetailThisFrame ? "yes" : "no");
-                            ImGui::Text("TerrainTextureBuildCalled: %s",
-                                        overlay.perf.flags.terrainTextureBuildCalled ? "yes" : "no");
-                            ImGui::Text("TerrainTextureWidth: %d", overlay.perf.flags.terrainTextureWidth);
-                            ImGui::Text("TerrainTextureHeight: %d", overlay.perf.flags.terrainTextureHeight);
-                            ImGui::Text("TerrainTexturePixelsWritten: %d",
-                                        overlay.perf.flags.terrainTexturePixelsWritten);
-                            ImGui::Text("TerrainTextureNonTransparentPixels: %d",
-                                        overlay.perf.flags.terrainTextureNonTransparentPixels);
-                            ImGui::Text("TerrainTextureUploadCalled: %s",
-                                        overlay.perf.flags.terrainTextureUploadCalled ? "yes" : "no");
-                            ImGui::Text("TerrainTextureUploadSucceeded: %s",
-                                        overlay.perf.flags.terrainTextureUploadSucceeded ? "yes" : "no");
-                            ImGui::Text("TerrainTextureDrawSubmitted: %s",
-                                        overlay.perf.flags.terrainTextureDrawSubmitted ? "yes" : "no");
-                            ImGui::Text("TerrainTextureDrawSkippedReason: %s",
-                                        overlay.perf.flags.terrainTextureDrawSkippedReason
-                                            ? overlay.perf.flags.terrainTextureDrawSkippedReason
-                                            : "(none)");
-                            ImGui::Text("TerrainTextureDrawTintAlpha: %.2f",
-                                        overlay.perf.flags.terrainTextureDrawTintAlpha);
-                            if (overlay.perf.flags.terrainTextureDrawRectValid) {
-                                ImGui::Text("TerrainTextureDrawRect: [%.1f, %.1f] -> [%.1f, %.1f]",
-                                            overlay.perf.flags.terrainTextureDrawRectMinX,
-                                            overlay.perf.flags.terrainTextureDrawRectMinY,
-                                            overlay.perf.flags.terrainTextureDrawRectMaxX,
-                                            overlay.perf.flags.terrainTextureDrawRectMaxY);
-                            } else {
-                                ImGui::Text("TerrainTextureDrawRect: (none)");
-                            }
-                            ImGui::Unindent(12.f);
-                        }
-                        ImGui::Checkbox("Show dot matrix debug", &cfg.ShowDotMatrixDebug);
-                        if (cfg.ShowDotMatrixDebug) {
-                            ImGui::Indent(12.f);
-                            drawDotRenderModeCombo("Dot Matrix Render Mode");
-                            ImGui::Text("DotCandidatesTotal: %d", overlay.perf.flags.dotCandidatesTotal);
-                            ImGui::Text("DotUserCellStep: %d", overlay.perf.flags.dotUserCellStep);
-                            ImGui::Text("DotEffectiveCellStep: %d", overlay.perf.flags.dotEffectiveCellStep);
-                            ImGui::Text("DotAdaptiveSamplingActive: %s",
-                                        overlay.perf.flags.dotAdaptiveSamplingActive ? "yes" : "no");
-                            ImGui::Text("DotCandidatesDrawn: %d", overlay.perf.flags.dotCandidatesDrawn);
-                            ImGui::Text("DotMatrixDotsRasterized: %d", overlay.perf.flags.dotMatrixDotsRasterized);
-                            ImGui::Text("DotMatrixTextureRebuilt: %s",
-                                        overlay.perf.flags.dotTextureRebuilt ? "yes" : "no");
-                            ImGui::Text("DotMatrixTextureBuildMs: %.2f", overlay.perf.flags.dotTextureBuildMs);
-                            ImGui::Text("DotMatrixVectorDotsDrawn: %d", overlay.perf.flags.dotVectorDotsDrawn);
-                            ImGui::Text("DotMatrixVectorDotsCulled: %d", overlay.perf.flags.dotVectorDotsCulled);
-                            ImGui::Text("DotCandidatesCulled: %d", overlay.perf.flags.dotCandidatesCulled);
-                            ImGui::Text("DotCullProjectionFailed: %d", overlay.perf.flags.dotCullProjectionFailed);
-                            ImGui::Text("DotCullOutsideSurface: %d", overlay.perf.flags.dotCullOutsideSurface);
-                            ImGui::Text("DotCullBudget: %d", overlay.perf.flags.dotCullBudget);
-                            ImGui::Text("DotBudgetHit: %s", overlay.perf.flags.dotBudgetHit ? "yes" : "no");
-                            ImGui::Text("DotSkipReason: %s",
-                                        overlay.perf.flags.dotSkipReason ? overlay.perf.flags.dotSkipReason : "(none)");
-                            ImGui::Unindent(12.f);
-                        }
-                        ImGui::Checkbox("Show boundary debug", &cfg.ShowBoundaryDebug);
-                        if (cfg.ShowBoundaryDebug) {
-                            ImGui::Indent(12.f);
-                            drawBoundaryRenderModeCombo("Boundary Render Mode");
-                            drawBoundaryQualityCombo("Boundary Quality");
-                            drawBoundaryScopeCombo("Boundary Scope");
-                            if (cfg.BoundaryScope == RadarData::TerrainBoundaryScopeMode::NearPlayerOnly) {
-                                ImGui::AlignTextToFramePadding();
-                                ImGui::TextUnformatted("Boundary Radius");
-                                ImGui::SameLine(160.f);
-                                ImGui::SetNextItemWidth(140.f);
-                                ImGui::SliderFloat("##BoundaryRadius", &cfg.BoundaryNearPlayerRadius, 50.f, 5000.f,
-                                                   "%.0f");
-                            }
-                            ImGui::Text("Skipped boundary lines: %s",
-                                        overlay.cache.frameSafety.skippedBoundaryLinesThisFrame ? "yes" : "no");
-                            ImGui::Text("Skipped dot matrix: %s",
-                                        overlay.cache.frameSafety.skippedDotMatrixThisFrame ? "yes" : "no");
-                            ImGui::Text("BoundaryRenderMode: %s",
-                                        overlay.perf.flags.boundaryRenderMode ? overlay.perf.flags.boundaryRenderMode : "(none)");
-                            ImGui::Text("BoundaryQualityMode: %s", overlay.perf.flags.boundaryQualityMode);
-                            ImGui::Text("BoundaryScopeMode: %s", overlay.perf.flags.boundaryScopeMode);
-                            ImGui::Text("BoundaryTargetDrawCount: %d", overlay.perf.flags.boundaryTargetDrawCount);
-                            ImGui::Text("BoundarySegmentsTotal: %d", overlay.perf.flags.boundarySegmentsTotal);
-                            ImGui::Text("BoundarySegmentsEligible: %d", overlay.perf.flags.boundarySegmentsEligible);
-                            ImGui::Text("BoundarySegmentsDrawn: %d", overlay.perf.flags.boundarySegmentsDrawn);
-                            ImGui::Text("BoundarySegmentsRasterized: %d", overlay.perf.flags.boundarySegmentsRasterized);
-                            ImGui::Text("BoundarySegmentsCulled: %d", overlay.perf.flags.boundarySegmentsCulled);
-                            ImGui::Text("BoundaryStride: %d", overlay.perf.flags.boundaryStride);
-                            ImGui::Text("BoundaryBudgetHit: %s",
-                                        overlay.perf.flags.boundaryBudgetHit ? "yes" : "no");
-                            ImGui::Text("BoundaryTimeBudgetHit: %s",
-                                        overlay.perf.flags.boundaryTimeBudgetHit ? "yes" : "no");
-                            ImGui::Text("BoundaryTimeBudgetMs: %.2f", overlay.perf.flags.boundaryTimeBudgetMs);
-                            ImGui::Text("BoundaryTextureRebuilt: %s",
-                                        overlay.perf.flags.boundaryTextureRebuilt ? "yes" : "no");
-                            ImGui::Text("BoundaryTextureBuildMs: %.2f", overlay.perf.flags.boundaryTextureBuildMs);
-                            ImGui::Text("BoundarySkipReason: %s",
-                                        overlay.perf.flags.boundarySkipReason ? overlay.perf.flags.boundarySkipReason : "(none)");
-                            ImGui::Unindent(12.f);
-                        }
-                        ImGui::Unindent(12.f);
-                    }
-                    ImGui::EndTabItem();
-                }
-                ImGui::EndTabBar();
-            }
-        }
-        ImGui::Unindent(12.f);
-    }
 }
 
 inline std::string BaseNameForPath(const std::string& path) {
@@ -885,15 +272,13 @@ inline void DrawDisplayRuleCategoryChips(RadarData::DisplayRule& rule, const cha
         const char* cat = kCategories[i];
         bool checked = std::find(rule.categories.begin(), rule.categories.end(), cat) != rule.categories.end();
         ImGui::PushID((std::string(idPrefix) + cat).c_str());
-        ImGui::PushStyleColor(ImGuiCol_Button,
-                              checked ? ImVec4(0.38f, 0.29f, 0.08f, 1.f)
-                                      : ImVec4(0.10f, 0.10f, 0.10f, 0.75f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                              checked ? ImVec4(0.46f, 0.36f, 0.10f, 1.f)
-                                      : ImVec4(0.18f, 0.18f, 0.18f, 0.90f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive,
-                              checked ? ImVec4(0.32f, 0.24f, 0.06f, 1.f)
-                                      : ImVec4(0.12f, 0.12f, 0.12f, 1.f));
+        const PluginUi::Palette pal = PluginUi::Colors();
+        ImVec4 on = pal.Accent;
+        on.w = 0.45f;
+        ImGui::PushStyleColor(ImGuiCol_Button, checked ? on : pal.SurfaceVariant);
+        on.w = 0.6f;
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, checked ? on : pal.Hover);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.Pressed);
         if (ImGui::SmallButton(cat)) {
             if (!checked) {
                 if (std::find(rule.categories.begin(), rule.categories.end(), cat)
@@ -1331,70 +716,25 @@ inline void CenterCursorForCell(float width, float height) {
     (void)height;
 }
 
-inline bool DrawTrashButton(const char* id, const ImVec2& size) {
-    if (ImGui::InvisibleButton(id, size)) return true;
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 min = ImGui::GetItemRectMin();
-    const ImVec2 max = ImGui::GetItemRectMax();
-    const bool hovered = ImGui::IsItemHovered();
-    const bool active = ImGui::IsItemActive();
-    const ImU32 bg = active ? ImGui::GetColorU32(ImGuiCol_ButtonActive)
-                            : hovered ? ImGui::GetColorU32(ImGuiCol_ButtonHovered)
-                                      : ImGui::GetColorU32(ImGuiCol_Button);
-    const ImU32 border = ImGui::GetColorU32(ImGuiCol_Border);
-    const ImU32 fg = ImGui::GetColorU32(ImGuiCol_Text);
-
-    dl->AddRectFilled(min, max, bg, 4.f);
-    dl->AddRect(min, max, border, 4.f);
-
-    const float w = max.x - min.x;
-    const float h = max.y - min.y;
-    const float cx = min.x + w * 0.5f;
-    const float lidY = min.y + h * 0.34f;
-    const float bodyTop = min.y + h * 0.42f;
-    const float bodyBottom = min.y + h * 0.76f;
-    const float halfBody = w * 0.18f;
-
-    dl->AddLine(ImVec2(cx - halfBody - 1.f, lidY), ImVec2(cx + halfBody + 1.f, lidY), fg, 1.4f);
-    dl->AddLine(ImVec2(cx - w * 0.08f, lidY - h * 0.06f), ImVec2(cx + w * 0.08f, lidY - h * 0.06f),
-                fg, 1.2f);
-    dl->AddRect(ImVec2(cx - halfBody, bodyTop), ImVec2(cx + halfBody, bodyBottom), fg, 1.5f, 0, 1.2f);
-    dl->AddLine(ImVec2(cx - w * 0.07f, bodyTop + 1.f), ImVec2(cx - w * 0.07f, bodyBottom - 1.f), fg, 1.f);
-    dl->AddLine(ImVec2(cx, bodyTop + 1.f), ImVec2(cx, bodyBottom - 1.f), fg, 1.f);
-    dl->AddLine(ImVec2(cx + w * 0.07f, bodyTop + 1.f), ImVec2(cx + w * 0.07f, bodyBottom - 1.f), fg, 1.f);
-    return false;
+// Delete with a confirmation: true once the player said yes.
+inline bool DrawTrashButton(const char* id, const ImVec2& /*size*/) {
+    const float side = ImGui::GetFrameHeight();
+    ImGui::PushID(id);
+    if (PluginUi::SubtleButton(ICON_FA_TRASH, ImVec2(side, side))) ImGui::OpenPopup("##confirmDelete");
+    PluginUi::Tip("Delete");
+    const bool yes = PluginUi::ConfirmPopup("##confirmDelete", "Delete this? A built-in landmark is only switched off.",
+                                            "Delete");
+    ImGui::PopID();
+    return yes;
 }
 
-inline bool DrawEditButton(const char* id, const ImVec2& size) {
-    if (ImGui::InvisibleButton(id, size)) return true;
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 min = ImGui::GetItemRectMin();
-    const ImVec2 max = ImGui::GetItemRectMax();
-    const bool hovered = ImGui::IsItemHovered();
-    const bool active = ImGui::IsItemActive();
-    const ImU32 bg = active ? ImGui::GetColorU32(ImGuiCol_ButtonActive)
-                            : hovered ? ImGui::GetColorU32(ImGuiCol_ButtonHovered)
-                                      : ImGui::GetColorU32(ImGuiCol_Button);
-    const ImU32 border = ImGui::GetColorU32(ImGuiCol_Border);
-    const ImU32 fg = ImGui::GetColorU32(ImGuiCol_Text);
-
-    dl->AddRectFilled(min, max, bg, 4.f);
-    dl->AddRect(min, max, border, 4.f);
-
-    const float w = max.x - min.x;
-    const float h = max.y - min.y;
-    const ImVec2 p0(min.x + w * 0.30f, min.y + h * 0.68f);
-    const ImVec2 p1(min.x + w * 0.66f, min.y + h * 0.32f);
-    const ImVec2 tip(min.x + w * 0.74f, min.y + h * 0.24f);
-    const float thick = 1.7f;
-
-    dl->AddLine(p0, p1, fg, thick);
-    dl->AddLine(ImVec2(p0.x - 1.5f, p0.y + 4.f), ImVec2(p0.x + 4.f, p0.y + 1.5f), fg, thick - 0.3f);
-    dl->AddLine(p1, tip, fg, thick);
-    dl->AddLine(ImVec2(tip.x - 3.f, tip.y + 1.f), ImVec2(tip.x - 1.f, tip.y + 3.f), fg, 1.2f);
-    return false;
+inline bool DrawEditButton(const char* id, const ImVec2& /*size*/) {
+    const float side = ImGui::GetFrameHeight();
+    ImGui::PushID(id);
+    const bool pressed = PluginUi::SubtleButton(ICON_FA_PEN, ImVec2(side, side));
+    PluginUi::Tip("Edit");
+    ImGui::PopID();
+    return pressed;
 }
 
 inline void DrawRuleActionButtons(bool canMoveUp, bool canMoveDown, bool showDelete,
@@ -1411,7 +751,11 @@ inline void DrawRuleActionButtons(bool canMoveUp, bool canMoveDown, bool showDel
     ImGui::EndDisabled();
     if (showDelete) {
         ImGui::SameLine();
-        if (DrawTrashButton("##delete", buttonSize)) remove = true;
+        if (PluginUi::SubtleButton(ICON_FA_TRASH "##delete", buttonSize)) ImGui::OpenPopup("##confirmDelete");
+        PluginUi::Tip("Delete this rule");
+        if (PluginUi::ConfirmPopup("##confirmDelete", "Delete this rule? A built-in rule comes back with Restore defaults.",
+                                   "Delete"))
+            remove = true;
     }
 }
 
@@ -1661,7 +1005,7 @@ inline void DrawRulePicker(UiState& ui, PluginSDK::Context* ctx, const PluginSDK
 }
 
 inline void DrawDisplayRuleSection(const char* label, RuleSection section,
-                                   RadarData::IconTables& icons) {
+                                   RadarData::IconTables& icons, std::string_view filter) {
     if (!ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen)) return;
     bool any = false;
     for (size_t i = 0; i < icons.displayRules.size();) {
@@ -1669,7 +1013,9 @@ inline void DrawDisplayRuleSection(const char* label, RuleSection section,
             ++i;
             continue;
         }
-        if (GetRuleSection(icons.displayRules[i]) != section) {
+        if (GetRuleSection(icons.displayRules[i]) != section
+            || (!filter.empty() && !ContainsCaseInsensitiveUi(icons.displayRules[i].name, filter)
+                && !ContainsCaseInsensitiveUi(DisplayRuleSummary(icons.displayRules[i]), filter))) {
             ++i;
             continue;
         }
@@ -1679,51 +1025,71 @@ inline void DrawDisplayRuleSection(const char* label, RuleSection section,
         if (icons.displayRules.size() < before) continue;
         ++i;
     }
-    if (!any) ImGui::TextDisabled("No rules in this section.");
+    if (!any) ImGui::TextDisabled(filter.empty() ? "No rules here." : "No rules here match the search.");
 }
 
+inline void DrawIgnoreSection(RadarData::TargetDatabase& db, UiState& ui, const std::filesystem::path& pluginDir,
+                              RadarRender::RadarOverlay& overlay);
+
+// Markers: the display rules (top-down, first match wins) and the entities never drawn.
 inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& icons,
                                 UiState& ui, PluginSDK::Context* ctx,
                                 const PluginSDK::Snapshot& snap,
-                                const std::filesystem::path& pluginDir) {
+                                const std::filesystem::path& pluginDir,
+                                RadarData::TargetDatabase& db, RadarRender::RadarOverlay& overlay) {
+    using namespace PluginUi;
     RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
     const std::string beforeRules = DisplayRulesFingerprint(icons.displayRules);
-    ImGui::Checkbox("Edge Indicators (Minimap)", &cfg.EdgeIndicatorMinimap);
-    ImGui::SameLine();
-    ImGui::Checkbox("Edge Indicators (Large Map)", &cfg.EdgeIndicatorLargemap);
-    ImGui::TextWrapped("Display rules are evaluated top-down. Custom rules can match category, "
-                       "metadata, monster mods, rarity, reaction, life, chest state, subtype, state, "
-                       "and minimap POI.");
-    if (ImGui::Button("+ Add from game data...", ImVec2(0, 0))) {
-        ui.rulePickerOpen = true;
-        ui.rulePickerCategory = 0;
-        ui.rulePickerSearch[0] = '\0';
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("+ Add blank rule", ImVec2(0, 0))) {
-        RadarData::DisplayRule rule;
-        rule.source = "User";
-        icons.displayRules.insert(icons.displayRules.begin() + static_cast<std::ptrdiff_t>(UserRuleInsertIndex(icons.displayRules)),
-                                   rule);
-        RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
-        MarkDisplayRulesDirty(ui, "add blank rule");
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Restore defaults", ImVec2(0, 0))) {
-        std::string note;
-        if (RadarData::DisplayRulesStore::RestoreDefaults(pluginDir, icons.displayRules, note))
-            RadarData::RadarLog::Instance().Info(note);
-        else
-            RadarData::RadarLog::Instance().Warn(note);
-        MarkDisplayRulesDirty(ui, "restore defaults");
-    }
-    ImGui::Separator();
+    Card("##mkTop", ICON_FA_TAGS, "Markers",
+         "How each monster, chest and object is drawn. Rules are checked top to bottom and the first\n"
+         "that matches wins. A rule can match category, path, monster mods, rarity, reaction, life,\n"
+         "chest state, subtype, state and minimap icon.", [&] {
+        Flow flow;
+        flow.Next(Flow::CheckWidth("Edge arrows on the minimap"));
+        Check("Edge arrows on the minimap", "edgeMini", &cfg.EdgeIndicatorMinimap,
+              "An arrow at the map's edge for a marked target outside the minimap.");
+        flow.Next(Flow::CheckWidth("Edge arrows on the large map"));
+        Check("Edge arrows on the large map", "edgeLarge", &cfg.EdgeIndicatorLargemap);
+        ImGui::Spacing();
+        Flow buttons;
+        buttons.Next(ButtonWidth(ICON_FA_MAGNIFYING_GLASS "  Add from game data"));
+        if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS "  Add from game data")) {
+            ui.rulePickerOpen = true;
+            ui.rulePickerCategory = 0;
+            ui.rulePickerSearch[0] = '\0';
+        }
+        Tip("Pick a monster, tile or monster mod seen in this area to start a rule from.");
+        buttons.Next(ButtonWidth(ICON_FA_PLUS "  Blank rule"));
+        if (SubtleButton(ICON_FA_PLUS "  Blank rule")) {
+            RadarData::DisplayRule rule;
+            rule.source = "User";
+            icons.displayRules.insert(icons.displayRules.begin()
+                                          + static_cast<std::ptrdiff_t>(UserRuleInsertIndex(icons.displayRules)),
+                                      rule);
+            RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
+            MarkDisplayRulesDirty(ui, "add blank rule");
+        }
+        buttons.Next(ButtonWidth(ICON_FA_ROTATE_LEFT "  Restore defaults"));
+        if (ConfirmButton(ICON_FA_ROTATE_LEFT "  Restore defaults", "##restoreRules",
+                          "Put the built-in rules back as they shipped? Your own rules stay.")) {
+            std::string note;
+            if (RadarData::DisplayRulesStore::RestoreDefaults(pluginDir, icons.displayRules, note))
+                RadarData::RadarLog::Instance().Info(note);
+            else
+                RadarData::RadarLog::Instance().Warn(note);
+            MarkDisplayRulesDirty(ui, "restore defaults");
+        }
+    });
 
-    ImGui::BeginChild("##ruleScroll", ImVec2(0, 0), false,
-                      ImGuiWindowFlags_AlwaysVerticalScrollbar);
-    DrawDisplayRuleSection("State Hides", RuleSection::StateHides, icons);
-    DrawDisplayRuleSection("User Rules", RuleSection::User, icons);
-    DrawDisplayRuleSection("Defaults", RuleSection::Seeded, icons);
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::InputTextWithHint("##ruleSearch", ICON_FA_MAGNIFYING_GLASS "  Find a rule by name or what it matches",
+                             ui.ruleSearch, IM_ARRAYSIZE(ui.ruleSearch));
+    const std::string_view filter = ui.ruleSearch;
+    ImGui::BeginChild("##ruleScroll", ImVec2(0, 0), false, ImGuiWindowFlags_AlwaysVerticalScrollbar);
+    DrawDisplayRuleSection("Hidden by state", RuleSection::StateHides, icons, filter);
+    DrawDisplayRuleSection("My rules", RuleSection::User, icons, filter);
+    DrawDisplayRuleSection("Built-in rules", RuleSection::Seeded, icons, filter);
+    if (ImGui::CollapsingHeader("Never drawn")) DrawIgnoreSection(db, ui, pluginDir, overlay);
     ImGui::EndChild();
     RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
     if (DisplayRulesFingerprint(icons.displayRules) != beforeRules)
@@ -1770,86 +1136,95 @@ inline RadarData::DisplayRule& EnsureExpeditionRule(RadarData::IconTables& icons
     return icons.displayRules.back();
 }
 
-inline void DrawRuneShapeTab(RadarData::RadarConfig& cfg, RadarData::IconTables& icons,
-                             PluginSDK::Context* ctx) {
-    ImGui::Checkbox("Show weights on map", &cfg.RuneShapeShowWeights);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Minimum weight");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(220.f);
-    ImGui::SliderInt("##RuneShapeMinimumWeight", &cfg.RuneShapeMinimumWeight, -100, 100, "%d");
-    if (ctx) {
-        size_t count = 0;
-        int best = 0;
-        int bestReward = 0;
-        try {
-            const auto runeshapes = ctx->Runeshape.Runeshapes();
-            count = runeshapes.size();
-            for (const auto& r : runeshapes) {
-                best = std::max(best, r.comboWeight);
-                for (const auto& reward : ctx->Runeshape.Rewards(r.entityId))
-                    bestReward = std::max(bestReward, reward.comboWeight);
+// League mechanics: Expedition / Runeshape and the Azmeri wisps.
+inline void DrawMechanicsTab(RadarData::RadarConfig& cfg, RadarData::IconTables& icons, PluginSDK::Context* ctx) {
+    using namespace PluginUi;
+    Card("##mRuneshape", ICON_FA_GEM, "Expedition and Runeshape",
+         "Rune weights come from POE2Fixer (Radar > RuneShape); a plugin cannot change them.", [&] {
+        Check("Show weights on the map", "runeWeights", &cfg.RuneShapeShowWeights);
+        const LabelColumn col({"Minimum weight", "Marker", "Colour", "Size"});
+        SliderIntRow(col, "Minimum weight", "##runeMinWeight", &cfg.RuneShapeMinimumWeight, -100, 100, "%d",
+                     "Runeshapes below this weight get no weight label and no path.");
+        if (ctx) {
+            size_t count = 0;
+            int best = 0;
+            try {
+                const auto runeshapes = ctx->Runeshape.Runeshapes();
+                count = runeshapes.size();
+                for (const auto& r : runeshapes) best = std::max(best, r.comboWeight);
+            } catch (...) {
+                count = 0;
             }
-        } catch (...) {
-            count = 0;
+            if (count > 0) ImGui::TextDisabled("Here: %zu Runeshapes, best weight %d", count, best);
         }
-        ImGui::Text("SDK runeshapes: %zu | best weight: %d | best reward weight: %d",
-                    count, best, bestReward);
-    }
-    ImGui::SeparatorText("Expedition display rule");
-    auto& rule = EnsureExpeditionRule(icons);
-    rule.categories = {"Other"};
-    rule.matchTerms = {"Expedition2/Expedition2Encounter"};
-    rule.label = "Expedition";
-    ImGui::PushID("RuneShapeExpeditionRule");
-    ImGui::Checkbox("Enabled", &rule.enabled);
-    ImGui::SameLine();
-    ImGui::Checkbox("Use Runeshape Colour", &rule.useRuneshapeColor);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Glyph / Marker");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(180.f);
-    DrawRuneShapeGlyphCombo("##ExpeditionGlyph", rule.markerShape);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Fallback colour");
-    ImGui::SameLine();
-    ImVec4 colorEdit = rule.markerColor.ToImVec4();
-    if (ImGui::ColorEdit4("##ExpeditionFallbackColor", &colorEdit.x,
-                          ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar))
-        rule.markerColor = RadarData::Rgba8::FromImVec4(colorEdit);
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Marker size");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(120.f);
-    ImGui::SliderFloat("##ExpeditionMarkerSize", &rule.size, 1.5f, 22.f, "%.1f");
-    ImGui::PopID();
 
-    // The map weights are the host's (PluginSDK::Runeshape::comboWeight), not editable from a plugin.
-    ImGui::SeparatorText("Rune weights");
-    ImGui::TextWrapped("Weights are set in POE2Fixer: Radar > RuneShape. Show weights and Minimum weight above use them.");
+        ImGui::Spacing();
+        auto& rule = EnsureExpeditionRule(icons);
+        rule.categories = {"Other"};
+        rule.matchTerms = {"Expedition2/Expedition2Encounter"};
+        rule.label = "Expedition";
+        ImGui::PushID("RuneShapeExpeditionRule");
+        Check("Expedition marker", "expeditionRule", &rule.enabled, "The marker on Expedition encounters.");
+        ImGui::BeginDisabled(!rule.enabled);
+        col.Row("Marker");
+        DrawRuneShapeGlyphCombo("##ExpeditionGlyph", rule.markerShape);
+        col.RowNoWidth("Colour");
+        ImGui::Checkbox("Runeshape colour", &rule.useRuneshapeColor);
+        Tip("Use the Runeshape's own colour; the swatch is used when it has none.");
+        ImGui::SameLine();
+        ImVec4 colorEdit = rule.markerColor.ToImVec4();
+        if (Swatch("##ExpeditionFallbackColor", colorEdit)) rule.markerColor = RadarData::Rgba8::FromImVec4(colorEdit);
+        SliderFloatRow(col, "Size", "##ExpeditionMarkerSize", &rule.size, 1.5f, 22.f, "%.1f");
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    });
+
+    Card("##mWisps", ICON_FA_WIND, "Azmeri wisps",
+         "Wisp deposits in the Wildwood and Flotsam. The harvest route is on the PathFinder tab.", [&] {
+        Check("Size the markers by deposit", "wispScale", &cfg.ScaleWispsBySize,
+              "Large deposits 100%, medium 85%, small 70%.");
+        Check("Wisp counter window", "wispCounter", &cfg.ShowWispCounter,
+              "How many deposits of each kind the area has. Its gear menu locks or moves it.");
+        Check("Find far deposits", "wispFar", &cfg.ScanFarWisps,
+              "Also read sleeping entities so every deposit of the area shows. Costly: the game then\n"
+              "reports every sleeping entity of the map, so leave it off if frames get slow.");
+    });
 }
 
-inline void PushPoiActionButtonStyle() {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.32f, 0.58f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.40f, 0.68f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.10f, 0.28f, 0.50f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
+// Wisp deposits by kind, in a window with the host's gear menu. Returns true when it was closed.
+inline bool DrawWispCounter(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg, const std::array<int, 5>& counts) {
+    if (!ctx || !cfg.ShowWispCounter || std::all_of(counts.begin(), counts.end(), [](int c) { return c == 0; })) return false;
+    PluginSDK::InfoWindowOptions o;
+    o.id = "wisps";
+    o.title = "Wisps";
+    o.flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    o.defaultPos = ImVec2(20.f, 220.f);
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    {
+        PluginSDK::InfoWindow window(ctx->Overlay, o, &cfg.ShowWispCounter);
+        if (window)
+            for (size_t i = 0; i < counts.size(); ++i)
+                if (counts[i] > 0) ImGui::Text("%-8s %d", RadarData::kWispKindNames[i], counts[i]);
+    }
+    return !cfg.ShowWispCounter;
+}
+
+inline void PushPoiActionButtonStyle() {  // quiet buttons in the theme's colours
+    const PluginUi::Palette pal = PluginUi::Colors();
+    ImGui::PushStyleColor(ImGuiCol_Button, pal.SurfaceVariant);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.Hover);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.Pressed);
+    ImGui::PushStyleColor(ImGuiCol_Text, pal.Text);
 }
 
 inline void PopPoiActionButtonStyle() { ImGui::PopStyleColor(4); }
 
 inline bool DrawPoiCategoryHeader(const char* id, const char* label, bool defaultOpen) {
     ImGui::PushID(id);
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.10f, 0.28f, 0.52f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.14f, 0.34f, 0.60f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.08f, 0.24f, 0.46f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth
                                | ImGuiTreeNodeFlags_AllowOverlap;
     if (defaultOpen) flags |= ImGuiTreeNodeFlags_DefaultOpen;
     const bool open = ImGui::TreeNodeEx(label, flags);
-    ImGui::PopStyleColor(4);
     ImGui::PopID();
     return open;
 }
@@ -1939,21 +1314,22 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.f, 2.f));
     ImGui::PushID(areaKey.c_str());
     const ImGuiTableFlags tblFlags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg
-                                     | ImGuiTableFlags_SizingFixedFit
-                                     | ImGuiTableFlags_NoHostExtendX;
+                                     | ImGuiTableFlags_SizingStretchProp;
     if (!ImGui::BeginTable("poi", 8, tblFlags)) {
         ImGui::PopID();
         ImGui::PopStyleVar();
         return;
     }
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 24.f);
-    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 150.f);
-    ImGui::TableSetupColumn("Path", ImGuiTableColumnFlags_WidthFixed, 620.f);
-    ImGui::TableSetupColumn("Icon", ImGuiTableColumnFlags_WidthFixed, 36.f);
-    ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, 36.f);
-    ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, 40.f);
-    ImGui::TableSetupColumn("Edit", ImGuiTableColumnFlags_WidthFixed, 30.f);
-    ImGui::TableSetupColumn("Del", ImGuiTableColumnFlags_WidthFixed, 30.f);
+    // Name and path share what is left; the small columns keep their room at any width.
+    const float em = ImGui::GetFontSize(), cell = ImGui::GetFrameHeight();
+    ImGui::TableSetupColumn("##on", ImGuiTableColumnFlags_WidthFixed, cell);
+    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1.f);
+    ImGui::TableSetupColumn("Path", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+    ImGui::TableSetupColumn("Icon", ImGuiTableColumnFlags_WidthFixed, em * 2.2f);
+    ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, em * 2.2f);
+    ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, em * 2.8f);
+    ImGui::TableSetupColumn("##edit", ImGuiTableColumnFlags_WidthFixed, cell);
+    ImGui::TableSetupColumn("##del", ImGuiTableColumnFlags_WidthFixed, cell);
     ImGui::TableHeadersRow();
 
     for (size_t idx : indices) {
@@ -1972,12 +1348,13 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
         }
         ImGui::TableSetColumnIndex(1);
         if (t.category == "User") {
-            ImGui::TextColored(ImVec4(0.55f, 0.85f, 1.f, 1.f), "%s", t.name.c_str());
+            ImGui::TextColored(PluginUi::Colors().Accent, "%s", t.name.c_str());
         } else {
             ImGui::TextUnformatted(t.name.c_str());
         }
         ImGui::TableSetColumnIndex(2);
-        ImGui::TextUnformatted(t.path.c_str());
+        ImGui::TextDisabled("%s", t.path.c_str());
+        PluginUi::Tip(t.path.c_str());
         ImGui::TableSetColumnIndex(3);
         DrawTargetIconCell(t, overlay.icons);
         ImGui::TableSetColumnIndex(4);
@@ -1987,7 +1364,7 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
         ImGui::TableSetColumnIndex(6);
         ImGui::PushID(static_cast<int>(idx * 2));
         PushPoiActionButtonStyle();
-        CenterCursorForCell(22.f, 20.f);
+        CenterCursorForCell(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
         if (DrawEditButton("##edit", ImVec2(22.f, 20.f))) {
             ui.editTarget = t;
             ui.editAreaKey = areaKey;
@@ -2001,7 +1378,7 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
         ImGui::TableSetColumnIndex(7);
         ImGui::PushID(static_cast<int>(idx * 2 + 1));
         PushPoiActionButtonStyle();
-        CenterCursorForCell(22.f, 20.f);
+        CenterCursorForCell(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
         if (DrawTrashButton("##delete", ImVec2(22.f, 20.f))) {
             if (t.category == "User") {
                 db.RemoveUserTargetFromArea(idx, areaKey);
@@ -2075,7 +1452,7 @@ inline bool DrawAreaSubNode(RadarData::TargetDatabase& db, const std::string& ar
     ImGui::PushID(areaKey.c_str());
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
     if (defaultOpen) flags |= ImGuiTreeNodeFlags_DefaultOpen;
-    if (isCurrent) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 0.92f, 0.35f, 1.f));
+    if (isCurrent) ImGui::PushStyleColor(ImGuiCol_Text, PluginUi::Colors().Accent);
     const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
     if (isCurrent) ImGui::PopStyleColor();
     if (open) {
@@ -2140,7 +1517,8 @@ inline void DrawAreaTreeSection(RadarData::TargetDatabase& db, const std::string
 
     auto drawAreaNode = [&](const std::string& area, bool isCurrent) {
         std::string label = db.DisplayNameForArea(area);
-        if (isCurrent) label += " [Current]";
+        if (const auto* known = RadarCampaign::FindArea(label)) label = std::string(known->name) + "  (" + label + ")";
+        if (isCurrent) label = ICON_FA_LOCATION_DOT "  " + label + "  - you are here";
         DrawAreaSubNode(db, area, label, isCurrent, isCurrent || !search.empty(), ui, overlay,
                         pluginDir, false, search, sourceKey);
     };
@@ -2279,21 +1657,6 @@ inline void DrawEditTargetModal(UiState& ui, RadarData::TargetDatabase& db,
 }
 
 // Deposits of the area by kind, shown while there are any (like the Wisps plugin's HUD).
-inline void DrawWispCounter(const std::array<int, 5>& counts) {
-    if (std::all_of(counts.begin(), counts.end(), [](int c) { return c == 0; })) return;
-    ImGui::SetNextWindowPos(ImVec2(20.f, 220.f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowBgAlpha(0.55f);
-    if (ImGui::Begin("Wisps##AltRadarWispCounter", nullptr,
-                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize
-                         | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav
-                         | ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::TextUnformatted("Wisps");
-        for (size_t i = 0; i < counts.size(); ++i)
-            if (counts[i] > 0) ImGui::Text("%-8s %d", RadarData::kWispKindNames[i], counts[i]);
-    }
-    ImGui::End();
-}
-
 inline void SaveRoomTargets(RadarRender::RadarOverlay& overlay, const std::filesystem::path& pluginDir) {
     overlay.roomTargets.Save(pluginDir);
     overlay.cache.InvalidatePoi();
@@ -2332,7 +1695,7 @@ inline void DrawRoomTargetRows(UiState& ui, RadarRender::RadarOverlay& overlay,
         else ImGui::TextUnformatted("all");
         PushPoiActionButtonStyle();
         ImGui::TableSetColumnIndex(5);
-        CenterCursorForCell(22.f, 20.f);
+        CenterCursorForCell(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
         if (DrawEditButton("##edit", ImVec2(22.f, 20.f))) {
             ui.editRoom = r;
             ui.editRoomIndex = i;
@@ -2340,7 +1703,7 @@ inline void DrawRoomTargetRows(UiState& ui, RadarRender::RadarOverlay& overlay,
             ui.editRoomOpen = true;
         }
         ImGui::TableSetColumnIndex(6);
-        CenterCursorForCell(22.f, 20.f);
+        CenterCursorForCell(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
         const bool remove = DrawTrashButton("##delete", ImVec2(22.f, 20.f));
         PopPoiActionButtonStyle();
         ImGui::PopID();
@@ -2501,107 +1864,88 @@ inline void RunPanelCapture(PluginSDK::Context* ctx, const PluginSDK::Snapshot& 
 // Every global PathFinder setting in one place, and what it is doing right now.
 inline void DrawPathFinderTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
                               const PluginSDK::Snapshot& snap) {
-    ImGui::Checkbox("Enable PathFinder", &cfg.EnablePathFinder);
-    ImGui::TextDisabled("Paths go to landmarks and room targets with Draw Path ticked (Landmarks tab), to the best\n"
-                        "Runeshape and through wisp deposits (below). They are worked out in the background.");
+    using namespace PluginUi;
+    Card("##pfMain", ICON_FA_ROUTE, "PathFinder",
+         "Walking paths to landmarks and room targets with Draw Path ticked (Landmarks tab), to the best\n"
+         "Runeshape, to the campaign step and through wisp deposits. Worked out in the background.", [&] {
+        Check("Draw paths", "pathFinder", &cfg.EnablePathFinder);
+    });
     ImGui::BeginDisabled(!cfg.EnablePathFinder);
 
-    ImGui::SeparatorText("Paths");
-    ImGui::Checkbox("Multicolor", &cfg.PathMulticolor);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Give each path its own colour instead of its target's.");
-    ImGui::SetNextItemWidth(200.f);
-    ImGui::SliderInt("Hide within", &cfg.PathHideWithin, 0, 100, cfg.PathHideWithin == 0 ? "never" : "%d cells");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop drawing a path once you are this close to its target.");
-    ImGui::Checkbox("Path to best Runeshape", &cfg.RuneShapePathToBest);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Draw the route to the Runeshape(s) with the highest weight (at least the minimum\n"
-                          "weight on the RuneShape tab); equal weights each get a path.");
+    Card("##pfPaths", ICON_FA_LOCATION_DOT, "Paths", nullptr, [&] {
+        Check("A colour per path", "pathMulticolor", &cfg.PathMulticolor,
+              "Give each path its own colour instead of its target's.");
+        const LabelColumn col({"Hide within"});
+        SliderIntRow(col, "Hide within", "##pathHideWithin", &cfg.PathHideWithin, 0, 100,
+                     cfg.PathHideWithin == 0 ? "never" : "%d cells", "Stop drawing a path once you are this close to its target.");
+        Check("Path to the best Runeshape", "pathRuneshape", &cfg.RuneShapePathToBest,
+              "The route to the Runeshape(s) with the highest weight (at least the minimum weight on the\n"
+              "Mechanics tab); equal weights each get a path.");
+    });
 
-    ImGui::SeparatorText("Look");
-    ImGui::SetNextItemWidth(200.f);
-    ImGui::SliderFloat("Line width", &cfg.PathLineWidth, 0.5f, 3.f, "x%.1f");
-    ImGui::Checkbox("Animated arrows", &cfg.PathArrows);
-    ImGui::BeginDisabled(!cfg.PathArrows);
-    ImGui::SetNextItemWidth(200.f);
-    ImGui::SliderInt("Arrow spacing", &cfg.PathArrowSpacing, 12, 80, "%d px");
-    ImGui::SetNextItemWidth(200.f);
-    ImGui::SliderInt("Arrow speed", &cfg.PathArrowSpeed, 0, 120, cfg.PathArrowSpeed == 0 ? "still" : "%d px/s");
-    ImGui::EndDisabled();
+    Card("##pfLook", ICON_FA_PALETTE, "Look", nullptr, [&] {
+        const LabelColumn col({"Line width", "Arrow spacing", "Arrow speed"});
+        SliderFloatRow(col, "Line width", "##pathWidth", &cfg.PathLineWidth, 0.5f, 3.f, "x%.1f");
+        Check("Moving arrows along the path", "pathArrows", &cfg.PathArrows);
+        ImGui::BeginDisabled(!cfg.PathArrows);
+        SliderIntRow(col, "Arrow spacing", "##arrowSpacing", &cfg.PathArrowSpacing, 12, 80, "%d px");
+        SliderIntRow(col, "Arrow speed", "##arrowSpeed", &cfg.PathArrowSpeed, 0, 120,
+                     cfg.PathArrowSpeed == 0 ? "still" : "%d px/s");
+        ImGui::EndDisabled();
+    });
 
-    ImGui::SeparatorText("On the ground");
-    ImGui::Checkbox("Paths on the ground", &cfg.PathInWorld);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("While the large map is closed, also draw the paths on the ground around you.");
-    ImGui::BeginDisabled(!cfg.PathInWorld);
-    ImGui::SetNextItemWidth(200.f);
-    ImGui::SliderInt("Ground range", &cfg.PathGroundRange, 60, 500, "%d cells");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much of each path, from you, is drawn on the ground.");
-    ImGui::Checkbox("Light pillars on targets", &cfg.PathBeacons);
-    {
-        char buf[256];
-        std::snprintf(buf, sizeof(buf), "%s", cfg.PathHidePanels.c_str());
-        ImGui::SetNextItemWidth(260.f);
-        if (ImGui::InputText("Hide under panels", buf, sizeof(buf))) cfg.PathHidePanels = buf;
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Ground paths hide while a game panel whose UI control name starts with one of these\n"
-                              "(comma-separated) covers 40%% or more of the screen, like the waypoint map.");
-        auto& cap = UiPanelCapture();
-        if (ImGui::Button(cap.pending ? "Capturing..." : "Capture panel names in 5 s")) {
-            cap.pending = true;
-            cap.baselinePending = true;
-            cap.due = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    Card("##pfGround", ICON_FA_SHOE_PRINTS, "On the ground",
+         "Also draws the paths on the ground around you while the large map is closed. They hide\n"
+         "under the waypoint map (General > Diagnostics > Game panels).", [&] {
+        Check("Paths on the ground", "pathGround", &cfg.PathInWorld);
+        ImGui::BeginDisabled(!cfg.PathInWorld);
+        const LabelColumn col({"Range"});
+        SliderIntRow(col, "Range", "##groundRange", &cfg.PathGroundRange, 60, 500, "%d cells",
+                     "How much of each path, from you, is drawn on the ground.");
+        Check("Light pillars on targets", "pathBeacons", &cfg.PathBeacons);
+        ImGui::EndDisabled();
+    });
+
+    Card("##pfWisps", ICON_FA_WIND, "Wisp harvest route",
+         "A numbered walking route through the area's wisp deposits, picking the deposit worth the most\n"
+         "per step (kind weight x size, more in dense clusters). Re-planned at most every 2 seconds.", [&] {
+        Check("Plan a route through the deposits", "wispRoute", &cfg.WispRoute);
+        ImGui::BeginDisabled(!cfg.WispRoute);
+        static constexpr const char* kWeights[] = {"Vivid", "Primal", "Wild", "Sacred"};
+        const LabelColumn col({"Colour", "Stops", "Vivid", "Primal", "Wild", "Sacred"});
+        col.RowNoWidth("Colour");
+        Swatch("##wispRouteColour", cfg.WispRouteColor);
+        SliderIntRow(col, "Stops", "##wispStops", &cfg.WispRouteStops, 2, 48);
+        ImGui::TextDisabled("Weight of each kind (0 leaves it out)");
+        for (size_t i = 0; i < 4; ++i) {
+            char id[32];
+            std::snprintf(id, sizeof(id), "##wispWeight%zu", i);
+            SliderFloatRow(col, kWeights[i], id, &cfg.WispRouteWeights[i], 0.f, 5.f, "%.1f");
         }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Press with the panel closed, then open it (e.g. a waypoint) within 5 seconds. Lists\n"
-                              "the large visible UI elements by control name, NEW for those that were not open\n"
-                              "when you pressed; add the panel's to the list above.");
-        if (!cap.lines.empty()) {
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Copy")) {
-                std::string all;
-                for (const auto& l : cap.lines) all += l + "\n";
-                ImGui::SetClipboardText(all.c_str());
-            }
-            for (const auto& l : cap.lines) ImGui::TextDisabled("%s", l.c_str());
-        }
-    }
-    ImGui::EndDisabled();
+        ImGui::EndDisabled();
+    });
+    ImGui::EndDisabled();  // Draw paths
 
-    ImGui::SeparatorText("Wisp harvest route");
-    ImGui::Checkbox("Wisp harvest route", &cfg.WispRoute);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("A numbered walking route through the area's wisp deposits, picking the deposit\n"
-                          "worth the most per step (kind weight x size, more in dense clusters).\n"
-                          "Re-planned at most every 2 seconds.");
-    ImGui::BeginDisabled(!cfg.WispRoute);
-    ImGui::ColorEdit4("Route colour", &cfg.WispRouteColor.x, ImGuiColorEditFlags_NoInputs);
-    ImGui::SetNextItemWidth(200.f);
-    ImGui::SliderInt("Route stops", &cfg.WispRouteStops, 2, 48);
-    static constexpr const char* kWispKinds[] = {"Vivid weight", "Primal weight", "Wild weight", "Sacred weight"};
-    for (size_t i = 0; i < 4; ++i) {
-        ImGui::SetNextItemWidth(200.f);
-        ImGui::SliderFloat(kWispKinds[i], &cfg.WispRouteWeights[i], 0.f, 5.f, "%.1f");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 leaves this kind out of the route.");
-    }
-    ImGui::EndDisabled();
-    ImGui::EndDisabled();  // Enable PathFinder
-
-    ImGui::SeparatorText("Status");
+    PluginUi::BeginCard("##pfStatus");
+    Heading(ICON_FA_CIRCLE_INFO, "Now", "What the PathFinder is doing in this area.");
     const auto st = overlay.paths.GetStatus(snap, cfg);
-    if (!cfg.EnablePathFinder) {
-        ImGui::TextDisabled("Off.");
-        return;
+    const Palette pal = Colors();
+    if (!cfg.EnablePathFinder) StatusPill("Off", ToU32(pal.TextDisabled));
+    else if (!st.running) StatusPill("Waiting", ToU32(pal.TextSecondary));
+    else StatusPill(st.busy ? "Working" : "Ready", ToU32(st.busy ? pal.Warning : pal.Success));
+    if (cfg.EnablePathFinder && st.running) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("Area %d x %d cells", st.gridWidth, st.gridHeight);
+        if (st.routeWanted) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("| wisp route: %zu stops", st.routeStops);
+        }
     }
-    if (!st.running) {
-        ImGui::TextDisabled("Waiting for an area with something to path to.");
-    } else {
-        ImGui::Text("Area grid %d x %d | %s", st.gridWidth, st.gridHeight, st.busy ? "working..." : "idle");
-    }
-    if (st.routeWanted) ImGui::Text("Wisp route: %zu stops", st.routeStops);
-    if (st.targets.empty()) {
-        ImGui::TextDisabled("No targets in this area. Tick Draw Path on a landmark or room target.");
-        return;
-    }
-    if (ImGui::BeginTable("PathTargets", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+    if (cfg.EnablePathFinder && !st.running) Hint("Waiting for an area with something to path to.");
+    if (cfg.EnablePathFinder && st.running && st.targets.empty())
+        Hint("No targets here. Tick Draw Path on a landmark or room target (Landmarks tab).");
+    if (cfg.EnablePathFinder && !st.targets.empty()
+        && ImGui::BeginTable("PathTargets", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Target");
         ImGui::TableSetupColumn("Distance");
         ImGui::TableSetupColumn("Path");
@@ -2610,19 +1954,237 @@ inline void DrawPathFinderTab(RadarData::RadarConfig& cfg, RadarRender::RadarOve
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::ColorButton("##c", ImGui::ColorConvertU32ToFloat4(t.color),
-                               ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker, ImVec2(12.f, 12.f));
+                               ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker,
+                               ImVec2(ImGui::GetFontSize() * 0.8f, ImGui::GetFontSize() * 0.8f));
             ImGui::SameLine();
             ImGui::TextUnformatted(t.name.empty() ? "(unnamed)" : t.name.c_str());
             ImGui::TableNextColumn();
             ImGui::Text("%.0f cells", t.distance);
             ImGui::TableNextColumn();
-            if (t.hidden) ImGui::TextDisabled("reached (hidden)");
-            else if (t.found) ImGui::TextUnformatted("shown");
+            if (t.hidden) ImGui::TextDisabled("reached");
+            else if (t.found) ImGui::TextColored(pal.Success, "shown");
             else if (st.busy) ImGui::TextDisabled("working...");
-            else ImGui::TextColored(ImVec4(1.f, 0.6f, 0.3f, 1.f), "no path (walled off?)");
+            else ImGui::TextColored(pal.Warning, "no path (walled off?)");
         }
         ImGui::EndTable();
     }
+    PluginUi::EndCard();
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics (General tab, last card): frame times, the quest log reader, game panels.
+// ---------------------------------------------------------------------------
+inline void DrawPerfDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
+                                const PluginSDK::Snapshot& snap) {
+    using namespace PluginUi;
+    using Section = RadarPerf::OverlayPerfTiming::Section;
+    Check("Record frame times", "perfCapture", &cfg.EnablePerfTimingCapture,
+          "Times each part of the radar while on (not kept after a restart).\n"
+          "POE2Fixer turns a plugin off when its frame stays over 50 ms.");
+    if (!cfg.EnablePerfTimingCapture) return;
+    auto& perf = overlay.perf;
+    const auto& total = perf.Stats(Section::DrawUiTotal);
+    const Palette pal = Colors();
+    const ImVec4 tone = total.avgMs > 25.0 ? pal.Error : total.avgMs > 10.0 ? pal.Warning : pal.Success;
+    ImGui::TextColored(tone, "Radar frame: %.2f ms now, %.2f ms average, %.2f ms worst", total.lastMs, total.avgMs,
+                       total.maxMs);
+    Tip("The limit is 50 ms. Under 10 ms is comfortable.");
+    if (SubtleButton(ICON_FA_COPY "  Copy report")) ImGui::SetClipboardText(perf.BuildFullReport(snap).c_str());
+    Tip("Copies every timing and what the radar drew, to paste when reporting slow frames.");
+    ImGui::SameLine();
+    if (SubtleButton(ICON_FA_ROTATE_LEFT "  Start over")) perf.Reset();
+    ImGui::SameLine();
+    ImGui::Checkbox("Freeze", &perf.freezeDisplay);
+    if (Disclosure("Every part", "perfParts")) {
+        if (ImGui::BeginTable("PerfParts", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("Part");
+            ImGui::TableSetupColumn("Now");
+            ImGui::TableSetupColumn("Average");
+            ImGui::TableSetupColumn("Worst");
+            ImGui::TableHeadersRow();
+            for (size_t i = 1; i < RadarPerf::OverlayPerfTiming::kSectionCount; ++i) {
+                const auto section = static_cast<Section>(i);
+                const auto& s = perf.Stats(section);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                if (s.ranThisFrame) ImGui::TextUnformatted(RadarPerf::OverlayPerfTiming::Name(section));
+                else ImGui::TextDisabled("%s", RadarPerf::OverlayPerfTiming::Name(section));
+                ImGui::TableNextColumn();
+                ImGui::Text("%.2f", s.lastMs);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.2f", s.avgMs);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.2f", s.maxMs);
+            }
+            ImGui::EndTable();
+        }
+    }
+}
+
+inline void DrawPanelDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay) {
+    using namespace PluginUi;
+    const auto& blocker = overlay.uiBlocker;
+    ImGui::TextUnformatted("Radar hidden by a game panel:");
+    ImGui::SameLine();
+    if (!cfg.EnableUiBlockerDetection) StatusPill("Off", ToU32(Colors().TextDisabled));
+    else if (blocker.active) StatusPill(blocker.match.ruleName.empty() ? "Yes" : blocker.match.ruleName.c_str(), ToU32(Colors().Warning));
+    else StatusPill("No", ToU32(Colors().Success));
+    Tip("Off: General > Hide the radar > Behind large game panels.");
+
+    ImGui::Spacing();
+    Hint("Ground paths hide while one of these game panels (by UI control name) covers 40% or more of the screen.");
+    const LabelColumn col({"Panel names"});
+    col.Row("Panel names");
+    InputString("##hidePanels", "comma-separated", cfg.PathHidePanels);
+    Tip("A panel's control name starts with one of these. visual_pin_layout is the waypoint map.");
+
+    auto& cap = UiPanelCapture();
+    if (SubtleButton(cap.pending ? "Capturing..." : ICON_FA_CROSSHAIRS "  Capture panel names in 5 s")) {
+        cap.pending = true;
+        cap.baselinePending = true;
+        cap.due = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    }
+    Tip("Press with the panel closed, then open it (e.g. a waypoint) within 5 seconds.\n"
+        "Lists the large visible UI elements by control name; NEW marks those that opened.");
+    if (cap.lines.empty()) return;
+    ImGui::SameLine();
+    if (SubtleButton(ICON_FA_COPY "  Copy")) {
+        std::string all;
+        for (const auto& l : cap.lines) all += l + "\n";
+        ImGui::SetClipboardText(all.c_str());
+    }
+    for (const auto& l : cap.lines) ImGui::TextDisabled("%s", l.c_str());
+}
+
+inline void DrawQuestLogDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
+                                    PluginSDK::Context* ctx);
+
+inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx,
+                            const PluginSDK::Snapshot& snap) {
+    using namespace PluginUi;
+    if (!BeginDiagnostics("Tools for checking AltRadar against the game: frame times, the quest log reader and the\n"
+                          "names of game panels. Nothing here is needed for normal play."))
+        return;
+    const float indent = ImGui::GetFontSize();
+    if (Disclosure("Frame times", "diagPerf")) {
+        ImGui::Indent(indent);
+        DrawPerfDiagnostics(cfg, overlay, snap);
+        ImGui::Unindent(indent);
+    }
+    if (Disclosure("Quest log reader (experimental)", "diagQuest")) {
+        ImGui::Indent(indent);
+        DrawQuestLogDiagnostics(cfg, overlay, ctx);
+        ImGui::Unindent(indent);
+    }
+    if (Disclosure("Game panels", "diagPanels")) {
+        ImGui::Indent(indent);
+        DrawPanelDiagnostics(cfg, overlay);
+        ImGui::Unindent(indent);
+    }
+    EndDiagnostics();
+}
+
+// ---------------------------------------------------------------------------
+// General tab
+// ---------------------------------------------------------------------------
+inline void DrawGeneralTab(RadarData::RadarConfig& cfg, UiState& ui, RadarRender::RadarOverlay& overlay,
+                           PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
+    using namespace PluginUi;
+    const Palette pal = Colors();
+
+    Card("##gRadar", ICON_FA_SATELLITE_DISH, "Radar", nullptr, [&] {
+        Check("Show the radar", "overlayEnabled", &cfg.OverlayEnabled,
+              "AltRadar's markers, terrain and paths on the minimap and the large map.");
+        ImGui::SameLine();
+        StatusPill(AltRadar::kVersionLabel, ToU32(pal.TextSecondary));
+        ImGui::BeginDisabled(!cfg.OverlayEnabled);
+        Check("Enemies on the minimap", "miniEnemies", &cfg.DrawMiniMapEntities,
+              "Off: monsters show on the large map only.");
+        ImGui::EndDisabled();
+    });
+
+    Card("##gHide", ICON_FA_EYE_SLASH, "Hide the radar", "When the radar steps out of the way.", [&] {
+        Check("In towns and hideouts", "hideTown", &cfg.DrawWhenNotInHideoutOrTown);
+        Check("While the game is paused", "hidePause", &cfg.DrawWhenNotPaused);
+        Check("While the game is in the background", "hideAltTab", &cfg.HideWhenNotForeground,
+              "Alt-tabbed or minimised.");
+        Check("Behind large game panels", "hidePanels", &cfg.EnableUiBlockerDetection,
+              "The atlas and other full-screen panels that cover the map.");
+    });
+
+    Card("##gTerrain", ICON_FA_MOUNTAIN, "Terrain", "The walkable ground of the area, drawn under the markers.", [&] {
+        Check("Draw the terrain", "terrain", &cfg.DrawWalkableMap);
+        ImGui::BeginDisabled(!cfg.DrawWalkableMap);
+        const bool solid = cfg.TerrainStyle != RadarData::TerrainRenderStyle::DotMatrix;
+        const bool dots = cfg.TerrainStyle != RadarData::TerrainRenderStyle::Texture;
+        const LabelColumn col({"Style", "Fill colour", "Dot colour", "Dot spacing", "Dot size", "Edge thickness"});
+        col.Row("Style");
+        int style = static_cast<int>(cfg.TerrainStyle);
+        if (Combo("##terrainStyle", style, {"Solid", "Dots", "Solid and dots"}))
+            cfg.TerrainStyle = static_cast<RadarData::TerrainRenderStyle>(style);
+        ImGui::BeginDisabled(!solid);
+        col.RowNoWidth("Fill colour");
+        Swatch("##fillColour", cfg.TextureInteriorColor);
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(!dots);
+        col.RowNoWidth("Dot colour");
+        Swatch("##dotColour", cfg.DotMatrixFillColor);
+        SliderIntRow(col, "Dot spacing", "##dotStep", &cfg.DotCellStep, 1, 16, "%d cells", "Grid cells between dots.");
+        SliderFloatRow(col, "Dot size", "##dotSize", &cfg.DotSize, 0.5f, 6.f, "%.1f");
+        ImGui::EndDisabled();
+        Check("Wall edges", "wallEdges", &cfg.ShowBoundaryEdges, "A line where the walkable ground ends.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!cfg.ShowBoundaryEdges);
+        Swatch("##edgeColour", cfg.TextureWallEdgeColor);
+        cfg.WalkableMapBorderThickness = RadarData::SanitizeBoundaryEdgeThickness(cfg.WalkableMapBorderThickness);
+        SliderIntRow(col, "Edge thickness", "##edgeThickness", &cfg.WalkableMapBorderThickness, 1, 3, "%d px");
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+    });
+
+    Card("##gPlayers", ICON_FA_USERS, "Player names", nullptr, [&] {
+        Check("Show player names", "playerNames", &cfg.ShowPlayerNames, "Names over the other players on the maps.");
+        ImGui::BeginDisabled(!cfg.ShowPlayerNames);
+        const LabelColumn col({"Show", "Text size"});
+        col.Row("Show");
+        Combo("##playerNameStyle", cfg.PlayerNameStyle, {"Character name", "The word \"Player\""});
+        SliderFloatRow(col, "Text size", "##playerNameScale", &cfg.PlayerNameTextScale, 0.5f, 3.f, "%.1fx");
+        Check("Include yourself", "playerNameSelf", &cfg.PlayerNameIncludeSelf);
+        ImGui::EndDisabled();
+    });
+
+    Card("##gPerf", ICON_FA_GAUGE_HIGH, "Performance",
+         "Lower these if frames get slow: POE2Fixer turns a plugin off when its frame stays over 50 ms.\n"
+         "General > Diagnostics > Frame times shows how long the radar takes.", [&] {
+        Check("Only entities near you", "networkBubble", &cfg.HideOutsideNetworkBubble,
+              "Skip entities outside the game's network bubble (the ones the server is not updating).");
+        const LabelColumn col({"Most markers", "Refresh every"});
+        SliderIntRow(col, "Most markers", "##maxEntities", &cfg.MaxEntitiesDrawn, 64, 2048, "%d",
+                     "The most monster and chest markers drawn at once.");
+        SliderIntRow(col, "Refresh every", "##entityInterval", &cfg.EntityUpdateIntervalMs, 0, 250, "%d ms",
+                     "How often markers are updated. Higher is cheaper; 33 ms is 30 times a second.");
+    });
+
+    Card("##gReset", ICON_FA_ROTATE_LEFT, "Reset", "Each asks before it resets.", [&] {
+        Flow flow;
+        flow.Next(ButtonWidth("All settings"));
+        if (ConfirmButton("All settings", "##resetSettings",
+                          "Put every setting back to its default? Marker rules, landmarks and campaign progress stay.",
+                          "Every option on every tab, but not the marker rules, landmarks or campaign progress."))
+            ui.requestResetSettings = true;
+        flow.Next(ButtonWidth("My landmarks"));
+        if (ConfirmButton("My landmarks", "##resetLandmarks",
+                          "Delete every landmark you picked from the map? The built-in landmarks stay.",
+                          "Deletes the landmarks you added (config/targets/user.json)."))
+            ui.requestResetCustomLandmarks = true;
+        flow.Next(ButtonWidth("Changes to built-in landmarks"));
+        if (ConfirmButton("Changes to built-in landmarks", "##resetOverrides",
+                          "Undo your changes to the built-in landmarks? Landmarks you added stay.",
+                          "Deletes config/targets/overrides.json."))
+            ui.requestResetLandmarkOverrides = true;
+    });
+
+    DrawDiagnostics(cfg, overlay, ctx, snap);
 }
 
 // DEBUG: the quest flags read from game memory (data/QuestLog.h), to check the reader against
@@ -2686,35 +2248,35 @@ inline std::string QuestLogReport(const RadarQuest::QuestLogReader::State& st) {
     return out;
 }
 
-inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx) {
+inline void DrawQuestLogDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
+                                    PluginSDK::Context* ctx) {
     using namespace RadarQuest;
-    ImGui::TextColored(ImVec4(1.f, 0.65f, 0.2f, 1.f), "DEBUG - experimental");
-    ImGui::TextWrapped("Reads your character's quest flags straight from the game's memory: read-only, once a second, "
-                       "through POE2Fixer's guarded memory reads. The SDK has no quest service, so the memory layout "
-                       "(offsets) is borrowed from community projects (immo-poe, GameHelper2) and can stop matching after a "
-                       "game patch. When it does, this tab says so; nothing else in the radar uses it yet.");
-    ImGui::Checkbox("Read the quest log (debug)", &cfg.QuestLogDebug);
-    if (!cfg.QuestLogDebug) {
-        ImGui::TextDisabled("Off.");
-        return;
-    }
+    PluginUi::Hint("Reads your character's quest flags from game memory: read-only, once a second, through "
+                   "POE2Fixer's guarded reads. The memory layout is borrowed from community projects (immo-poe, "
+                   "GameHelper2) and can stop matching after a game patch; this shows when it does. The campaign "
+                   "guide's \"Follow the quest log\" uses the same reader.");
+    PluginUi::Check("Show what the reader sees", "questLogDebug", &cfg.QuestLogDebug,
+                    "Also reads the flags when the campaign guide does not, and shows the quests below.");
+    if (!cfg.QuestLogDebug) return;
     const auto& st = overlay.questLog.Get();
     const bool ok = st.last.status == ReadStatus::Ok;
 
-    ImGui::SeparatorText("Reader");
-    const ImVec4 good(0.4f, 1.f, 0.5f, 1.f), bad(1.f, 0.45f, 0.35f, 1.f);
-    ImGui::TextColored(ok ? good : bad, "Status: %s", StatusName(st.last.status));
+    const PluginUi::Palette pal = PluginUi::Colors();
+    const ImVec4 good = pal.Success, bad = pal.Error;
+    ImGui::TextUnformatted("Status:");
+    ImGui::SameLine();
+    PluginUi::StatusPill(StatusName(st.last.status), ToU32(ok ? good : bad));
     if (!st.last.why.empty()) ImGui::TextWrapped("%s", st.last.why.c_str());
     if (!ok && st.any) ImGui::TextDisabled("Showing the last good read.");
-    if (st.corrected) ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "Offsets corrected from the expected ones (see below).");
+    if (st.corrected) ImGui::TextColored(pal.Warning, "Offsets corrected from the expected ones (see below).");
     if (st.cleared > 0)
         ImGui::TextColored(bad, "%zu flag(s) disappeared since the read before: checking the offsets again.", st.cleared);
     ImGui::Text("Character: %s | records %zu | flags set %zu", st.character.empty() ? "?" : st.character.c_str(),
                 st.last.records, st.rows.size());
     if (st.last.unknownRows > 0)
         ImGui::TextDisabled("%zu flag(s) past AltRadar's quest table (the game is newer than its data).", st.last.unknownRows);
-    if (ImGui::Button("Copy report")) ImGui::SetClipboardText(QuestLogReport(st).c_str());
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copies the status, offsets, check flags and quests in progress, to paste.");
+    if (PluginUi::SubtleButton(ICON_FA_COPY "  Copy report")) ImGui::SetClipboardText(QuestLogReport(st).c_str());
+    PluginUi::Tip("Copies the status, offsets, check flags and quests in progress, to paste.");
 
     if (ImGui::TreeNode("Offsets and pointer chain")) {
         const auto& o = st.offsets;
@@ -2730,15 +2292,17 @@ inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         ImGui::TreePop();
     }
 
-    ImGui::SeparatorText("Check flags");
-    ImGui::TextDisabled("The two tutorial flags are set on any character past its first skill gem and flask; EnteredHideout\n"
-                        "once you have visited a hideout. Set means the read lines up with the game's flag table.");
+    ImGui::Spacing();
+    ImGui::TextDisabled("Check flags");
+    PluginUi::Tip("The two tutorial flags are set on any character past its first skill gem and flask; EnteredHideout\n"
+                  "once you have visited a hideout. Set means the read lines up with the game's flag table.");
     for (const char* id : {"CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
         const bool set = overlay.questLog.Has(FlagRow(id));
-        ImGui::TextColored(set ? good : ImVec4(0.7f, 0.7f, 0.7f, 1.f), "%s %s", set ? "[set]" : "[not set]", id);
+        ImGui::TextColored(set ? good : pal.TextDisabled, "%s %s", set ? ICON_FA_CHECK : "-", id);
     }
 
-    ImGui::SeparatorText("Quests");
+    ImGui::Spacing();
+    ImGui::TextDisabled("Quests");
     static int show = 0;  // 0 in progress, 1 completed, 2 all
     ImGui::RadioButton("In progress", &show, 0);
     ImGui::SameLine();
@@ -2749,9 +2313,9 @@ inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         ImGui::TextDisabled("No flags read yet.");
     } else if (ImGui::BeginTable("QuestLogQuests", 3,
                                  ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY,
-                                 ImVec2(0.f, 320.f))) {
+                                 ImVec2(0.f, ImGui::GetTextLineHeightWithSpacing() * 16.f))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Act", ImGuiTableColumnFlags_WidthFixed, 70.f);
+        ImGui::TableSetupColumn("Act", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.5f);
         ImGui::TableSetupColumn("Quest");
         ImGui::TableSetupColumn("Current step");
         ImGui::TableHeadersRow();
@@ -2823,119 +2387,138 @@ inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     }
 }
 
-// The current campaign step on screen while the guide is on.
-inline void DrawCampaignPanel(RadarRender::RadarOverlay& overlay) {
-    const auto& cfg = overlay.cfg;
-    if (!cfg.CampaignEnabled || !cfg.CampaignPanel) return;
+// The current campaign step in its own window while the guide is on. The host's gear menu
+// (PluginInfoWindow.h) locks it, takes it out of the game or resets its place; Close turns
+// "Step window" off. Returns true when it was closed (the caller saves the settings).
+inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx) {
+    auto& cfg = overlay.cfg;
+    if (!ctx || !cfg.CampaignEnabled || !cfg.CampaignPanel) return false;
     const auto& st = overlay.campaign;
-    ImGui::SetNextWindowPos(ImVec2(20.f, 320.f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowBgAlpha(0.6f);
-    if (ImGui::Begin("Campaign##AltRadarCampaignPanel", nullptr,
-                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing
-                         | ImGuiWindowFlags_NoNav)) {
-        ImGui::PushTextWrapPos(360.f);
-        if (st.step < 0) {
-            ImGui::TextDisabled("Campaign: nothing left in the chapters switched on.");
-        } else {
-            const auto& step = RadarCampaign::kSteps[st.step];
-            const auto* area = RadarCampaign::FindArea(step.area);
-            ImGui::TextDisabled("%s - %s", RadarCampaign::kChapterNames[step.chapter], area ? area->name : step.area);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority)), "%s",
-                               step.text);
-            if (*step.rewards) ImGui::Text("Rewards: %s", step.rewards);
-            if (*step.guidance) ImGui::TextDisabled("%s", step.guidance);
-            if (!st.hint.empty()) {
-                ImGui::TextDisabled("%s", st.hint.c_str());
-            } else if (step.area != st.area && !st.area.empty()) {
-                const auto* next = RadarCampaign::FindArea(RadarCampaign::NextArea(st.area, step.area));
-                if (next) ImGui::TextDisabled("Head to %s", next->name);
+    PluginSDK::InfoWindowOptions o;
+    o.id = "campaign";
+    o.title = "Campaign";
+    o.flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    o.defaultPos = ImVec2(20.f, 320.f);
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    {
+        PluginSDK::InfoWindow window(ctx->Overlay, o, &cfg.CampaignPanel);
+        if (window) {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.f);
+            if (st.step < 0) {
+                ImGui::TextDisabled("Nothing left in the chapters switched on.");
+            } else {
+                const auto& step = RadarCampaign::kSteps[st.step];
+                const auto* area = RadarCampaign::FindArea(step.area);
+                ImGui::TextDisabled("%s  |  %s", RadarCampaign::kChapterNames[step.chapter], area ? area->name : step.area);
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority)),
+                                   "%s", step.text);
+                if (*step.rewards) ImGui::Text(ICON_FA_GEM "  %s", step.rewards);
+                if (*step.guidance) ImGui::TextDisabled("%s", step.guidance);
+                if (!st.hint.empty()) {
+                    ImGui::TextDisabled(ICON_FA_COMPASS "  %s", st.hint.c_str());
+                } else if (step.area != st.area && !st.area.empty()) {
+                    const auto* next = RadarCampaign::FindArea(RadarCampaign::NextArea(st.area, step.area));
+                    if (next) ImGui::TextDisabled(ICON_FA_COMPASS "  Head to %s", next->name);
+                }
             }
+            ImGui::PopTextWrapPos();
         }
-        ImGui::PopTextWrapPos();
     }
-    ImGui::End();
+    return !cfg.CampaignPanel;
 }
 
 inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
                             const std::filesystem::path& pluginDir) {
-    using RadarCampaignData::Priority;
-    ImGui::Checkbox("Enable campaign guide", &cfg.CampaignEnabled);
-    ImGui::TextDisabled("Acts 1-4 and the Interludes, from domistae's 0.5.5 route: the next step, its rewards, and a path to it\n"
-                        "(red main story, yellow worth a reward, gray skippable). Progress is kept per character.");
+    using namespace PluginUi;
+    const Palette pal = Colors();
+    Card("##cMain", ICON_FA_FLAG, "Campaign guide",
+         "Acts 1-4 and the Interludes, from domistae's 0.5.5 levelling route: the next step, its rewards\n"
+         "and a path to it. Progress is kept per character and only moves forward.", [&] {
+        Check("Guide me through the campaign", "campaign", &cfg.CampaignEnabled);
+        Hint("Red: main story. Yellow: worth a reward. Grey: skippable.");
+    });
+    ImGui::BeginDisabled(!cfg.CampaignEnabled);
+
+    Card("##cShow", ICON_FA_SLIDERS, "Show", nullptr, [&] {
+        Flow flow;
+        for (int c = 0; c < RadarCampaign::kChapterCount; ++c) {
+            bool on = (cfg.CampaignChapters >> c & 1) != 0;
+            flow.Next(Flow::CheckWidth(RadarCampaign::kChapterNames[c]));
+            char id[16];
+            std::snprintf(id, sizeof(id), "chapter%d", c);
+            if (Check(RadarCampaign::kChapterNames[c], id, &on))
+                cfg.CampaignChapters = on ? (cfg.CampaignChapters | 1 << c) : (cfg.CampaignChapters & ~(1 << c));
+        }
+        ImGui::Spacing();
+        Check("Step window", "campaignPanel", &cfg.CampaignPanel,
+              "The current step in a small window over the game. Its gear menu locks or moves it.");
+        Check("Path to the step", "campaignPath", &cfg.CampaignPath, "Drawn by the PathFinder, on the maps and the ground.");
+        Check("Skippable steps", "campaignSkippable", &cfg.CampaignShowSkippable,
+              "Also guide through optional steps with no reward.");
+    });
+
+    Card("##cFollow", ICON_FA_BOOK, "Follow the quest log",
+         "Reads which areas this character has entered, and which bosses and rewards are done, from the\n"
+         "game's quest flags (game memory, read-only). The guide then knows how far you are, even on a\n"
+         "new install. Off: only the area you are in and the steps you tick move it on.", [&] {
+        Check("Follow the quest log (experimental)", "campaignQuestLog", &cfg.CampaignUseQuestLog);
+        ImGui::SameLine();
+        const auto& st = overlay.campaign;
+        if (!cfg.CampaignEnabled || !cfg.CampaignUseQuestLog) StatusPill("Off", ToU32(pal.TextDisabled));
+        else if (st.usedQuestLog) StatusPill("Reading", ToU32(pal.Success));
+        else StatusPill("Not readable", ToU32(pal.Warning));
+        Tip("Not readable: the game changed where it keeps the flags. The guide then uses the area you are in.\n"
+            "Details: General > Diagnostics > Quest log reader.");
+    });
+    ImGui::EndDisabled();
     if (!cfg.CampaignEnabled) return;
-
-    ImGui::SeparatorText("Chapters");
-    for (int c = 0; c < RadarCampaign::kChapterCount; ++c) {
-        bool on = (cfg.CampaignChapters >> c & 1) != 0;
-        if (c > 0) ImGui::SameLine();
-        if (ImGui::Checkbox(RadarCampaign::kChapterNames[c], &on))
-            cfg.CampaignChapters = on ? (cfg.CampaignChapters | 1 << c) : (cfg.CampaignChapters & ~(1 << c));
-    }
-
-    ImGui::SeparatorText("Options");
-    ImGui::Checkbox("Follow the quest log (experimental)", &cfg.CampaignUseQuestLog);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Reads which areas this character has entered from the game's quest flags (game memory,\n"
-                          "read-only; see the Quest Log (Debug) tab), so the guide knows how far you are even on a new\n"
-                          "install. Off: only the area you are in now and the steps you tick move it on.");
-    ImGui::SameLine();
-    ImGui::Checkbox("Show skippable steps", &cfg.CampaignShowSkippable);
-    ImGui::Checkbox("Step on screen", &cfg.CampaignPanel);
-    ImGui::SameLine();
-    ImGui::Checkbox("Path to the step", &cfg.CampaignPath);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drawn by the PathFinder (PathFinder tab), on the maps and on the ground.");
 
     const auto& st = overlay.campaign;
     auto progressIt = overlay.campaign.progress.find(st.character);
-    ImGui::SeparatorText("Progress");
-    ImGui::Text("Character: %s | area: %s", st.character.empty() ? "?" : st.character.c_str(),
-                st.area.empty() ? "?" : st.area.c_str());
-    if (cfg.CampaignUseQuestLog)
-        ImGui::TextColored(st.usedQuestLog ? ImVec4(0.4f, 1.f, 0.5f, 1.f) : ImVec4(1.f, 0.6f, 0.3f, 1.f), "Quest log: %s",
-                           st.usedQuestLog ? "read" : "not readable (see Quest Log (Debug)); using the current area only");
     if (progressIt == overlay.campaign.progress.end()) {
-        ImGui::TextDisabled("Waiting for the game.");
+        Hint("Waiting for the game.");
         return;
     }
     auto& p = progressIt->second;
     bool changed = false;
+    PluginUi::BeginCard("##cProgress");
+    {
+        char title[160];
+        std::snprintf(title, sizeof(title), "Progress%s%s", st.character.empty() ? "" : "  |  ", st.character.c_str());
+        Heading(ICON_FA_LIST_CHECK, title, "Done: tick the current step. Back: undo the last tick.\n"
+                                           "Steps behind an area you have entered stay done.");
+    }
     if (st.step >= 0) {
         const auto& step = RadarCampaign::kSteps[st.step];
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority)), "Now: %s",
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority)), "%s",
                            step.text);
-        if (ImGui::Button("Done")) changed |= RadarCampaign::Tick(p, step.id);
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button(ICON_FA_CHECK "  Done")) changed |= RadarCampaign::Tick(p, step.id);
         ImGui::SameLine();
     } else {
-        ImGui::TextDisabled("Nothing left in the chapters switched on.");
+        Hint("Nothing left in the chapters switched on.");
     }
     ImGui::BeginDisabled(p.ticked.empty());
-    if (ImGui::Button("Back")) changed |= RadarCampaign::Back(p);
+    if (SubtleButton(ICON_FA_ARROW_LEFT "  Back")) changed |= RadarCampaign::Back(p);
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Undoes the last step marked done. Steps behind an area you have entered stay done.");
     ImGui::SameLine();
-    if (ImGui::Button("Reset this character")) ImGui::OpenPopup("ResetCampaign");
-    if (ImGui::BeginPopup("ResetCampaign")) {
-        ImGui::TextUnformatted("Forget this character's progress? Areas already entered move it on again.");
-        if (ImGui::Button("Reset")) {
-            p = {};
-            changed = true;
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+    if (ConfirmButton("Start over", "##resetCampaign",
+                      "Forget this character's progress? Areas already entered move it on again.")) {
+        p = {};
+        changed = true;
     }
 
-    // The steps of the current step's chapter (or the first chapter switched on).
-    int chapter = st.step >= 0 ? RadarCampaign::kSteps[st.step].chapter : 0;
-    ImGui::SeparatorText(RadarCampaign::kChapterNames[chapter]);
+    // The steps of the current step's chapter (or the first chapter).
+    const int chapter = st.step >= 0 ? RadarCampaign::kSteps[st.step].chapter : 0;
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", RadarCampaign::kChapterNames[chapter]);
     if (ImGui::BeginTable("CampaignSteps", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY,
-                          ImVec2(0.f, 360.f))) {
+                          ImVec2(0.f, ImGui::GetTextLineHeightWithSpacing() * 18.f))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Done", ImGuiTableColumnFlags_WidthFixed, 40.f);
-        ImGui::TableSetupColumn("Step");
-        ImGui::TableSetupColumn("Area");
+        ImGui::TableSetupColumn("##done", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
+        ImGui::TableSetupColumn("Step", ImGuiTableColumnFlags_WidthStretch, 3.f);
+        ImGui::TableSetupColumn("Area", ImGuiTableColumnFlags_WidthStretch, 1.f);
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
             const auto& step = RadarCampaign::kSteps[i];
@@ -2954,23 +2537,37 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
                 }
             }
             ImGui::EndDisabled();
-            if (passed && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Done: you have entered an area further along the route.");
+            if (passed) Tip("Done: you have entered an area further along the route.");
             ImGui::TableNextColumn();
+            ImGui::PushTextWrapPos(0.f);
             const ImVec4 color = ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority));
-            if (static_cast<int>(i) == st.step) ImGui::TextColored(color, "> %s", step.text);
+            if (static_cast<int>(i) == st.step) {
+                ImGui::TextColored(color, ICON_FA_ARROW_POINTER " %s", step.text);
+                static int scrolledTo = -1;  // bring the current step into view once each time it changes
+                if (scrolledTo != st.step) {
+                    ImGui::SetScrollHereY(0.3f);
+                    scrolledTo = st.step;
+                }
+            }
             else if (done) ImGui::TextDisabled("%s", step.text);
             else ImGui::TextColored(color, "%s", step.text);
-            if (ImGui::IsItemHovered() && (*step.rewards || *step.guidance))
-                ImGui::SetTooltip("%s%s%s%s", *step.rewards ? "Rewards: " : "", step.rewards,
-                                  *step.rewards && *step.guidance ? "\n" : "", step.guidance);
+            ImGui::PopTextWrapPos();
+            if (*step.rewards || *step.guidance) {
+                char tip[512];
+                std::snprintf(tip, sizeof(tip), "%s%s%s%s", *step.rewards ? "Rewards: " : "", step.rewards,
+                              *step.rewards && *step.guidance ? "\n" : "", step.guidance);
+                Tip(tip);
+            }
             ImGui::TableNextColumn();
             const auto* area = RadarCampaign::FindArea(step.area);
+            ImGui::PushTextWrapPos(0.f);
             ImGui::TextDisabled("%s", area ? area->name : step.area);
+            ImGui::PopTextWrapPos();
             ImGui::PopID();
         }
         ImGui::EndTable();
     }
+    PluginUi::EndCard();
     if (changed) {
         RadarCampaign::Save(pluginDir, overlay.campaign.progress);
         overlay.campaign.step =
@@ -2978,28 +2575,32 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     }
 }
 
-inline void DrawIgnoreTab(RadarData::TargetDatabase& db, UiState& ui, const std::filesystem::path& pluginDir,
-                          RadarRender::RadarOverlay& overlay) {
+// Entities whose path matches an enabled pattern are never drawn (Markers tab, "Never drawn").
+inline void DrawIgnoreSection(RadarData::TargetDatabase& db, UiState& ui, const std::filesystem::path& pluginDir,
+                              RadarRender::RadarOverlay& overlay) {
+    using namespace PluginUi;
     auto changed = [&] {
         db.RebuildIgnorePatterns();
         db.SaveIgnore(pluginDir);
         overlay.cache.InvalidatePoi();
     };
-    ImGui::TextWrapped("Entities whose path matches an enabled pattern are not drawn on the radar. "
-                       "* matches anything, e.g. Metadata/Chests/Barrels*.");
-    if (ImGui::Button("Ignore Entity from Map")) {
+    Hint("Entities whose path matches an enabled pattern are not drawn at all. * matches anything, "
+         "e.g. Metadata/Chests/Barrels*.");
+    if (ImGui::Button(ICON_FA_ARROW_POINTER "  Pick on the map")) {
         ui.pickerEntityMode = true;
         ui.pickerForIgnore = true;
         ui.pickerPoiMode = false;
         ui.pickerRoomMode = false;
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click an entity to stop drawing everything with its path.");
-    ImGui::SetNextItemWidth(160.f);
+    Tip("Click an entity on the map to stop drawing everything with its path.");
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float addW = ButtonWidth("Add");
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetNextItemWidth((avail - addW - spacing * 2.f) * 0.3f);
     ImGui::InputTextWithHint("##ignoreName", "name", ui.ignoreNewName, IM_ARRAYSIZE(ui.ignoreNewName));
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(420.f);
-    ImGui::InputTextWithHint("##ignorePattern", "path pattern", ui.ignoreNewPattern,
-                             IM_ARRAYSIZE(ui.ignoreNewPattern));
+    ImGui::SetNextItemWidth((avail - addW - spacing * 2.f) * 0.7f);
+    ImGui::InputTextWithHint("##ignorePattern", "path pattern", ui.ignoreNewPattern, IM_ARRAYSIZE(ui.ignoreNewPattern));
     ImGui::SameLine();
     ImGui::BeginDisabled(ui.ignoreNewPattern[0] == '\0');
     if (ImGui::Button("Add")) {
@@ -3009,44 +2610,39 @@ inline void DrawIgnoreTab(RadarData::TargetDatabase& db, UiState& ui, const std:
     }
     ImGui::EndDisabled();
 
-    if (!ImGui::BeginTable("ignore", 4, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg
-                                            | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX))
+    if (db.ignoreEntries.empty()) {
+        Hint("Nothing is hidden this way.");
         return;
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 24.f);
-    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 180.f);
-    ImGui::TableSetupColumn("Pattern", ImGuiTableColumnFlags_WidthFixed, 520.f);
-    ImGui::TableSetupColumn("Del", ImGuiTableColumnFlags_WidthFixed, 30.f);
+    }
+    if (!ImGui::BeginTable("ignore", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) return;
+    const float cell = ImGui::GetFrameHeight();
+    ImGui::TableSetupColumn("##on", ImGuiTableColumnFlags_WidthFixed, cell);
+    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1.f);
+    ImGui::TableSetupColumn("Pattern", ImGuiTableColumnFlags_WidthStretch, 2.5f);
+    ImGui::TableSetupColumn("##del", ImGuiTableColumnFlags_WidthFixed, cell);
     ImGui::TableHeadersRow();
     for (size_t i = 0; i < db.ignoreEntries.size(); ++i) {
         auto& e = db.ignoreEntries[i];
         ImGui::PushID(static_cast<int>(i));
         ImGui::TableNextRow();
-        ImGui::TableSetColumnIndex(0);
+        ImGui::TableNextColumn();
         if (ImGui::Checkbox("##en", &e.enabled)) changed();
-        ImGui::TableSetColumnIndex(1);
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(e.name.c_str());
-        ImGui::TableSetColumnIndex(2);
-        char buf[256];
-        strncpy_s(buf, e.path.c_str(), sizeof(buf) - 1);
+        ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1.f);
-        if (ImGui::InputText("##pattern", buf, sizeof(buf))) e.path = buf;
+        InputString("##pattern", nullptr, e.path);
         if (ImGui::IsItemDeactivatedAfterEdit()) changed();
-        ImGui::TableSetColumnIndex(3);
-        PushPoiActionButtonStyle();
-        CenterCursorForCell(22.f, 20.f);
-        const bool remove = DrawTrashButton("##delete", ImVec2(22.f, 20.f));
-        PopPoiActionButtonStyle();
+        ImGui::TableNextColumn();
+        const bool remove = SubtleButton(ICON_FA_TRASH, ImVec2(cell, cell));
+        Tip("Remove");
         ImGui::PopID();
         if (remove) {
             db.ignoreEntries.erase(db.ignoreEntries.begin() + static_cast<std::ptrdiff_t>(i));
             changed();
             break;
         }
-    }
-    if (db.ignoreEntries.empty()) {
-        ImGui::TableNextRow();
-        ImGui::TableSetColumnIndex(1);
-        ImGui::TextDisabled("Nothing ignored");
     }
     ImGui::EndTable();
 }
@@ -3055,40 +2651,41 @@ inline void DrawLandmarksTab(RadarData::RadarConfig& cfg, RadarData::TargetDatab
                              UiState& ui, const PluginSDK::Snapshot& snap,
                              const std::filesystem::path& pluginDir,
                              RadarRender::RadarOverlay& overlay) {
-    if (ImGui::Checkbox("Landmarks / POI", &cfg.ShowImportantPOI)) {
-        overlay.cache.InvalidatePoi();
-        if (!cfg.ShowImportantPOI) overlay.cache.pois.Clear();
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Show or hide curated landmarks and custom picked map targets on the overlay.");
-    ImGui::SameLine(0.f, 8.f);
-    ImGui::Checkbox("Text Background", &cfg.EnablePOIBackground);
-
-    if (ImGui::Button("Add Landmark from Map", ImVec2(0, 0))) {
-        ui.pickerPoiMode = true;
-        ui.pickerEntityMode = false;
-        ui.pickerRoomMode = false;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Add Entity from Map", ImVec2(0, 0))) {
-        ui.pickerEntityMode = true;
-        ui.pickerPoiMode = false;
-        ui.pickerRoomMode = false;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Add Room from Map", ImVec2(0, 0))) {
-        ui.pickerRoomMode = true;
-        ui.pickerPoiMode = false;
-        ui.pickerEntityMode = false;
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Open the large map, then click a room to mark the centre of every room like it.");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(260.f);
-    ImGui::InputTextWithHint("##landmarkSearch", "Search loaded landmarks...",
-                             ui.landmarkSearch, IM_ARRAYSIZE(ui.landmarkSearch));
+    using namespace PluginUi;
+    Card("##lmTop", ICON_FA_MAP_PIN, "Landmarks",
+         "Named places on the map: bosses, exits, quest objects and your own picks. Tick Draw Path\n"
+         "on one to have the PathFinder lead you there.", [&] {
+        Flow flow;
+        flow.Next(Flow::CheckWidth("Show landmarks"));
+        if (Check("Show landmarks", "showLandmarks", &cfg.ShowImportantPOI,
+                  "The built-in landmarks and the ones you picked, on the maps.")) {
+            overlay.cache.InvalidatePoi();
+            if (!cfg.ShowImportantPOI) overlay.cache.pois.Clear();
+        }
+        flow.Next(Flow::CheckWidth("Background behind names"));
+        Check("Background behind names", "poiBackground", &cfg.EnablePOIBackground,
+              "A dark box behind each landmark name, easier to read on busy maps.");
+        ImGui::Spacing();
+        Flow buttons;
+        const auto pick = [&](const char* label, bool poi, bool entity, bool room, const char* tip) {
+            buttons.Next(ButtonWidth(label));
+            if (ImGui::Button(label)) {
+                ui.pickerPoiMode = poi;
+                ui.pickerEntityMode = entity;
+                ui.pickerRoomMode = room;
+                ui.pickerForIgnore = false;
+            }
+            Tip(tip);
+        };
+        pick(ICON_FA_LOCATION_DOT "  Pick a spot", true, false, false, "Click a place on the map to name it.");
+        pick(ICON_FA_ARROW_POINTER "  Pick an entity", false, true, false,
+             "Click an object or monster on the map to mark everything with its path.");
+        pick(ICON_FA_LAYER_GROUP "  Pick a room", false, false, true,
+             "Open the large map, then click a room to mark the centre of every room like it.");
+        ImGui::SetNextItemWidth(-1.f);
+        ImGui::InputTextWithHint("##landmarkSearch", ICON_FA_MAGNIFYING_GLASS "  Search landmarks", ui.landmarkSearch,
+                                 IM_ARRAYSIZE(ui.landmarkSearch));
+    });
 
     const std::string currentArea = ResolveCurrentAreaKey(snap, db);
     const std::string currentSection = ResolveCurrentAreaSection(db, currentArea);
@@ -3119,39 +2716,19 @@ inline void DrawLandmarksTab(RadarData::RadarConfig& cfg, RadarData::TargetDatab
 inline void DrawSettings(RadarRender::RadarOverlay& overlay, UiState& ui,
                          PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
                          const std::filesystem::path& pluginDir) {
-        if (ImGui::BeginTabBar("AltRadarTabs")) {
-        if (ImGui::BeginTabItem("General Settings")) {
-            DrawGeneralTab(overlay.cfg, ui, overlay, ctx, snap);
+    if (ImGui::BeginTabBar("AltRadarTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
+        const auto tab = [](const char* label, auto&& body) {
+            if (!ImGui::BeginTabItem(label)) return;
+            ImGui::Spacing();
+            body();
             ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Display Rules")) {
-            DrawDisplayRulesTab(overlay.cfg, overlay.icons, ui, ctx, snap, pluginDir);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Landmarks")) {
-            DrawLandmarksTab(overlay.cfg, overlay.targets, ui, snap, pluginDir, overlay);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("PathFinder")) {
-            DrawPathFinderTab(overlay.cfg, overlay, snap);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Ignore")) {
-            DrawIgnoreTab(overlay.targets, ui, pluginDir, overlay);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("RuneShape")) {
-            DrawRuneShapeTab(overlay.cfg, overlay.icons, ctx);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Campaign")) {
-            DrawCampaignTab(overlay.cfg, overlay, pluginDir);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Quest Log (Debug)")) {
-            DrawQuestLogTab(overlay.cfg, overlay, ctx);
-            ImGui::EndTabItem();
-        }
+        };
+        tab("General", [&] { DrawGeneralTab(overlay.cfg, ui, overlay, ctx, snap); });
+        tab("Markers", [&] { DrawDisplayRulesTab(overlay.cfg, overlay.icons, ui, ctx, snap, pluginDir, overlay.targets, overlay); });
+        tab("Landmarks", [&] { DrawLandmarksTab(overlay.cfg, overlay.targets, ui, snap, pluginDir, overlay); });
+        tab("PathFinder", [&] { DrawPathFinderTab(overlay.cfg, overlay, snap); });
+        tab("Mechanics", [&] { DrawMechanicsTab(overlay.cfg, overlay.icons, ctx); });
+        tab("Campaign", [&] { DrawCampaignTab(overlay.cfg, overlay, pluginDir); });
         ImGui::EndTabBar();
     }
     DrawShapePicker(ui);
