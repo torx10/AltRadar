@@ -19,8 +19,6 @@ public:
         AreaCacheUpdate,
         TerrainBakeRebuild,
         TerrainTextureBuild,
-        DotMatrixDraw,
-        BoundaryLinesDraw,
         PoiCacheRebuild,
         PoiDraw,
         EntityCacheRebuild,
@@ -62,36 +60,12 @@ public:
         bool skippedOptionalDetail = false;
         const char* optionalDetailSkipReason = nullptr;
         bool perfTimingCaptureEnabled = false;
-        const char* dotRenderMode = nullptr;
         int  dotCandidatesTotal = 0;
         int  dotUserCellStep = 0;
-        int  dotEffectiveCellStep = 0;
-        bool dotAdaptiveSamplingActive = false;
-        int  dotCandidatesDrawn = 0;
         int  dotMatrixDotsRasterized = 0;
         bool dotTextureRebuilt = false;
         double dotTextureBuildMs = 0.0;
-        int  dotVectorDotsDrawn = 0;
-        int  dotVectorDotsCulled = 0;
-        int  dotCandidatesCulled = 0;
-        int  dotCullProjectionFailed = 0;
-        int  dotCullOutsideSurface = 0;
-        int  dotCullBudget = 0;
-        bool dotBudgetHit = false;
-        const char* dotSkipReason = nullptr;
-        const char* boundaryRenderMode = nullptr;
-        const char* boundaryQualityMode = nullptr;
-        const char* boundaryScopeMode = nullptr;
-        int  boundaryTargetDrawCount = 0;
-        int  boundarySegmentsTotal = 0;
-        int  boundarySegmentsEligible = 0;
-        int  boundarySegmentsDrawn = 0;
         int  boundarySegmentsRasterized = 0;
-        int  boundarySegmentsCulled = 0;
-        int  boundaryStride = 1;
-        bool boundaryBudgetHit = false;
-        bool boundaryTimeBudgetHit = false;
-        double boundaryTimeBudgetMs = 0.0;
         bool boundaryTextureRebuilt = false;
         double boundaryTextureBuildMs = 0.0;
         const char* boundarySkipReason = nullptr;
@@ -195,8 +169,6 @@ public:
             case Section::AreaCacheUpdate: return "Area cache update";
             case Section::TerrainBakeRebuild: return "Terrain bake/rebuild";
             case Section::TerrainTextureBuild: return "Terrain texture build/update";
-            case Section::DotMatrixDraw: return "Dot matrix draw";
-            case Section::BoundaryLinesDraw: return "Boundary lines draw";
             case Section::PoiCacheRebuild: return "POI cache rebuild";
             case Section::PoiDraw: return "POI draw";
             case Section::EntityCacheRebuild: return "Entity cache rebuild";
@@ -264,39 +236,12 @@ public:
         out << "OptionalDetailSkipReason: "
             << (flags.optionalDetailSkipReason ? flags.optionalDetailSkipReason : "(none)") << "\n";
         out << "PerfTimingCaptureEnabled: " << (flags.perfTimingCaptureEnabled ? "yes" : "no") << "\n\n";
-        out << "DotMatrixRenderMode: " << (flags.dotRenderMode ? flags.dotRenderMode : "Disabled") << "\n";
         out << "DotCandidatesTotal: " << flags.dotCandidatesTotal << "\n";
         out << "DotUserCellStep: " << flags.dotUserCellStep << "\n";
-        out << "DotEffectiveCellStep: " << flags.dotEffectiveCellStep << "\n";
-        out << "DotAdaptiveSamplingActive: " << (flags.dotAdaptiveSamplingActive ? "yes" : "no") << "\n";
-        out << "DotCandidatesDrawn: " << flags.dotCandidatesDrawn << "\n";
         out << "DotMatrixDotsRasterized: " << flags.dotMatrixDotsRasterized << "\n";
         out << "DotMatrixTextureRebuilt: " << (flags.dotTextureRebuilt ? "yes" : "no") << "\n";
         out << "DotMatrixTextureBuildMs: " << flags.dotTextureBuildMs << "\n";
-        out << "DotMatrixVectorDotsDrawn: " << flags.dotVectorDotsDrawn << "\n";
-        out << "DotMatrixVectorDotsCulled: " << flags.dotVectorDotsCulled << "\n";
-        out << "DotCandidatesCulled: " << flags.dotCandidatesCulled << "\n";
-        out << "DotCullProjectionFailed: " << flags.dotCullProjectionFailed << "\n";
-        out << "DotCullOutsideSurface: " << flags.dotCullOutsideSurface << "\n";
-        out << "DotCullBudget: " << flags.dotCullBudget << "\n";
-        out << "DotBudgetHit: " << (flags.dotBudgetHit ? "yes" : "no") << "\n";
-        out << "DotSkipReason: " << (flags.dotSkipReason ? flags.dotSkipReason : "(none)") << "\n";
-        out << "BoundaryRenderMode: "
-            << (flags.boundaryRenderMode ? flags.boundaryRenderMode : "(unknown)") << "\n";
-        out << "BoundaryQualityMode: "
-            << (flags.boundaryQualityMode ? flags.boundaryQualityMode : "(unknown)") << "\n";
-        out << "BoundaryScopeMode: "
-            << (flags.boundaryScopeMode ? flags.boundaryScopeMode : "(unknown)") << "\n";
-        out << "BoundaryTargetDrawCount: " << flags.boundaryTargetDrawCount << "\n";
-        out << "BoundarySegmentsTotal: " << flags.boundarySegmentsTotal << "\n";
-        out << "BoundarySegmentsEligible: " << flags.boundarySegmentsEligible << "\n";
-        out << "BoundarySegmentsDrawn: " << flags.boundarySegmentsDrawn << "\n";
         out << "BoundarySegmentsRasterized: " << flags.boundarySegmentsRasterized << "\n";
-        out << "BoundarySegmentsCulled: " << flags.boundarySegmentsCulled << "\n";
-        out << "BoundaryStride: " << flags.boundaryStride << "\n";
-        out << "BoundaryBudgetHit: " << (flags.boundaryBudgetHit ? "yes" : "no") << "\n\n";
-        out << "BoundaryTimeBudgetHit: " << (flags.boundaryTimeBudgetHit ? "yes" : "no") << "\n";
-        out << "BoundaryTimeBudgetMs: " << flags.boundaryTimeBudgetMs << "\n";
         out << "BoundaryTextureRebuilt: " << (flags.boundaryTextureRebuilt ? "yes" : "no") << "\n";
         out << "BoundaryTextureBuildMs: " << flags.boundaryTextureBuildMs << "\n";
         out << "BoundarySkipReason: " << (flags.boundarySkipReason ? flags.boundarySkipReason : "(none)") << "\n\n";

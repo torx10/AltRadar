@@ -84,66 +84,13 @@ inline const char* TerrainRenderStyleName(TerrainRenderStyle style) {
     }
 }
 
-enum class TerrainBoundaryQualityMode : int {
-    Off = 0,
-    Low = 1,
-    Medium = 2,
-    High = 3,
-    Unlimited = 4,
-};
 
-inline const char* TerrainBoundaryQualityModeName(TerrainBoundaryQualityMode mode) {
-    switch (mode) {
-        case TerrainBoundaryQualityMode::Off: return "Off";
-        case TerrainBoundaryQualityMode::Low: return "Low";
-        case TerrainBoundaryQualityMode::Medium: return "Medium";
-        case TerrainBoundaryQualityMode::High: return "High";
-        case TerrainBoundaryQualityMode::Unlimited: return "Unlimited / Debug";
-        default: return "Medium";
-    }
-}
 
-enum class TerrainBoundaryRenderMode : int {
-    CachedTexture = 0,
-    VectorLinesDebug = 1,
-    Off = 2,
-};
-
-inline const char* TerrainBoundaryRenderModeName(TerrainBoundaryRenderMode mode) {
-    switch (mode) {
-        case TerrainBoundaryRenderMode::VectorLinesDebug: return "Vector Lines / Debug";
-        case TerrainBoundaryRenderMode::Off: return "Off";
-        default: return "Cached Texture / Rasterized Edges";
-    }
-}
-
-enum class DotMatrixRenderMode : int {
-    CachedTexture = 0,
-    VectorDotsDebug = 1,
-};
-
-inline const char* DotMatrixRenderModeName(DotMatrixRenderMode mode) {
-    switch (mode) {
-        case DotMatrixRenderMode::VectorDotsDebug: return "Vector Dots / Debug";
-        default: return "Cached Texture / Rasterized Dots";
-    }
-}
 
 inline int SanitizeBoundaryEdgeThickness(int thickness) {
     return std::clamp(thickness, 1, 3);
 }
 
-enum class TerrainBoundaryScopeMode : int {
-    VisibleMapBudgeted = 0,
-    NearPlayerOnly = 1,
-};
-
-inline const char* TerrainBoundaryScopeModeName(TerrainBoundaryScopeMode mode) {
-    switch (mode) {
-        case TerrainBoundaryScopeMode::NearPlayerOnly: return "Near Player Only";
-        default: return "Visible Map / Budgeted";
-    }
-}
 
 enum class MapLayerProjectionMode : int {
     NativeSdk = 0,
@@ -181,15 +128,6 @@ struct RadarConfig {
     bool  DrawMiniMapEntities = true;
     bool  ShowBoundaryEdges = false;
     int   WalkableMapBorderThickness = 1;
-    // The terrain draws from cached textures. The other render modes were debug experiments; they
-    // are no longer loaded from settings (a value saved while debugging stayed in force unseen).
-    // shortcut: the vector-line and per-dot code paths are still there, unreachable; delete them
-    // with the next renderer change.
-    DotMatrixRenderMode       DotRenderMode = DotMatrixRenderMode::CachedTexture;
-    TerrainBoundaryRenderMode  BoundaryRenderMode = TerrainBoundaryRenderMode::CachedTexture;
-    TerrainBoundaryQualityMode BoundaryQuality = TerrainBoundaryQualityMode::Medium;
-    TerrainBoundaryScopeMode   BoundaryScope = TerrainBoundaryScopeMode::VisibleMapBudgeted;
-    float BoundaryNearPlayerRadius = 500.f;
     TerrainRenderStyle TerrainStyle = TerrainRenderStyle::Texture;
     TerrainTextureAlignmentMode TerrainAlignment = TerrainTextureAlignmentMode::CellCentered;
     TerrainProjectionHeightMode TerrainHeightMode = TerrainProjectionHeightMode::Legacy;
@@ -295,9 +233,8 @@ struct RadarConfig {
         DrawMiniMapEntities = j.value("DrawMiniMapEntities", DrawMiniMapEntities);
         const int loadedBoundaryThickness =
             j.value("WalkableMapBorderThickness", WalkableMapBorderThickness);
-        // Only for the old way of switching edges off (render mode Off) below; the modes stay at their defaults.
-        const bool legacyBoundaryOff =
-            j.value("BoundaryRenderMode", 0) == static_cast<int>(TerrainBoundaryRenderMode::Off);
+        // Old settings switched edges off with BoundaryRenderMode 2 (the render modes are gone).
+        const bool legacyBoundaryOff = j.value("BoundaryRenderMode", 0) == 2;
         const bool legacyBoundaryEnabled = loadedBoundaryThickness > 0
                                            && !legacyBoundaryOff;
         ShowBoundaryEdges = j.value("ShowBoundaryEdges", legacyBoundaryEnabled);

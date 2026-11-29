@@ -144,15 +144,12 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     own.Load(pluginDir);
     assert(own.PathHidePanels == "map_control");
 
-    // render modes once set in the old debug tools no longer load; edges off stays off
+    // old debug render settings load without effect; edges switched off the old way stay off
     WriteRaw(pluginDir / "config" / "settings.json",
              R"({"BoundaryRenderMode": 1, "DotRenderMode": 1, "BoundaryQuality": 4, "EnableDrawDebug": true,
                  "EnablePerfTimingCapture": true})");
     RadarConfig debugged;
     debugged.Load(pluginDir);
-    assert(debugged.BoundaryRenderMode == RadarData::TerrainBoundaryRenderMode::CachedTexture);
-    assert(debugged.DotRenderMode == RadarData::DotMatrixRenderMode::CachedTexture);
-    assert(debugged.BoundaryQuality == RadarData::TerrainBoundaryQualityMode::Medium);
     assert(!debugged.EnablePerfTimingCapture && debugged.ShowBoundaryEdges);
     WriteRaw(pluginDir / "config" / "settings.json", R"({"BoundaryRenderMode": 2})");
     RadarConfig edgesOff;

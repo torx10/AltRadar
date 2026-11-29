@@ -37,8 +37,6 @@ struct AreaCacheState {
         bool heavyRebuildThisFrame = false;
         bool skipOptionalDetailThisFrame = false;
         bool skippedTerrainTextureBuildThisFrame = false;
-        bool skippedBoundaryLinesThisFrame = false;
-        bool skippedDotMatrixThisFrame = false;
         bool skippedPoiEdgeIndicatorsThisFrame = false;
         const char* optionalDetailSkipReason = nullptr;
 
@@ -46,8 +44,6 @@ struct AreaCacheState {
             heavyRebuildThisFrame = false;
             skipOptionalDetailThisFrame = false;
             skippedTerrainTextureBuildThisFrame = false;
-            skippedBoundaryLinesThisFrame = false;
-            skippedDotMatrixThisFrame = false;
             skippedPoiEdgeIndicatorsThisFrame = false;
             optionalDetailSkipReason = nullptr;
         }

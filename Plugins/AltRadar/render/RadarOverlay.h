@@ -39,23 +39,6 @@ struct TerrainAnchorDelta {
     bool   valid = false;
 };
 
-struct TerrainDetailDrawStats {
-    int  total = 0;
-    int  eligible = 0;
-    int  drawn = 0;
-    int  culled = 0;
-    int  culledProjectionFailed = 0;
-    int  culledOutsideSurface = 0;
-    int  culledBudget = 0;
-    bool budgetHit = false;
-    bool timeBudgetHit = false;
-    int  effectiveStep = 1;
-    int  stride = 1;
-    int  targetDrawCount = 0;
-    double timeBudgetMs = 0.0;
-    bool adaptiveSamplingActive = false;
-};
-
 struct TerrainTextureDrawStats {
     bool  submitted = false;
     const char* skippedReason = nullptr;
@@ -220,26 +203,6 @@ private:
     }
 };
 
-inline int ResolveBoundaryTargetDrawCount(RadarData::TerrainBoundaryQualityMode mode) {
-    switch (mode) {
-        case RadarData::TerrainBoundaryQualityMode::Off: return 0;
-        case RadarData::TerrainBoundaryQualityMode::Low: return 1500;
-        case RadarData::TerrainBoundaryQualityMode::Medium: return 3000;
-        case RadarData::TerrainBoundaryQualityMode::High: return 6000;
-        case RadarData::TerrainBoundaryQualityMode::Unlimited: return 0;
-        default: return 3000;
-    }
-}
-
-inline double ResolveBoundaryTimeBudgetMs(RadarData::TerrainBoundaryQualityMode mode) {
-    switch (mode) {
-        case RadarData::TerrainBoundaryQualityMode::Low: return 2.0;
-        case RadarData::TerrainBoundaryQualityMode::Medium: return 4.0;
-        case RadarData::TerrainBoundaryQualityMode::High: return 8.0;
-        default: return 0.0;
-    }
-}
-
 inline TerrainGridExtents ResolveTerrainGridExtents(const RadarData::RadarConfig& cfg,
                                                     const TerrainTexture& terrain) {
     (void)cfg;
@@ -251,22 +214,12 @@ inline TerrainGridExtents ResolveTerrainGridExtents(const RadarData::RadarConfig
     return extents;
 }
 
-inline bool UsesTextureTerrain(const RadarData::RadarConfig& cfg) {
-    const auto effectiveDotMode = cfg.DotRenderMode;
-    return cfg.TerrainStyle == RadarData::TerrainRenderStyle::Texture
-           || cfg.TerrainStyle == RadarData::TerrainRenderStyle::TextureAndDotMatrix
-           || (cfg.TerrainStyle == RadarData::TerrainRenderStyle::DotMatrix
-               && effectiveDotMode == RadarData::DotMatrixRenderMode::CachedTexture);
-}
+// Every terrain style draws from the cached texture (dots are rasterised into it).
+inline bool UsesTextureTerrain(const RadarData::RadarConfig&) { return true; }
 
 inline bool UsesDotMatrixTerrain(const RadarData::RadarConfig& cfg) {
     return cfg.TerrainStyle == RadarData::TerrainRenderStyle::DotMatrix
            || cfg.TerrainStyle == RadarData::TerrainRenderStyle::TextureAndDotMatrix;
-}
-
-inline bool UsesTerrainBoundaryLines(const RadarData::RadarConfig& cfg) {
-    return UsesTextureTerrain(cfg) && cfg.ShowBoundaryEdges && cfg.WalkableMapBorderThickness > 0
-           && cfg.BoundaryRenderMode == RadarData::TerrainBoundaryRenderMode::VectorLinesDebug;
 }
 
 inline ImU32 RuneshapeSdkColorToImU32(uint32_t color) {
@@ -446,46 +399,6 @@ inline void ApplyTerrainAnchorDelta(const TerrainAnchorDelta* anchor, float& sx,
     sy += anchor->delta.y;
 }
 
-inline ProjectedScreen ProjectPlayerMarkerScreen(PluginSDK::Context* ctx,
-                                                 const PluginSDK::Snapshot& snap,
-                                                 bool useLargeMap) {
-    if (!snap.Player.IsValid) return {};
-    if (useLargeMap)
-        return ProjectGridToLargeMapScreen(ctx, snap, snap.Player.GridPositionX,
-                                           snap.Player.GridPositionY, snap.Player.TerrainHeight);
-    return ProjectEntityToMiniMapScreen(ctx, snap, snap.Player.GridPositionX,
-                                        snap.Player.GridPositionY, snap.Player.TerrainHeight);
-}
-
-inline TerrainAnchorDelta ComputeTerrainPlayerAnchorDelta(PluginSDK::Context* ctx,
-                                                          const PluginSDK::Snapshot& snap,
-                                                          const RadarData::RadarConfig& cfg,
-                                                          bool useLargeMap, int gridWidth,
-                                                          int gridHeight) {
-    TerrainAnchorDelta out;
-    if (!ctx || !snap.Player.IsValid
-        || cfg.TerrainHeightMode != RadarData::TerrainProjectionHeightMode::FlatPlayerAnchored)
-        return out;
-
-    const auto normalPlayer = ProjectPlayerMarkerScreen(ctx, snap, useLargeMap);
-    if (!normalPlayer.valid) return out;
-
-    float flatSx = 0.f;
-    float flatSy = 0.f;
-    const bool flatProjected =
-        ProjectTerrainWithSdk(ctx, snap, useLargeMap, snap.Player.GridPositionX,
-                              snap.Player.GridPositionY,
-                              ResolveTerrainProjectionZ(ctx, cfg, gridWidth, gridHeight,
-                                                        snap.Player.GridPositionX,
-                                                        snap.Player.GridPositionY),
-                              flatSx, flatSy);
-    if (!flatProjected) return out;
-
-    out.delta = ImVec2(normalPlayer.sx - flatSx, normalPlayer.sy - flatSy);
-    out.valid = true;
-    return out;
-}
-
 inline bool ProjectTerrainGridCorner(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
                                      const RadarData::RadarConfig& cfg, bool useLargeMap,
                                      int gridWidth, int gridHeight, float gx, float gy, float& sx,
@@ -508,23 +421,6 @@ inline bool ProjectTerrainGridCorner(PluginSDK::Context* ctx, const PluginSDK::S
         || largeMapProj->mode == RadarData::MapLayerProjectionMode::NativeSdk)
         ApplyTerrainAnchorDelta(anchor, sx, sy);
     return true;
-}
-
-inline bool ProjectTerrainMiniMapCornerSafe(PluginSDK::Context* ctx,
-                                            const PluginSDK::Snapshot& snap,
-                                            const RadarData::RadarConfig& cfg, int gridWidth,
-                                            int gridHeight, float gx, float gy, float& sx, float& sy,
-                                            const TerrainAnchorDelta* anchor = nullptr) {
-    return ProjectTerrainGridCorner(ctx, snap, cfg, false, gridWidth, gridHeight, gx, gy, sx, sy,
-                                    anchor);
-}
-
-inline float TerrainBoundaryGridX(const TerrainGridExtents& extents, int cellX) {
-    return extents.gxMin + static_cast<float>(cellX);
-}
-
-inline float TerrainBoundaryGridY(const TerrainGridExtents& extents, int cellY) {
-    return extents.gyMin + static_cast<float>(cellY);
 }
 
 struct ProjectedTerrainVertex {
@@ -669,231 +565,6 @@ inline void DrawTerrainLargeMap(ImDrawList* dl, PluginSDK::Context* ctx,
 
     if (stats && !stats->submitted && !stats->skippedReason)
         stats->skippedReason = "no valid projected terrain quads";
-}
-
-inline void DrawTerrainDotMatrix(ImDrawList* dl, PluginSDK::Context* ctx,
-                                 const PluginSDK::Snapshot& snap,
-                                 const WalkableBake& walkable,
-                                 const RadarData::RadarConfig& cfg, bool useLargeMap,
-                                 const MapLayerProjection* largeMapProj = nullptr,
-                                 TerrainDetailDrawStats* stats = nullptr) {
-    if (!dl || !ctx || !walkable.valid || walkable.width <= 0 || walkable.height <= 0
-        || walkable.walkableMask.empty())
-        return;
-
-    const ImU32 fillColor =
-        ImGui::ColorConvertFloat4ToU32(cfg.DotMatrixFillColor);
-
-    const int step = std::max(1, cfg.DotCellStep);
-    constexpr int kMaxDotProjectedCandidates = 40000;
-    constexpr int kMaxDotDrawBudget = 18000;
-    int effectiveStep = step;
-    if (useLargeMap) {
-        const double estimated = static_cast<double>(std::max(1, walkable.walkableCellCount))
-                                 / static_cast<double>(step * step);
-        if (estimated > kMaxDotProjectedCandidates) {
-            const double ratio = estimated / static_cast<double>(kMaxDotProjectedCandidates);
-            effectiveStep = step * std::max(1, static_cast<int>(std::ceil(std::sqrt(ratio))));
-        }
-    }
-    if (stats) {
-        stats->effectiveStep = effectiveStep;
-        stats->adaptiveSamplingActive = effectiveStep != step;
-    }
-    const float halfSize = std::clamp(cfg.DotSize, 0.5f, 6.0f);
-    const bool useAnchor = !useLargeMap;
-    const TerrainAnchorDelta anchor =
-        useAnchor ? ComputeTerrainPlayerAnchorDelta(ctx, snap, cfg, useLargeMap, walkable.width,
-                                                    walkable.height)
-                  : TerrainAnchorDelta{};
-
-    for (int gy = 0; gy < walkable.height; gy += effectiveStep) {
-        for (int gx = 0; gx < walkable.width; gx += effectiveStep) {
-            const size_t idx = static_cast<size_t>(gy) * static_cast<size_t>(walkable.width)
-                             + static_cast<size_t>(gx);
-            if (idx >= walkable.walkableMask.size() || walkable.walkableMask[idx] == 0) continue;
-            if (stats) ++stats->total;
-
-            float sx = 0.f;
-            float sy = 0.f;
-            const bool projected =
-                useLargeMap
-                    ? ProjectTerrainGridCorner(ctx, snap, cfg, true, walkable.width,
-                                               walkable.height, static_cast<float>(gx),
-                                               static_cast<float>(gy), sx, sy,
-                                               useAnchor ? &anchor : nullptr, largeMapProj)
-                    : ProjectTerrainMiniMapCornerSafe(ctx, snap, cfg, walkable.width,
-                                                      walkable.height, static_cast<float>(gx),
-                                                      static_cast<float>(gy), sx, sy,
-                                                      useAnchor ? &anchor : nullptr);
-            if (!projected) {
-                if (stats) {
-                    ++stats->culled;
-                    ++stats->culledProjectionFailed;
-                }
-                continue;
-            }
-
-            if (useLargeMap) {
-                if (!IsInsideMapRect(snap.LargeMap, sx, sy, 18.f)) {
-                    if (stats) {
-                        ++stats->culled;
-                        ++stats->culledOutsideSurface;
-                    }
-                    continue;
-                }
-            } else if (!IsOnMinimapSurface(ctx, snap.MiniMap, sx, sy, 10.f)) {
-                if (stats) {
-                    ++stats->culled;
-                    ++stats->culledOutsideSurface;
-                }
-                continue;
-            }
-
-            if (stats) ++stats->eligible;
-
-            if (stats && stats->drawn >= kMaxDotDrawBudget) {
-                stats->budgetHit = true;
-                ++stats->culledBudget;
-                return;
-            }
-
-            dl->AddRectFilled(ImVec2(sx - halfSize, sy - halfSize),
-                              ImVec2(sx + halfSize, sy + halfSize), fillColor);
-            if (stats) ++stats->drawn;
-        }
-    }
-}
-
-inline void DrawTerrainBoundaryLines(ImDrawList* dl, PluginSDK::Context* ctx,
-                                     const PluginSDK::Snapshot& snap,
-                                     const WalkableBake& walkable,
-                                     const RadarData::RadarConfig& cfg, bool useLargeMap,
-                                     const MapLayerProjection* largeMapProj = nullptr,
-                                     TerrainDetailDrawStats* stats = nullptr) {
-    if (!dl || !ctx || !walkable.valid || walkable.boundarySegments.empty()) return;
-    const int targetDrawCount = ResolveBoundaryTargetDrawCount(cfg.BoundaryQuality);
-    const double timeBudgetMs = ResolveBoundaryTimeBudgetMs(cfg.BoundaryQuality);
-    if (stats) {
-        stats->targetDrawCount = targetDrawCount;
-        stats->timeBudgetMs = timeBudgetMs;
-    }
-    if (cfg.BoundaryQuality == RadarData::TerrainBoundaryQualityMode::Off) return;
-
-    TerrainTexture terrainView;
-    const TerrainGridExtents extents = ResolveTerrainGridExtents(cfg, terrainView);
-    const ImU32 lineColor = ImGui::ColorConvertFloat4ToU32(cfg.TextureWallEdgeColor);
-    const float thickness = std::clamp(static_cast<float>(cfg.WalkableMapBorderThickness), 1.0f, 3.0f);
-    const bool useAnchor = !useLargeMap;
-    const TerrainAnchorDelta anchor =
-        useAnchor ? ComputeTerrainPlayerAnchorDelta(ctx, snap, cfg, useLargeMap, walkable.width,
-                                                    walkable.height)
-                  : TerrainAnchorDelta{};
-    const int stride = (targetDrawCount > 0 && !walkable.boundarySegments.empty())
-                           ? std::max(1, static_cast<int>(std::ceil(
-                                 static_cast<double>(walkable.boundarySegments.size())
-                                 / static_cast<double>(targetDrawCount))))
-                           : 1;
-    if (stats) stats->stride = stride;
-    const auto boundaryStart = std::chrono::steady_clock::now();
-
-    for (size_t segmentIndex = 0; segmentIndex < walkable.boundarySegments.size(); ++segmentIndex) {
-        const auto& segment = walkable.boundarySegments[segmentIndex];
-        if (stats) ++stats->total;
-        if (cfg.BoundaryScope == RadarData::TerrainBoundaryScopeMode::NearPlayerOnly
-            && snap.Player.IsValid) {
-            const float midX = (static_cast<float>(segment.x0) + static_cast<float>(segment.x1)) * 0.5f;
-            const float midY = (static_cast<float>(segment.y0) + static_cast<float>(segment.y1)) * 0.5f;
-            const float dx = midX - snap.Player.GridPositionX;
-            const float dy = midY - snap.Player.GridPositionY;
-            if ((dx * dx + dy * dy) > (cfg.BoundaryNearPlayerRadius * cfg.BoundaryNearPlayerRadius)) {
-                if (stats) {
-                    ++stats->culled;
-                    ++stats->culledOutsideSurface;
-                }
-                continue;
-            }
-        }
-        if (stride > 1 && (static_cast<int>(segmentIndex) % stride) != 0) {
-            if (stats) ++stats->culled;
-            continue;
-        }
-        const float gx0 = TerrainBoundaryGridX(extents, segment.x0);
-        const float gy0 = TerrainBoundaryGridY(extents, segment.y0);
-        const float gx1 = TerrainBoundaryGridX(extents, segment.x1);
-        const float gy1 = TerrainBoundaryGridY(extents, segment.y1);
-
-        float sx0 = 0.f, sy0 = 0.f;
-        float sx1 = 0.f, sy1 = 0.f;
-        const bool ok0 =
-            useLargeMap ? ProjectTerrainGridCorner(ctx, snap, cfg, true, walkable.width,
-                                                   walkable.height, gx0, gy0, sx0, sy0,
-                                                   useAnchor ? &anchor : nullptr, largeMapProj)
-                        : ProjectTerrainMiniMapCornerSafe(ctx, snap, cfg, walkable.width,
-                                                          walkable.height, gx0, gy0, sx0, sy0,
-                                                          useAnchor ? &anchor : nullptr);
-        const bool ok1 =
-            useLargeMap ? ProjectTerrainGridCorner(ctx, snap, cfg, true, walkable.width,
-                                                   walkable.height, gx1, gy1, sx1, sy1,
-                                                   useAnchor ? &anchor : nullptr, largeMapProj)
-                        : ProjectTerrainMiniMapCornerSafe(ctx, snap, cfg, walkable.width,
-                                                          walkable.height, gx1, gy1, sx1, sy1,
-                                                          useAnchor ? &anchor : nullptr);
-        if (!ok0 || !ok1) {
-            if (stats) {
-                ++stats->culled;
-                ++stats->culledProjectionFailed;
-            }
-            continue;
-        }
-
-        if (stats) ++stats->eligible;
-
-        if (useLargeMap) {
-            if (stats && timeBudgetMs > 0.0 && (stats->drawn % 128) == 0 && stats->drawn > 0) {
-                const double elapsedMs = std::chrono::duration<double, std::milli>(
-                                             std::chrono::steady_clock::now() - boundaryStart)
-                                             .count();
-                if (elapsedMs >= timeBudgetMs) {
-                    stats->budgetHit = true;
-                    stats->timeBudgetHit = true;
-                    ++stats->culledBudget;
-                    return;
-                }
-            }
-            dl->AddLine(ImVec2(sx0, sy0), ImVec2(sx1, sy1), lineColor, thickness);
-            if (stats) ++stats->drawn;
-            continue;
-        }
-
-        const ImVec2 p0(sx0, sy0);
-        const ImVec2 p1(sx1, sy1);
-        const ImVec2 mid((sx0 + sx1) * 0.5f, (sy0 + sy1) * 0.5f);
-        if (!IsOnMinimapSurface(ctx, snap.MiniMap, p0.x, p0.y, 4.f)
-            && !IsOnMinimapSurface(ctx, snap.MiniMap, p1.x, p1.y, 4.f)
-            && !IsOnMinimapSurface(ctx, snap.MiniMap, mid.x, mid.y, 4.f)) {
-            if (stats) {
-                ++stats->culled;
-                ++stats->culledOutsideSurface;
-            }
-            continue;
-        }
-
-        if (stats && timeBudgetMs > 0.0 && (stats->drawn % 128) == 0 && stats->drawn > 0) {
-            const double elapsedMs = std::chrono::duration<double, std::milli>(
-                                         std::chrono::steady_clock::now() - boundaryStart)
-                                         .count();
-            if (elapsedMs >= timeBudgetMs) {
-                stats->budgetHit = true;
-                stats->timeBudgetHit = true;
-                ++stats->culledBudget;
-                return;
-            }
-        }
-
-        dl->AddLine(p0, p1, lineColor, thickness);
-        if (stats) ++stats->drawn;
-    }
 }
 
 class RadarOverlay {
@@ -1231,16 +902,7 @@ public:
         RadarPerf::OverlayPerfTiming::FrameFlags frameFlags{};
         frameFlags.mapVisible = mapVisible;
         frameFlags.perfTimingCaptureEnabled = cfg.EnablePerfTimingCapture;
-        const auto effectiveDotMode = cfg.DotRenderMode;
-        frameFlags.dotRenderMode = UsesDotMatrixTerrain(cfg)
-                                       ? RadarData::DotMatrixRenderModeName(effectiveDotMode)
-                                       : "Disabled";
         frameFlags.dotUserCellStep = cfg.DotCellStep;
-        frameFlags.dotEffectiveCellStep = cfg.DotCellStep;
-        frameFlags.boundaryRenderMode = RadarData::TerrainBoundaryRenderModeName(cfg.BoundaryRenderMode);
-        frameFlags.boundaryQualityMode = RadarData::TerrainBoundaryQualityModeName(cfg.BoundaryQuality);
-        frameFlags.boundaryScopeMode = RadarData::TerrainBoundaryScopeModeName(cfg.BoundaryScope);
-        frameFlags.boundaryStride = 1;
         perf.BeginFrame(perfCaptureEnabled, frameFlags);
         if (!mapVisible) {
             mapWasVisible = false;
@@ -1369,8 +1031,6 @@ public:
 
         if (snap.LargeMap.IsVisible) {
             bool terrainReady = false;
-            TerrainDetailDrawStats dotStats;
-            TerrainDetailDrawStats boundaryStats;
             bool boundaryTextureRebuilt = false;
             double boundaryTextureBuildMs = 0.0;
             bool dotTextureRebuilt = false;
@@ -1392,11 +1052,8 @@ public:
                                                       snap.AreaChangeCounter, walkable.Data());
                     boundaryTextureRebuilt = !textureWasCurrent && terrainReady
                                              && cfg.ShowBoundaryEdges
-                                             && cfg.BoundaryRenderMode == RadarData::TerrainBoundaryRenderMode::CachedTexture
                                              && cfg.WalkableMapBorderThickness > 0;
-                    dotTextureRebuilt = !textureWasCurrent && terrainReady
-                                        && effectiveDotMode == RadarData::DotMatrixRenderMode::CachedTexture
-                                        && UsesDotMatrixTerrain(cfg);
+                    dotTextureRebuilt = !textureWasCurrent && terrainReady && UsesDotMatrixTerrain(cfg);
                     boundaryTextureBuildMs = std::chrono::duration<double, std::milli>(
                                                  std::chrono::steady_clock::now() - textureBuildStart)
                                                  .count();
@@ -1417,80 +1074,15 @@ public:
             } else {
                 DrawTerrainLargeMap(dl, ctx, snap, terrain, cfg, largeMapProj, &terrainDrawStats);
             }
-            if (cfg.DrawWalkableMap && UsesDotMatrixTerrain(cfg)
-                && effectiveDotMode == RadarData::DotMatrixRenderMode::VectorDotsDebug) {
-                if (cache.frameSafety.skipOptionalDetailThisFrame) {
-                    cache.frameSafety.skippedDotMatrixThisFrame = true;
-                    perf.flags.dotSkipReason = cache.frameSafety.optionalDetailSkipReason;
-                    perf.MarkSkipped(RadarPerf::OverlayPerfTiming::Section::DotMatrixDraw);
-                } else {
-                    const auto dotStart = std::chrono::steady_clock::now();
-                    DrawTerrainDotMatrix(dl, ctx, snap, cache.walkable, cfg, true, &largeMapProj,
-                                         &dotStats);
-                    perf.Record(RadarPerf::OverlayPerfTiming::Section::DotMatrixDraw,
-                                std::chrono::duration<double, std::milli>(
-                                    std::chrono::steady_clock::now() - dotStart)
-                                    .count(),
-                                true);
-                }
-            } else {
-                perf.flags.dotSkipReason = !UsesDotMatrixTerrain(cfg) ? "disabled setting"
-                                          : (effectiveDotMode == RadarData::DotMatrixRenderMode::CachedTexture
-                                                  ? "cached texture mode"
-                                                  : "disabled setting");
-                perf.MarkSkipped(RadarPerf::OverlayPerfTiming::Section::DotMatrixDraw);
-            }
-            if (cfg.DrawWalkableMap && UsesTerrainBoundaryLines(cfg)) {
-                if (cache.frameSafety.skipOptionalDetailThisFrame) {
-                    cache.frameSafety.skippedBoundaryLinesThisFrame = true;
-                    perf.flags.boundarySkipReason = cache.frameSafety.optionalDetailSkipReason;
-                    perf.MarkSkipped(RadarPerf::OverlayPerfTiming::Section::BoundaryLinesDraw);
-                } else {
-                    const auto boundaryStart = std::chrono::steady_clock::now();
-                    DrawTerrainBoundaryLines(dl, ctx, snap, cache.walkable, cfg, true,
-                                             &largeMapProj, &boundaryStats);
-                    perf.Record(RadarPerf::OverlayPerfTiming::Section::BoundaryLinesDraw,
-                                std::chrono::duration<double, std::milli>(
-                                    std::chrono::steady_clock::now() - boundaryStart)
-                                    .count(),
-                                true);
-                }
-            } else {
-                perf.flags.boundarySkipReason = cfg.BoundaryRenderMode == RadarData::TerrainBoundaryRenderMode::Off
-                                                    ? "disabled render mode"
-                                                    : "cached texture mode";
-                perf.MarkSkipped(RadarPerf::OverlayPerfTiming::Section::BoundaryLinesDraw);
-            }
-            const int effectiveCachedDotCount = (effectiveDotMode == RadarData::DotMatrixRenderMode::CachedTexture
-                                                 && UsesDotMatrixTerrain(cfg))
+            const int effectiveCachedDotCount = UsesDotMatrixTerrain(cfg)
                                                     ? (cache.walkable.walkableCellCount
                                                        / std::max(1, cfg.DotCellStep * cfg.DotCellStep))
                                                     : 0;
-            perf.flags.dotCandidatesTotal = dotStats.total > 0 ? dotStats.total : effectiveCachedDotCount;
+            perf.flags.dotCandidatesTotal = effectiveCachedDotCount;
             perf.flags.dotUserCellStep = cfg.DotCellStep;
-            perf.flags.dotEffectiveCellStep = dotStats.effectiveStep > 0 ? dotStats.effectiveStep
-                                                                          : cfg.DotCellStep;
-            perf.flags.dotAdaptiveSamplingActive = dotStats.adaptiveSamplingActive;
-            perf.flags.dotCandidatesDrawn = dotStats.drawn > 0 ? dotStats.drawn : effectiveCachedDotCount;
             perf.flags.dotMatrixDotsRasterized = effectiveCachedDotCount;
             perf.flags.dotTextureRebuilt = dotTextureRebuilt;
             perf.flags.dotTextureBuildMs = dotTextureBuildMs;
-            perf.flags.dotVectorDotsDrawn = dotStats.drawn;
-            perf.flags.dotVectorDotsCulled = dotStats.culled;
-            perf.flags.dotCandidatesCulled = dotStats.culled;
-            perf.flags.dotCullProjectionFailed = dotStats.culledProjectionFailed;
-            perf.flags.dotCullOutsideSurface = dotStats.culledOutsideSurface;
-            perf.flags.dotCullBudget = dotStats.culledBudget;
-            perf.flags.dotBudgetHit = dotStats.budgetHit;
-            perf.flags.boundaryTargetDrawCount = boundaryStats.targetDrawCount;
-            perf.flags.boundarySegmentsTotal = boundaryStats.total;
-            perf.flags.boundarySegmentsEligible = boundaryStats.eligible;
-            perf.flags.boundarySegmentsDrawn = boundaryStats.drawn;
-            perf.flags.boundarySegmentsCulled = boundaryStats.culled;
-            perf.flags.boundaryStride = boundaryStats.stride;
-            perf.flags.boundaryBudgetHit = boundaryStats.budgetHit;
-            perf.flags.boundaryTimeBudgetHit = boundaryStats.timeBudgetHit;
-            perf.flags.boundaryTimeBudgetMs = boundaryStats.timeBudgetMs;
             const auto& terrainDebug = terrain.LastDebug();
             perf.flags.terrainTextureBuildCalled = terrainDebug.buildCalled;
             perf.flags.terrainTextureWidth = terrainDebug.width;
@@ -1507,9 +1099,7 @@ public:
             perf.flags.terrainTextureDrawRectMinY = terrainDrawStats.minY;
             perf.flags.terrainTextureDrawRectMaxX = terrainDrawStats.maxX;
             perf.flags.terrainTextureDrawRectMaxY = terrainDrawStats.maxY;
-            if (cfg.ShowBoundaryEdges
-                && cfg.BoundaryRenderMode == RadarData::TerrainBoundaryRenderMode::CachedTexture
-                && cfg.WalkableMapBorderThickness > 0) {
+            if (cfg.ShowBoundaryEdges && cfg.WalkableMapBorderThickness > 0) {
                 perf.flags.boundarySegmentsRasterized = static_cast<int>(cache.walkable.boundarySegments.size());
                 perf.flags.boundaryTextureRebuilt = boundaryTextureRebuilt;
                 perf.flags.boundaryTextureBuildMs = boundaryTextureBuildMs;
