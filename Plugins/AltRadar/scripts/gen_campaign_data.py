@@ -13,6 +13,32 @@ import re
 import sys
 
 CHAPTERS = ['act1', 'act2', 'act3', 'act4', 'interludes']
+
+# Steps the quest flags mark done (any of the flags), checked against a character that finished
+# Act 1. Bosses and rewards the flags name; the end-of-act talks end with The Hooded One, whose flag
+# the game itself requires before "Travel East". Candlemass is left out: two Ogham Manor boss flags
+# exist and which is his is not known.
+DONE_FLAGS = {
+    'act1.riverbank.defeat-bloated-miller': ['MillerDefeated'],
+    'act1.clearfell.defeat-beira': ['G1_2UrchinHagBossKilled'],
+    'act1.mud-burrow.defeat-devourer': ['G1_3MudBurrowerHeadBossKilled', 'MudBurrowerQuestDefeatedMudBurrower'],
+    'act1.grelwood.defeat-gerung': ['BrambleBossKilled'],
+    'act1.grelwood.open-cauldron-hut': ['WitchCauldronLifeFlaskAcquired'],
+    'act1.red-vale.activate-rust-obelisks': ['TreeOfSoulsRedValeAllRunesPickedUp'],
+    'act1.red-vale.defeat-rust-king': ['G1_5TheRustKingBossKilled'],
+    'act1.grim-tangle.defeat-ervig': ['GrimTangleBossKilled'],
+    'act1.praetor-mausoleum.defeat-draven': ['G1_8HusbandMonsterKilled'],
+    'act1.consort-tomb.defeat-asinia': ['G1_9WifeMonsterKilled'],
+    'act1.cemetery.defeat-lachlann': ['G1_7_2BitterGuyBossKilled', 'BitterGuyDestroyed'],
+    'act1.hunting-grounds.defeat-crowbell': ['G1_11CrowbellBossKilled'],
+    'act1.freythorn.defeat-king-in-mists': ['CanopyQuestBossDefeated'],
+    'act1.freythorn.cleanse-ominous-altars': ['OminousAltarsQuestRewardTaken'],
+    'act1.ogham-farmlands.open-lute-box': ['UnaLuteQuestDeliveredLute'],
+    'act1.ogham-village.defeat-executioner': ['G1_13_2ExecutionerBossKilled', 'ExecutionerSlain'],
+    'act1.ogham-manor.defeat-geonor': ['IronCountKilled'],
+    'act1.clearfell-town.collect-end-rewards': ['HoodedOneEndOfActGossipSeen'],
+    'act1.clearfell-town.follow-beast-trail': ['HoodedOneEndOfActGossipSeen'],
+}
 KINDS = {None: 'None', 'Npc': 'Npc', 'QuestObject': 'QuestObject', 'Boss': 'Boss',
          'AreaTransition': 'AreaTransition', 'WaypointIcon': 'Waypoint', 'NonSpatial': 'NonSpatial'}
 
@@ -55,6 +81,9 @@ def norm(name):
 
 def main(objdir, csvdir, dst):
     areas = list(csv.DictReader(open(f'{csvdir}/WorldAreas.csv', encoding='utf-8')))
+    flag_row = {r['Id']: int(r['rownum']) for r in csv.DictReader(open(f'{csvdir}/QuestFlags.csv', encoding='utf-8'))}
+    for step, names in DONE_FLAGS.items():
+        assert all(n in flag_row for n in names), (step, names)
     nums = lambda s: [int(x) for x in re.findall(r'\d+', s or '')]
     code_of = {int(a['rownum']): a['Id'] for a in areas}
     by_code = {a['Id']: a for a in areas}
@@ -84,7 +113,7 @@ def main(objdir, csvdir, dst):
                 text=fix(o['text']), kind=KINDS.get(t.get('kind'), 'None'), label=fix(t.get('label', '')),
                 globs='|'.join(t.get('metadataGlobs') or []), destination=t.get('destinationAreaCode') or '',
                 boss=completion == 'BossDefeated', rewards=rewards, guidance=fix(t.get('guidance', '')),
-                priority=priority))
+                priority=priority, flags=([flag_row[n] for n in DONE_FLAGS.get(o['id'], [])] + [-1, -1])[:2]))
 
     used = {s['area'] for s in steps} | {s['destination'] for s in steps if s['destination']}
     campaign = [a for a in areas if a['Act'] in ('1', '2', '3', '4', '5', '6') or a['Id'] in used]
@@ -116,6 +145,7 @@ def main(objdir, csvdir, dst):
         '    const char* rewards;',
         '    const char* guidance;',
         '    Priority priority;',
+        '    int doneFlags[2];         // QuestFlags rows that mark it done (any), -1 none',
         '};',
         '',
         'struct Area {',
@@ -133,7 +163,7 @@ def main(objdir, csvdir, dst):
         out.append(f'    {{{cstr(s["id"])}, {s["chapter"]}, {cstr(s["branch"])}, {cstr(s["area"])}, {cstr(s["text"])}, '
                    f'Kind::{s["kind"]}, {cstr(s["label"])}, {cstr(s["globs"])}, {cstr(s["destination"])}, '
                    f'{"true" if s["boss"] else "false"}, {cstr(s["rewards"])}, {cstr(s["guidance"])}, '
-                   f'Priority::{s["priority"]}}},')
+                   f'Priority::{s["priority"]}, {{{s["flags"][0]}, {s["flags"][1]}}}}},')
     out += ['};', '', f'inline constexpr Area kAreas[{len(campaign)}] = {{']
     for a in campaign:
         flag = (nums(a['FlagOnEntered']) or [-1])[0]
@@ -144,6 +174,8 @@ def main(objdir, csvdir, dst):
     out += ['};', '', '} // namespace RadarCampaignData', '']
     open(dst, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
     missing = sorted(c for c in used if c and c not in by_code)
+    unused = sorted(set(DONE_FLAGS) - {s['id'] for s in steps})
+    assert not unused, unused
     print(f'steps={len(steps)} areas={len(campaign)} area-by-name-or-inherited={unresolved} unknown-codes={missing}')
 
 

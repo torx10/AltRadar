@@ -1164,6 +1164,13 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             fighting.push_back(RadarQuest::FlagRow(id));
         const auto stillThere = RadarQuest::AreasLeftBehind(RadarQuest::QuestProgress(fighting));
         assert(std::find(stillThere.begin(), stillThere.end(), "G1_15") == stillThere.end());
+        // And the flags that mark steps done finish the act: the end-of-act talks are behind this
+        // character (the game says "Travel East"), so the guide is at Act 2.
+        auto inReport = [&](int row) { return std::binary_search(report.begin(), report.end(), static_cast<uint32_t>(row)); };
+        assert(TickFlagged(act1, inReport) && !TickFlagged(act1, inReport));
+        assert(IsTicked(act1, "act1.clearfell-town.follow-beast-trail") && IsTicked(act1, "act1.ogham-manor.defeat-geonor"));
+        assert(!IsTicked(act1, "act1.ogham-manor.defeat-candlemass"));  // no flag of its own
+        assert(kSteps[Current(act1, all, false)].chapter == 1);
         Progress townOnly;
         assert(!AdvancePast(townOnly, [](std::string_view a) { return a == "G1_town"; }));
     }

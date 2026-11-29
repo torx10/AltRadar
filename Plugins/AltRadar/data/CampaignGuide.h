@@ -96,6 +96,20 @@ inline bool IsTicked(const Progress& p, std::string_view id) {
     return std::find(p.ticked.begin(), p.ticked.end(), id) != p.ticked.end();
 }
 
+// Steps the quest flags mark done (CampaignData doneFlags) are ticked. Ticks they make stay ticked:
+// Back cannot undo what the quest log says.
+inline bool TickFlagged(Progress& p, const std::function<bool(int row)>& isSet) {
+    bool changed = false;
+    for (const Step& s : kSteps)
+        for (const int row : s.doneFlags)
+            if (row >= 0 && isSet(row) && !IsTicked(p, s.id)) {
+                p.ticked.emplace_back(s.id);
+                changed = true;
+                break;
+            }
+    return changed;
+}
+
 // Done by an area entered further on (forward only), as opposed to a tick.
 // shortcut: a side step behind the area you are in counts as done whether or not you did it (as in
 // other levelling guides); tell them apart once the quest log's own completion list is readable.

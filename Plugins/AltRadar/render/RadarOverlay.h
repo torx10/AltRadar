@@ -953,6 +953,8 @@ public:
             if (code == campaign.area) return true;
             return campaign.usedQuestLog && Entered(code);
         });
+        if (campaign.usedQuestLog)  // steps the quest flags mark done (bosses, rewards, end-of-act talks)
+            changed |= RadarCampaign::TickFlagged(p, [&](int row) { return questLog.Has(static_cast<uint32_t>(row)); });
         if (campaign.usedQuestLog) {  // the areas the main story has moved on from
             const auto left = RadarQuest::AreasLeftBehind(RadarQuest::QuestProgress(log.rows));
             changed |= RadarCampaign::AdvancePast(p, [&](std::string_view code) {
