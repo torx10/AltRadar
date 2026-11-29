@@ -278,6 +278,12 @@ private:
 // Where each quest stands, from a set of flags (immo-poe, Part 3): a step holds when its present
 // flags are all set and its missing flags none; steps run by Order DESCENDING (a quest's last
 // state is Order 0; ties keep table order), and the current step is the LAST one that holds.
+// A step with no present flags never counts: 157 of the 159 in 0.5.5 depend on two condition
+// arrays QuestStates has besides the flags (columns 130 and 146, pointing into a table AltRadar
+// cannot read), so it would otherwise "hold" for every character (an Act 1 character showed the
+// endgame Breach quest in progress, and Finding the Forge would read complete for everyone).
+// shortcut: such a step is skipped, so a quest whose last step only has those conditions shows
+// the step before it; decode columns 130/146 if that ever matters.
 struct QuestStep {
     int quest = -1;
     int current = -1;  // index into states, -1 = not started
@@ -302,6 +308,7 @@ inline std::vector<QuestStep> QuestProgress(const RadarQuestData::Quest* quests,
         step.quest = static_cast<int>(q);
         for (int s : steps) {
             const auto& st = states[s];
+            if (st.presentCount == 0) continue;  // not decidable from the flags (see above)
             bool holds = true;
             for (uint16_t k = 0; holds && k < st.presentCount; ++k) holds = isSet(refs[st.present + k]);
             for (uint16_t k = 0; holds && k < st.missingCount; ++k) holds = !isSet(refs[st.missing + k]);

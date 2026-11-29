@@ -2621,7 +2621,8 @@ inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     }
 
     ImGui::SeparatorText("Check flags");
-    ImGui::TextDisabled("Flags any character past the tutorial has. Set means the read lines up with the game's flag table.");
+    ImGui::TextDisabled("The two tutorial flags are set on any character past its first skill gem and flask; EnteredHideout\n"
+                        "once you have visited a hideout. Set means the read lines up with the game's flag table.");
     for (const char* id : {"CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
         const bool set = overlay.questLog.Has(FlagRow(id));
         ImGui::TextColored(set ? good : ImVec4(0.7f, 0.7f, 0.7f, 1.f), "%s %s", set ? "[set]" : "[not set]", id);
@@ -2662,6 +2663,7 @@ inline void DrawQuestLogTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
             }
             const auto& state = RadarQuestData::kStates[q.current];
             ImGui::TextUnformatted(q.complete ? "Complete" : (*state.message ? state.message : state.text));
+            // Steps with no flag conditions are skipped (QuestProgress), so a finished quest can show its last flag step.
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s\n\nOrder %d, %d step(s) holding", state.text, state.order, q.holding);
         }

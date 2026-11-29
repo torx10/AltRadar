@@ -996,6 +996,19 @@ static void TestQuestLog() {
     assert(std::string_view(RadarQuestData::kStates[miller({2933}).current].message) == "Slay the Bloated Miller");
     assert(std::string_view(RadarQuestData::kStates[miller({2933, 2934, 2890}).current].message) == "Talk to the Blacksmith");
     assert(miller({2933, 2934, 2935, 2936}).complete);
+    // A step with no present flags decides nothing: an Act 1 character's flags start no
+    // endgame quest, and Finding the Forge is not complete for everyone.
+    const State flagless[] = {{0, 0, 0, 0, 0, 0, "done", ""}, {0, 1, 3, 1, 0, 0, "two", ""}};
+    assert(QuestProgress(q, 1, flagless, 2, refs, {}).at(0).current == -1);
+    assert(QuestProgress(q, 1, flagless, 2, refs, {0}).at(0).current == 1);
+    std::vector<uint32_t> act1;  // the in-game report: tutorials, Act 1 up to the Mad Wolf
+    for (const char* id : {"CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "HoodedOneEndOfActGossipSeen"})
+        act1.push_back(FlagRow(id));
+    for (const auto& s : QuestProgress(act1)) {
+        const std::string_view id = RadarQuestData::kQuests[s.quest].id;
+        if (id == "EndgameLeagueBreach" || id == "RenlysTools") assert(s.current == -1);
+        if (id == "TheIronCount") assert(std::string_view(RadarQuestData::kStates[s.current].message) == "Travel East");
+    }
 }
 
 int main() {
