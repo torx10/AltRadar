@@ -1291,6 +1291,7 @@ public:
             perf.flags.terrainTextureDrawSkippedReason = UsesTextureTerrain(cfg)
                                                             ? "cached terrain large-map only"
                                                             : "texture terrain mode disabled";
+            if (cfg.PathInWorld) paths.DrawWorld(dl, ctx, snap, cfg);
             paths.Draw(dl, ctx, snap, cfg, nullptr);
             if (cfg.DrawMiniMapEntities) {
                 const auto entityDrawStart = std::chrono::steady_clock::now();

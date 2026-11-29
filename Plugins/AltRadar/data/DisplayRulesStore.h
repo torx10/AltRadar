@@ -14,7 +14,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 6;
+    static constexpr int kSchemaVersion = 7;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -48,6 +48,9 @@ public:
              "stock.possessed_primal", "stock.possessed_wild", "stock.possessed_sacred", "stock.spirit_touched",
              "stock.free_wisp_vivid", "stock.free_wisp_primal", "stock.free_wisp_wild", "stock.free_wisp_sacred"},
             {}, {}},
+        // Rares with dangerous affixes (PoE2 0.5.5 Mods: rare-only monster mods), ahead of the
+        // generic rarity rules.
+        {7, {"stock.danger_slow", "stock.danger_drain", "stock.danger_immune", "stock.danger_hazard"}, {}, {}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {

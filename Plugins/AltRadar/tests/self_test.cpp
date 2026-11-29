@@ -288,6 +288,23 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     const auto& wildNow = fromV4[IndexOf(fromV4, "stock.wisps_wild")];
     assert(wildNow.matchTerms == std::vector<std::string>{"MiscellaneousObjects/Azmeri/AzmeriResource"});
     assert(wildNow.markerColor.r == 9);
+
+    // A schema-6 file gets the dangerous-rare rules ahead of the rarity rules; the user's own
+    // change to the rare rule stays.
+    const char* const danger[] = {"stock.danger_slow", "stock.danger_drain", "stock.danger_immune", "stock.danger_hazard"};
+    auto v6 = defaults;
+    for (const char* id : danger) v6.erase(v6.begin() + static_cast<std::ptrdiff_t>(IndexOf(v6, id)));
+    v6[IndexOf(v6, "stock.monster_rare")].markerColor = {8, 8, 8, 255};
+    WriteRulesFile(pluginDir, v6, 6);
+    std::vector<DisplayRule> fromV6;
+    DisplayRulesStore::Load(pluginDir, fromV6);
+    for (const char* id : danger) {
+        assert(IndexOf(fromV6, id) != SIZE_MAX);
+        assert(IndexOf(fromV6, id) < IndexOf(fromV6, "stock.poi_monster"));
+        assert(IndexOf(fromV6, id) > IndexOf(fromV6, "stock.possessed_sacred"));
+    }
+    assert(fromV6[IndexOf(fromV6, "stock.monster_rare")].markerColor.r == 8);
+    assert(StockIds(fromV6) == StockIds(defaults));
 }
 
 // Stand-in for PluginSDK::AreaRoom (the SDK header needs Windows).
@@ -514,8 +531,19 @@ static void TestAzmeriSpirits() {
     for (const auto& [mod, want] : mods) assert(firstMonsterRule("Metadata/Monsters/Wolves/Wolf", mod) == want);
     // An ordinary monster reaches none of the spirit rules.
     const auto plain = firstMonsterRule("Metadata/Monsters/Wolves/Wolf", "SomeOtherMod");
-    for (const char* prefix : {"stock.possessed_", "stock.spirit_touched", "stock.free_wisp_", "stock.hide_wisp_daemon"})
+    for (const char* prefix : {"stock.possessed_", "stock.spirit_touched", "stock.free_wisp_", "stock.hide_wisp_daemon",
+                               "stock.danger_"})
         assert(plain.rfind(prefix, 0) != 0);
+    // Rare-only affixes from PoE2 0.5.5 Mods reach the dangerous-rare rules; a possessed rare stays possessed.
+    const std::pair<const char*, const char*> danger[] = {
+        {"MonsterTemporalAura1", "stock.danger_slow"}, {"MonsterHinderAura1", "stock.danger_slow"},
+        {"MonsterPreventRecoveryAura1", "stock.danger_drain"}, {"MonsterManaSiphonAura2", "stock.danger_drain"},
+        {"MonsterFlaskRemovalAura1", "stock.danger_drain"}, {"MonsterProximalTangibilityHidden1", "stock.danger_immune"},
+        {"MonsterImmuneAura2", "stock.danger_immune"}, {"MonsterVolatilePlants2", "stock.danger_hazard"},
+        {"MonsterLightningMirage1", "stock.danger_hazard"}, {"MonsterFrostBeacons1", "stock.danger_hazard"}};
+    for (const auto& [mod, want] : danger) assert(firstMonsterRule("Metadata/Monsters/Wolves/Wolf", mod) == want);
+    for (const char* harmless : {"MonsterFireResistance1", "MonsterIncreasedSpeed1", "MonsterAdditionalProjectiles1"})
+        assert(firstMonsterRule("Metadata/Monsters/Wolves/Wolf", harmless).rfind("stock.danger_", 0) != 0);
     assert(WispKindIndex(".../wisp_doodads/wisp_vodoo_big.ao") == 2 && WispKindIndex("") == 4);
 }
 
@@ -683,6 +711,17 @@ static void TestPathArrows() {
     const auto later = ArrowsAlong({{0, 0}, {100, 0}}, 40.f, 25.f);
     assert(std::fabs(later[0].pos.x - 25.f) < 1e-3f);
     assert(ArrowsAlong({{0, 0}}, 40.f, 0.f).empty());
+
+    // Ground samples: every 6 along the L, kept to the first 20, with the start; the end is added
+    // only when it is within reach.
+    const auto ahead = ResampleAlong({{0, 0}, {10, 0}, {10, 30}}, 6.f, 20.f);
+    assert(ahead.size() == 4);  // 0, 6, 12 (2 down the corner), 18
+    assert(ahead[2].x == 10.f && std::fabs(ahead[2].y - 2.f) < 1e-3f);
+    const auto all = ResampleAlong({{0, 0}, {10, 0}}, 6.f, 100.f);
+    assert(all.size() == 3 && all.back().x == 10.f);  // 0, 6, then the end
+    assert(ResampleAlong({{5, 5}}, 6.f, 100.f).size() == 1);
+    // Hide a reached path; 0 never hides.
+    assert(WithinCells(0, 0, 3, 4, 5.f) && !WithinCells(0, 0, 3, 4, 4.9f) && !WithinCells(0, 0, 0, 0, 0.f));
 }
 
 static void TestWispRoute() {

@@ -74,11 +74,46 @@ public:
         service->RequestRoute(player, std::move(deposits), maxStops);
     }
 
+    // On the minimap, or on the large map when largeMapProj is given.
     void Draw(ImDrawList* dl, PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
               const RadarData::RadarConfig& cfg, const MapLayerProjection* largeMapProj) const {
         if (!dl || !ctx || !service || !snap.Player.IsValid) return;
         const bool large = largeMapProj && largeMapProj->valid && snap.LargeMap.IsVisible;
-        const Painter paint{dl, ctx, snap, largeMapProj, large, cfg.PathArrows};
+        DrawWith({dl, ctx, snap, largeMapProj, large ? View::LargeMap : View::MiniMap, cfg.PathArrows}, cfg);
+    }
+
+    // On the ground of the game view (the large map closed): the nearest kWorldCells of each path,
+    // and a beacon on targets in view.
+    // shortcut: each ground point costs a terrain-height and a WorldToScreen host call every frame
+    // (~500 for 6 paths); read the area's height grid once instead if host calls ever show up.
+    void DrawWorld(ImDrawList* dl, PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
+                   const RadarData::RadarConfig& cfg) const {
+        if (!dl || !ctx || !service || !snap.Player.IsValid) return;
+        Painter paint{dl, ctx, snap, nullptr, View::World, cfg.PathArrows};
+        paint.worldScale = WorldToGridScale(snap, ctx);
+        paint.playerHeight = TerrainHeightAtGrid(ctx, snap.Player.GridPositionX, snap.Player.GridPositionY);
+        DrawWith(paint, cfg);
+    }
+
+    static ImU32 PaletteColor(uint64_t key) {
+        static constexpr ImU32 kColors[] = {IM_COL32(255, 90, 90, 255),  IM_COL32(90, 200, 255, 255),
+                                            IM_COL32(120, 255, 120, 255), IM_COL32(255, 200, 60, 255),
+                                            IM_COL32(220, 120, 255, 255), IM_COL32(255, 140, 200, 255),
+                                            IM_COL32(80, 255, 220, 255),  IM_COL32(255, 255, 255, 255)};
+        return kColors[(key * 0x9E3779B97F4A7C15ull) >> 61];
+    }
+
+private:
+    using GridPoint = RadarPath::Vec2;
+    enum class View { MiniMap, LargeMap, World };
+    // How much of a path the game view shows: the screen spans ~150 cells, so more is off it.
+    static constexpr float kWorldCells = 250.f;
+    static constexpr float kWorldStepCells = 6.f;
+
+    struct Painter;
+
+    void DrawWith(const Painter& paint, const RadarData::RadarConfig& cfg) const {
+        const auto& snap = paint.snap;
         const float px = snap.Player.GridPositionX, py = snap.Player.GridPositionY;
 
         if (routeWanted)
@@ -99,42 +134,46 @@ public:
             for (const auto& t : targets)
                 if (t.key == path.key) spec = &t;
             if (!spec) continue;  // no longer wanted
-            paint.Line(JoinPlayer(px, py, path.points, spec), cfg.PathMulticolor ? PaletteColor(path.key) : spec->color);
+            if (RadarPath::WithinCells(px, py, spec->gridX, spec->gridY, static_cast<float>(cfg.PathHideWithin)))
+                continue;  // reached
+            const ImU32 color = cfg.PathMulticolor ? PaletteColor(path.key) : spec->color;
+            paint.Line(JoinPlayer(px, py, path.points, spec), color);
+            if (paint.view == View::World) paint.Beacon(spec->gridX, spec->gridY, color);
         }
     }
 
-    static ImU32 PaletteColor(uint64_t key) {
-        static constexpr ImU32 kColors[] = {IM_COL32(255, 90, 90, 255),  IM_COL32(90, 200, 255, 255),
-                                            IM_COL32(120, 255, 120, 255), IM_COL32(255, 200, 60, 255),
-                                            IM_COL32(220, 120, 255, 255), IM_COL32(255, 140, 200, 255),
-                                            IM_COL32(80, 255, 220, 255),  IM_COL32(255, 255, 255, 255)};
-        return kColors[(key * 0x9E3779B97F4A7C15ull) >> 61];
-    }
-
-private:
-    struct GridPoint {
-        float x, y;
-    };
-
-    // Projects grid points, splits the line where it leaves the map, and draws it with arrows.
+    // Projects grid points, splits the line where it leaves the view, and draws it with arrows.
     struct Painter {
         ImDrawList* dl;
         PluginSDK::Context* ctx;
         const PluginSDK::Snapshot& snap;
         const MapLayerProjection* largeMapProj;
-        bool large;
+        View view;
         bool arrows;
+        float worldScale = 0.f;    // World: world units per grid cell
+        float playerHeight = 0.f;  // World: terrain height under the player
 
         bool Project(float gx, float gy, ImVec2& out) const {
+            if (view == View::World) {
+                // Grid to world around the player (as ProjectGridToScreen does); the height is the
+                // terrain's, relative to the player's feet.
+                const float wx = snap.Player.WorldX + (gx - snap.Player.GridPositionX) * worldScale;
+                const float wy = snap.Player.WorldY + (gy - snap.Player.GridPositionY) * worldScale;
+                const float wz = snap.Player.WorldZ + TerrainHeightAtGrid(ctx, gx, gy) - playerHeight;
+                return ctx->Render.WorldToScreen(wx, wy, wz, out.x, out.y);
+            }
             const ProjectedScreen s =
-                large ? ProjectGridLargeMapLayer(*largeMapProj, ctx, snap, gx, gy, 0.f, MapLayerSubject::Terrain)
-                      : ProjectGridToMiniMapScreen(ctx, snap, gx, gy, TerrainHeightAtGrid(ctx, gx, gy), 6.f);
+                view == View::LargeMap
+                    ? ProjectGridLargeMapLayer(*largeMapProj, ctx, snap, gx, gy, 0.f, MapLayerSubject::Terrain)
+                    : ProjectGridToMiniMapScreen(ctx, snap, gx, gy, TerrainHeightAtGrid(ctx, gx, gy), 6.f);
             out = ImVec2(s.sx, s.sy);
             return s.valid;
         }
 
-        void Line(const std::vector<GridPoint>& pts, ImU32 color) const {
-            const float thickness = large ? 2.5f : 2.f;
+        void Line(const std::vector<GridPoint>& path, ImU32 color) const {
+            const bool world = view == View::World;
+            const std::vector<GridPoint> pts = world ? RadarPath::ResampleAlong(path, kWorldStepCells, kWorldCells) : path;
+            const float thickness = world ? 4.f : view == View::LargeMap ? 2.5f : 2.f;
             std::vector<RadarPath::Vec2> run;
             auto flush = [&] {
                 for (size_t i = 0; i + 1 < run.size(); ++i) {
@@ -145,7 +184,7 @@ private:
                 if (arrows) {
                     // 28 px apart, drifting 30 px a second toward the target.
                     const float phase = static_cast<float>(ImGui::GetTime()) * 30.f;
-                    for (const auto& a : RadarPath::ArrowsAlong(run, 28.f, phase)) Chevron(a, color);
+                    for (const auto& a : RadarPath::ArrowsAlong(run, world ? 48.f : 28.f, phase)) Chevron(a, color);
                 }
                 run.clear();
             };
@@ -155,14 +194,14 @@ private:
                     run.push_back({s.x, s.y});
                 } else if (!run.empty()) {
                     flush();
-                    if (!large) break;  // left the minimap: the rest is off it too
+                    if (view == View::MiniMap) break;  // left the minimap: the rest is off it too
                 }
             }
             flush();
         }
 
         void Chevron(const RadarPath::Arrow& a, ImU32 color) const {
-            const float size = large ? 5.f : 4.f;
+            const float size = view == View::World ? 8.f : view == View::LargeMap ? 5.f : 4.f;
             const ImVec2 tip(a.pos.x + a.dir.x * size, a.pos.y + a.dir.y * size);
             const ImVec2 back(a.pos.x - a.dir.x * size, a.pos.y - a.dir.y * size);
             const ImVec2 side(-a.dir.y * size, a.dir.x * size);
@@ -175,15 +214,26 @@ private:
         void Stop(RadarPath::Cell c, size_t number) const {
             ImVec2 s;
             if (!Project(static_cast<float>(c.x), static_cast<float>(c.y), s)) return;
-            const float r = large ? 7.f : 5.5f;
+            const float r = view == View::World ? 10.f : view == View::LargeMap ? 7.f : 5.5f;
             dl->AddCircleFilled(s, r, IM_COL32(0, 0, 0, 190));
             dl->AddCircle(s, r, kRouteColor, 0, 1.5f);
             char label[8];
             std::snprintf(label, sizeof(label), "%zu", number);
             const ImVec2 size = ImGui::CalcTextSize(label);
-            const float scale = large ? 0.8f : 0.65f;
+            const float scale = view == View::World ? 1.f : view == View::LargeMap ? 0.8f : 0.65f;
             dl->AddText(nullptr, ImGui::GetFontSize() * scale,
                         ImVec2(s.x - size.x * scale * 0.5f, s.y - size.y * scale * 0.5f), IM_COL32_WHITE, label);
+        }
+
+        // A light pillar on a target in the game view, so it can be spotted past the path's end.
+        void Beacon(float gx, float gy, ImU32 color) const {
+            ImVec2 s;
+            if (!Project(gx, gy, s)) return;
+            const ImVec2 top(s.x, s.y - 90.f);
+            dl->AddLine(s, top, IM_COL32(0, 0, 0, 150), 7.f);
+            dl->AddLine(s, top, color, 4.f);
+            dl->AddCircle(s, 12.f, IM_COL32(0, 0, 0, 170), 0, 5.f);
+            dl->AddCircle(s, 12.f, color, 0, 2.5f);
         }
     };
 

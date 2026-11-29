@@ -223,6 +223,8 @@ struct RadarConfig {
     bool  PathMulticolor = false;      // a distinct colour per path instead of the target's
     bool  RuneShapePathToBest = false; // path to the best-weighted Runeshape(s)
     bool  PathArrows = true;           // animated arrows along paths and the wisp route
+    bool  PathInWorld = true;          // also draw paths on the ground while the large map is closed
+    int   PathHideWithin = 20;         // hide a target's path within this many cells of it (0 = never)
     bool  WispRoute = false;           // harvest route through the area's wisp deposits
     int   WispRouteStops = 16;
     std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip
@@ -341,6 +343,8 @@ struct RadarConfig {
         ShowWispCounter = j.value("ShowWispCounter", ShowWispCounter);
         EnablePathFinder = j.value("EnablePathFinder", EnablePathFinder);
         PathArrows = j.value("PathArrows", PathArrows);
+        PathInWorld = j.value("PathInWorld", PathInWorld);
+        PathHideWithin = std::clamp(j.value("PathHideWithin", PathHideWithin), 0, 100);
         WispRoute = j.value("WispRoute", WispRoute);
         WispRouteStops = std::clamp(j.value("WispRouteStops", WispRouteStops), 2, 48);
         if (j.contains("WispRouteWeights") && j["WispRouteWeights"].is_array() && j["WispRouteWeights"].size() == 4)
@@ -438,6 +442,8 @@ struct RadarConfig {
         j["ShowWispCounter"] = ShowWispCounter;
         j["EnablePathFinder"] = EnablePathFinder;
         j["PathArrows"] = PathArrows;
+        j["PathInWorld"] = PathInWorld;
+        j["PathHideWithin"] = PathHideWithin;
         j["WispRoute"] = WispRoute;
         j["WispRouteStops"] = WispRouteStops;
         j["WispRouteWeights"] = WispRouteWeights;

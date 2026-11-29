@@ -68,9 +68,12 @@ Open the Plugins tab → **Alt Radar** → three tabs:
   (weights per kind, 0 leaves a kind out; needs the PathFinder)
 - **PathFinder** (Objects tab) — the walking route to every landmark and room target with Draw Path
   ticked, and to the best Runeshape; one colour per target or Multicolor, with animated arrows.
-  Paths are computed on a worker thread, so they never slow the frame
+  With the large map closed the paths are also drawn on the ground, with a light pillar on each
+  target in view; a path is hidden once you are within a set distance of its target. Paths are
+  computed on a worker thread, so they never slow the frame
 - **Display Rules** — generated vector marker rules and sizes; rules can also match an entity's
-  model (`Model`), which is how the Vaal, Ezomyte, Ventor's and Etched Beetle strongboxes are told apart
+  model (`Model`), which is how the Vaal, Ezomyte, Ventor's and Etched Beetle strongboxes are told apart.
+  Rares with dangerous affixes (PoE2 0.5.5 data) are marked and labelled Slow, Drain, Immune or Hazard
 - **Objects** — landmarks by area, Add POI/Entity from map
 - **Room Targets** (Objects tab, Add Room from Map) — a marker at the centre of every room whose
   name matches a pattern, for one area or every area of its category (Acts or Endgame); saved in

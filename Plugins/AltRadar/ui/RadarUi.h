@@ -2552,6 +2552,15 @@ inline void DrawLandmarksTab(RadarData::RadarConfig& cfg, RadarData::TargetDatab
     ImGui::SameLine(0.f, 8.f);
     ImGui::Checkbox("Animated arrows", &cfg.PathArrows);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Arrows flow along paths and the wisp route toward where they lead.");
+    ImGui::SameLine(0.f, 8.f);
+    ImGui::Checkbox("Paths on the ground", &cfg.PathInWorld);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("While the large map is closed, also draw the paths on the ground around you,\n"
+                          "with a light pillar on each target in view.");
+    ImGui::SameLine(0.f, 8.f);
+    ImGui::SetNextItemWidth(110.f);
+    ImGui::SliderInt("Hide within", &cfg.PathHideWithin, 0, 100, cfg.PathHideWithin == 0 ? "never" : "%d cells");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop drawing a path once you are this close to its target.");
     ImGui::EndDisabled();
 
     if (ImGui::Button("Add Landmark from Map", ImVec2(0, 0))) {

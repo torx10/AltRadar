@@ -2295,6 +2295,155 @@
                 "Monster"
             ],
             "Chest": "",
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Life": "Alive",
+            "MatchTerms": [],
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "Hostile",
+            "RememberUntilZone": false,
+            "Shape": "Claw",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false,
+            "Id": "stock.danger_slow",
+            "Name": "Dangerous rare - Slow",
+            "Label": "Slow",
+            "Color": [
+                255,
+                120,
+                40,
+                255
+            ],
+            "Mods": [
+                "MonsterTemporalAura",
+                "MonsterHinderAura"
+            ]
+        },
+        {
+            "Categories": [
+                "Monster"
+            ],
+            "Chest": "",
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Life": "Alive",
+            "MatchTerms": [],
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "Hostile",
+            "RememberUntilZone": false,
+            "Shape": "Claw",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false,
+            "Id": "stock.danger_drain",
+            "Name": "Dangerous rare - Drain",
+            "Label": "Drain",
+            "Color": [
+                200,
+                80,
+                255,
+                255
+            ],
+            "Mods": [
+                "MonsterPreventRecoveryAura",
+                "MonsterManaSiphonAura",
+                "MonsterFlaskRemovalAura"
+            ]
+        },
+        {
+            "Categories": [
+                "Monster"
+            ],
+            "Chest": "",
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Life": "Alive",
+            "MatchTerms": [],
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "Hostile",
+            "RememberUntilZone": false,
+            "Shape": "Claw",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false,
+            "Id": "stock.danger_immune",
+            "Name": "Dangerous rare - Immune",
+            "Label": "Immune",
+            "Color": [
+                230,
+                230,
+                230,
+                255
+            ],
+            "Mods": [
+                "MonsterProximalTangibility",
+                "MonsterImmuneAura"
+            ]
+        },
+        {
+            "Categories": [
+                "Monster"
+            ],
+            "Chest": "",
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Life": "Alive",
+            "MatchTerms": [],
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "Hostile",
+            "RememberUntilZone": false,
+            "Shape": "Claw",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false,
+            "Id": "stock.danger_hazard",
+            "Name": "Dangerous rare - Hazard",
+            "Label": "Hazard",
+            "Color": [
+                255,
+                60,
+                60,
+                255
+            ],
+            "Mods": [
+                "MonsterVolatilePlants",
+                "MonsterVolatileRocks",
+                "MonsterCorpseExploder",
+                "MonsterLightningStorms",
+                "MonsterLightningMirage",
+                "MonsterGlacialPrison",
+                "MonsterFlamewaller",
+                "MonsterFlameBeacons",
+                "MonsterFrostBeacons",
+                "MonsterLightningBeacons"
+            ]
+        },
+        {
+            "Categories": [
+                "Monster"
+            ],
+            "Chest": "",
             "Color": [
                 255,
                 115,
@@ -2824,5 +2973,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 6
+    "SchemaVersion": 7
 }

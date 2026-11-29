@@ -38,4 +38,34 @@ inline std::vector<Arrow> ArrowsAlong(const std::vector<Vec2>& line, float spaci
     return out;
 }
 
+// Points every `step` along `line` from its start, up to `maxLength` along it, plus the line's end
+// when that is within maxLength. A path drawn on the ground needs them: its waypoints can be 60
+// cells apart, and each point takes the terrain height under it.
+inline std::vector<Vec2> ResampleAlong(const std::vector<Vec2>& line, float step, float maxLength) {
+    std::vector<Vec2> out;
+    if (line.empty() || step <= 0.f) return out;
+    out.push_back(line[0]);
+    float walked = 0.f, next = step;
+    for (size_t i = 0; i + 1 < line.size(); ++i) {
+        const float dx = line[i + 1].x - line[i].x, dy = line[i + 1].y - line[i].y;
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len <= 0.f) continue;
+        for (; next <= walked + len && next <= maxLength; next += step) {
+            const float t = (next - walked) / len;
+            out.push_back({line[i].x + dx * t, line[i].y + dy * t});
+        }
+        walked += len;
+        if (walked > maxLength) return out;
+    }
+    const Vec2 end = line.back();
+    if (out.back().x != end.x || out.back().y != end.y) out.push_back(end);
+    return out;
+}
+
+// A path is hidden once the player is this close to its target (0 = never).
+inline bool WithinCells(float ax, float ay, float bx, float by, float cells) {
+    const float dx = ax - bx, dy = ay - by;
+    return cells > 0.f && dx * dx + dy * dy <= cells * cells;
+}
+
 } // namespace RadarPath
