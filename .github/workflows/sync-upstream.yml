@@ -1,6 +1,6 @@
 name: Build and sync upstream
 
-# push:                build AltRadar, run the self-test, replace the "latest" release.
+# push to main:        build AltRadar, run the self-test, replace the "latest" release.
 # schedule / manual:   merge POEFixer/Radar into main if it merges cleanly and still
 #                      builds, then push and replace "latest". Conflicts or a broken
 #                      build fail the run (GitHub emails you) and push nothing.
@@ -8,7 +8,7 @@ name: Build and sync upstream
 #                      run as an artifact (no release, nothing pushed).
 on:
   push:
-    branches: [main, reorg]
+    branches: [main]  # only main publishes "latest"; other branches build by hand (manual run with a ref)
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:
