@@ -424,25 +424,6 @@ inline void DrawGeneralTab(RadarData::RadarConfig& cfg, UiState& ui,
                               "every sleeping entity of the map, so leave it off if frames get slow.");
         ImGui::Checkbox("Wisp counter", &cfg.ShowWispCounter);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Azmeri wisp deposits: large 100%%, medium 85%%, small 70%%.");
-        ImGui::BeginDisabled(!cfg.EnablePathFinder);
-        ImGui::Checkbox("Wisp harvest route", &cfg.WispRoute);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("A numbered walking route through the area's wisp deposits, picking the deposit\n"
-                              "worth the most per step (kind weight x size, more in dense clusters).\n"
-                              "Needs Enable PathFinder (Landmarks tab). Re-planned at most every 2 seconds.");
-        if (cfg.WispRoute) {
-            ImGui::Indent(12.f);
-            ImGui::SetNextItemWidth(160.f);
-            ImGui::SliderInt("Route stops", &cfg.WispRouteStops, 2, 48);
-            static constexpr const char* kWispKinds[] = {"Vivid weight", "Primal weight", "Wild weight", "Sacred weight"};
-            for (size_t i = 0; i < 4; ++i) {
-                ImGui::SetNextItemWidth(160.f);
-                ImGui::SliderFloat(kWispKinds[i], &cfg.WispRouteWeights[i], 0.f, 5.f, "%.1f");
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 leaves this kind out of the route.");
-            }
-            ImGui::Unindent(12.f);
-        }
-        ImGui::EndDisabled();
         ImGui::Unindent(12.f);
     }
     ImGui::Spacing();
@@ -1797,10 +1778,6 @@ inline void DrawRuneShapeTab(RadarData::RadarConfig& cfg, RadarData::IconTables&
     ImGui::SameLine();
     ImGui::SetNextItemWidth(220.f);
     ImGui::SliderInt("##RuneShapeMinimumWeight", &cfg.RuneShapeMinimumWeight, -100, 100, "%d");
-    ImGui::Checkbox("Path to best Runeshape", &cfg.RuneShapePathToBest);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Draw the route to the Runeshape(s) with the highest weight (at least the minimum\n"
-                          "weight); equal weights each get a path. Needs Enable PathFinder (Landmarks tab).");
     if (ctx) {
         size_t count = 0;
         int best = 0;
@@ -2454,6 +2431,105 @@ inline void DrawEditRoomModal(UiState& ui, RadarRender::RadarOverlay& overlay,
 }
 
 // Entities matching an enabled pattern are not drawn (EntityDrawCache) or used as landmarks (PoiDrawCache).
+// Every global PathFinder setting in one place, and what it is doing right now.
+inline void DrawPathFinderTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
+                              const PluginSDK::Snapshot& snap) {
+    ImGui::Checkbox("Enable PathFinder", &cfg.EnablePathFinder);
+    ImGui::TextDisabled("Paths go to landmarks and room targets with Draw Path ticked (Landmarks tab), to the best\n"
+                        "Runeshape and through wisp deposits (below). They are worked out in the background.");
+    ImGui::BeginDisabled(!cfg.EnablePathFinder);
+
+    ImGui::SeparatorText("Paths");
+    ImGui::Checkbox("Multicolor", &cfg.PathMulticolor);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Give each path its own colour instead of its target's.");
+    ImGui::SetNextItemWidth(200.f);
+    ImGui::SliderInt("Hide within", &cfg.PathHideWithin, 0, 100, cfg.PathHideWithin == 0 ? "never" : "%d cells");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop drawing a path once you are this close to its target.");
+    ImGui::Checkbox("Path to best Runeshape", &cfg.RuneShapePathToBest);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Draw the route to the Runeshape(s) with the highest weight (at least the minimum\n"
+                          "weight on the RuneShape tab); equal weights each get a path.");
+
+    ImGui::SeparatorText("Look");
+    ImGui::SetNextItemWidth(200.f);
+    ImGui::SliderFloat("Line width", &cfg.PathLineWidth, 0.5f, 3.f, "x%.1f");
+    ImGui::Checkbox("Animated arrows", &cfg.PathArrows);
+    ImGui::BeginDisabled(!cfg.PathArrows);
+    ImGui::SetNextItemWidth(200.f);
+    ImGui::SliderInt("Arrow spacing", &cfg.PathArrowSpacing, 12, 80, "%d px");
+    ImGui::SetNextItemWidth(200.f);
+    ImGui::SliderInt("Arrow speed", &cfg.PathArrowSpeed, 0, 120, cfg.PathArrowSpeed == 0 ? "still" : "%d px/s");
+    ImGui::EndDisabled();
+
+    ImGui::SeparatorText("On the ground");
+    ImGui::Checkbox("Paths on the ground", &cfg.PathInWorld);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("While the large map is closed, also draw the paths on the ground around you.");
+    ImGui::BeginDisabled(!cfg.PathInWorld);
+    ImGui::SetNextItemWidth(200.f);
+    ImGui::SliderInt("Ground range", &cfg.PathGroundRange, 60, 500, "%d cells");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much of each path, from you, is drawn on the ground.");
+    ImGui::Checkbox("Light pillars on targets", &cfg.PathBeacons);
+    ImGui::EndDisabled();
+
+    ImGui::SeparatorText("Wisp harvest route");
+    ImGui::Checkbox("Wisp harvest route", &cfg.WispRoute);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("A numbered walking route through the area's wisp deposits, picking the deposit\n"
+                          "worth the most per step (kind weight x size, more in dense clusters).\n"
+                          "Re-planned at most every 2 seconds.");
+    ImGui::BeginDisabled(!cfg.WispRoute);
+    ImGui::ColorEdit4("Route colour", &cfg.WispRouteColor.x, ImGuiColorEditFlags_NoInputs);
+    ImGui::SetNextItemWidth(200.f);
+    ImGui::SliderInt("Route stops", &cfg.WispRouteStops, 2, 48);
+    static constexpr const char* kWispKinds[] = {"Vivid weight", "Primal weight", "Wild weight", "Sacred weight"};
+    for (size_t i = 0; i < 4; ++i) {
+        ImGui::SetNextItemWidth(200.f);
+        ImGui::SliderFloat(kWispKinds[i], &cfg.WispRouteWeights[i], 0.f, 5.f, "%.1f");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 leaves this kind out of the route.");
+    }
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();  // Enable PathFinder
+
+    ImGui::SeparatorText("Status");
+    const auto st = overlay.paths.GetStatus(snap, cfg);
+    if (!cfg.EnablePathFinder) {
+        ImGui::TextDisabled("Off.");
+        return;
+    }
+    if (!st.running) {
+        ImGui::TextDisabled("Waiting for an area with something to path to.");
+    } else {
+        ImGui::Text("Area grid %d x %d | %s", st.gridWidth, st.gridHeight, st.busy ? "working..." : "idle");
+    }
+    if (st.routeWanted) ImGui::Text("Wisp route: %zu stops", st.routeStops);
+    if (st.targets.empty()) {
+        ImGui::TextDisabled("No targets in this area. Tick Draw Path on a landmark or room target.");
+        return;
+    }
+    if (ImGui::BeginTable("PathTargets", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Target");
+        ImGui::TableSetupColumn("Distance");
+        ImGui::TableSetupColumn("Path");
+        ImGui::TableHeadersRow();
+        for (const auto& t : st.targets) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::ColorButton("##c", ImGui::ColorConvertU32ToFloat4(t.color),
+                               ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker, ImVec2(12.f, 12.f));
+            ImGui::SameLine();
+            ImGui::TextUnformatted(t.name.empty() ? "(unnamed)" : t.name.c_str());
+            ImGui::TableNextColumn();
+            ImGui::Text("%.0f cells", t.distance);
+            ImGui::TableNextColumn();
+            if (t.hidden) ImGui::TextDisabled("reached (hidden)");
+            else if (t.found) ImGui::TextUnformatted("shown");
+            else if (st.busy) ImGui::TextDisabled("working...");
+            else ImGui::TextColored(ImVec4(1.f, 0.6f, 0.3f, 1.f), "no path (walled off?)");
+        }
+        ImGui::EndTable();
+    }
+}
+
 inline void DrawIgnoreTab(RadarData::TargetDatabase& db, UiState& ui, const std::filesystem::path& pluginDir,
                           RadarRender::RadarOverlay& overlay) {
     auto changed = [&] {
@@ -2541,27 +2617,6 @@ inline void DrawLandmarksTab(RadarData::RadarConfig& cfg, RadarData::TargetDatab
         ImGui::SetTooltip("Show or hide curated landmarks and custom picked map targets on the overlay.");
     ImGui::SameLine(0.f, 8.f);
     ImGui::Checkbox("Text Background", &cfg.EnablePOIBackground);
-    ImGui::SameLine(0.f, 16.f);
-    ImGui::Checkbox("Enable PathFinder", &cfg.EnablePathFinder);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Draw the walking route to every landmark and room target with Draw Path ticked.");
-    ImGui::SameLine(0.f, 8.f);
-    ImGui::BeginDisabled(!cfg.EnablePathFinder);
-    ImGui::Checkbox("Multicolor", &cfg.PathMulticolor);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Give each path its own colour instead of its target's.");
-    ImGui::SameLine(0.f, 8.f);
-    ImGui::Checkbox("Animated arrows", &cfg.PathArrows);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Arrows flow along paths and the wisp route toward where they lead.");
-    ImGui::SameLine(0.f, 8.f);
-    ImGui::Checkbox("Paths on the ground", &cfg.PathInWorld);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("While the large map is closed, also draw the paths on the ground around you,\n"
-                          "with a light pillar on each target in view.");
-    ImGui::SameLine(0.f, 8.f);
-    ImGui::SetNextItemWidth(110.f);
-    ImGui::SliderInt("Hide within", &cfg.PathHideWithin, 0, 100, cfg.PathHideWithin == 0 ? "never" : "%d cells");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop drawing a path once you are this close to its target.");
-    ImGui::EndDisabled();
 
     if (ImGui::Button("Add Landmark from Map", ImVec2(0, 0))) {
         ui.pickerPoiMode = true;
@@ -2627,6 +2682,10 @@ inline void DrawSettings(RadarRender::RadarOverlay& overlay, UiState& ui,
         }
         if (ImGui::BeginTabItem("Landmarks")) {
             DrawLandmarksTab(overlay.cfg, overlay.targets, ui, snap, pluginDir, overlay);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("PathFinder")) {
+            DrawPathFinderTab(overlay.cfg, overlay, snap);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Ignore")) {

@@ -913,7 +913,7 @@ public:
         for (const auto& p : cache.pois.pois) {
             if (!p.drawPath) continue;
             const uint64_t key = std::hash<std::string>{}(p.name) * 31u + static_cast<uint64_t>(seen[p.name]++);
-            out.push_back({key, p.gridX, p.gridY, p.markerColor.ToImU32()});
+            out.push_back({key, p.gridX, p.gridY, p.markerColor.ToImU32(), p.name});
         }
         if (cfg.RuneShapePathToBest && ctx) {
             const auto runeshapes = ctx->Runeshape.Runeshapes();
@@ -925,7 +925,7 @@ public:
                 for (const auto& e : snap.Entities)
                     if (e.IsValid && e.Id == static_cast<uint32_t>(r.entityId)) {
                         out.push_back({0x8000000000000000ull | r.entityId, e.GridPositionX, e.GridPositionY,
-                                       RuneshapeSdkColorToImU32(r.color)});
+                                       RuneshapeSdkColorToImU32(r.color), "Best Runeshape"});
                         break;
                     }
             }

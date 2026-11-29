@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace RadarRender {
@@ -25,11 +26,48 @@ struct PathTargetSpec {
     float gridX = 0.f;
     float gridY = 0.f;
     ImU32 color = IM_COL32_WHITE;
+    std::string name;  // for the PathFinder tab's status list
 };
 
 class PathOverlay {
 public:
-    static constexpr ImU32 kRouteColor = IM_COL32(64, 224, 208, 255);
+    // What the PathFinder tab shows: is it running, and which targets got a path.
+    struct Status {
+        bool running = false;  // the worker exists (an area grid was handed over)
+        bool busy = false;     // a request is being computed
+        int gridWidth = 0, gridHeight = 0;
+        struct Target {
+            std::string name;
+            ImU32 color = 0;
+            float distance = 0.f;  // straight-line cells from the player
+            bool found = false;    // the latest result has a path to it
+            bool hidden = false;   // within Hide within
+        };
+        std::vector<Target> targets;
+        bool routeWanted = false;
+        size_t routeStops = 0;
+    };
+
+    Status GetStatus(const PluginSDK::Snapshot& snap, const RadarData::RadarConfig& cfg) const {
+        Status st;
+        st.running = service != nullptr;
+        st.busy = service && service->Busy();
+        st.gridWidth = gridWidth;
+        st.gridHeight = gridHeight;
+        const auto result = service ? service->Latest() : nullptr;
+        const float px = snap.Player.GridPositionX, py = snap.Player.GridPositionY;
+        for (const auto& t : targets) {
+            Status::Target out{t.name, t.color, std::hypot(t.gridX - px, t.gridY - py)};
+            if (result && result->gridId == gridId)
+                for (const auto& path : result->paths) out.found |= path.key == t.key;
+            out.hidden = RadarPath::WithinCells(px, py, t.gridX, t.gridY, static_cast<float>(cfg.PathHideWithin));
+            st.targets.push_back(std::move(out));
+        }
+        st.routeWanted = routeWanted;
+        if (const auto route = service && routeWanted ? service->LatestRoute() : nullptr; route && route->gridId == gridId)
+            st.routeStops = route->route.stops.size();
+        return st;
+    }
 
     void Release() {
         service.reset();  // joins the worker
@@ -79,17 +117,17 @@ public:
               const RadarData::RadarConfig& cfg, const MapLayerProjection* largeMapProj) const {
         if (!dl || !ctx || !service || !snap.Player.IsValid) return;
         const bool large = largeMapProj && largeMapProj->valid && snap.LargeMap.IsVisible;
-        DrawWith({dl, ctx, snap, largeMapProj, large ? View::LargeMap : View::MiniMap, cfg.PathArrows}, cfg);
+        DrawWith({dl, ctx, snap, largeMapProj, large ? View::LargeMap : View::MiniMap, cfg}, cfg);
     }
 
-    // On the ground of the game view (the large map closed): the nearest kWorldCells of each path,
-    // and a beacon on targets in view.
+    // On the ground of the game view (the large map closed): the nearest PathGroundRange cells of
+    // each path, and a beacon on targets in view.
     // shortcut: each ground point costs a terrain-height and a WorldToScreen host call every frame
     // (~500 for 6 paths); read the area's height grid once instead if host calls ever show up.
     void DrawWorld(ImDrawList* dl, PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
                    const RadarData::RadarConfig& cfg) const {
         if (!dl || !ctx || !service || !snap.Player.IsValid) return;
-        Painter paint{dl, ctx, snap, nullptr, View::World, cfg.PathArrows};
+        Painter paint{dl, ctx, snap, nullptr, View::World, cfg};
         paint.worldScale = WorldToGridScale(snap, ctx);
         paint.playerHeight = TerrainHeightAtGrid(ctx, snap.Player.GridPositionX, snap.Player.GridPositionY);
         DrawWith(paint, cfg);
@@ -106,8 +144,6 @@ public:
 private:
     using GridPoint = RadarPath::Vec2;
     enum class View { MiniMap, LargeMap, World };
-    // How much of a path the game view shows: the screen spans ~150 cells, so more is off it.
-    static constexpr float kWorldCells = 250.f;
     static constexpr float kWorldStepCells = 6.f;
 
     struct Painter;
@@ -122,7 +158,7 @@ private:
                 const auto first = route->route.stops.front();
                 size_t firstStop = 0;
                 while (firstStop + 1 < pts.size() && (pts[firstStop].x != first.x || pts[firstStop].y != first.y)) ++firstStop;
-                paint.Line(JoinPlayer(px, py, pts, nullptr, firstStop + 1), kRouteColor);
+                paint.Line(JoinPlayer(px, py, pts, nullptr, firstStop + 1), ImGui::ColorConvertFloat4ToU32(cfg.WispRouteColor));
                 for (size_t i = 0; i < route->route.stops.size(); ++i) paint.Stop(route->route.stops[i], i + 1);
             }
 
@@ -138,7 +174,7 @@ private:
                 continue;  // reached
             const ImU32 color = cfg.PathMulticolor ? PaletteColor(path.key) : spec->color;
             paint.Line(JoinPlayer(px, py, path.points, spec), color);
-            if (paint.view == View::World) paint.Beacon(spec->gridX, spec->gridY, color);
+            if (paint.view == View::World && cfg.PathBeacons) paint.Beacon(spec->gridX, spec->gridY, color);
         }
     }
 
@@ -149,7 +185,7 @@ private:
         const PluginSDK::Snapshot& snap;
         const MapLayerProjection* largeMapProj;
         View view;
-        bool arrows;
+        const RadarData::RadarConfig& cfg;
         float worldScale = 0.f;    // World: world units per grid cell
         float playerHeight = 0.f;  // World: terrain height under the player
 
@@ -172,8 +208,9 @@ private:
 
         void Line(const std::vector<GridPoint>& path, ImU32 color) const {
             const bool world = view == View::World;
-            const std::vector<GridPoint> pts = world ? RadarPath::ResampleAlong(path, kWorldStepCells, kWorldCells) : path;
-            const float thickness = world ? 4.f : view == View::LargeMap ? 2.5f : 2.f;
+            const std::vector<GridPoint> pts =
+                world ? RadarPath::ResampleAlong(path, kWorldStepCells, static_cast<float>(cfg.PathGroundRange)) : path;
+            const float thickness = (world ? 4.f : view == View::LargeMap ? 2.5f : 2.f) * cfg.PathLineWidth;
             std::vector<RadarPath::Vec2> run;
             auto flush = [&] {
                 for (size_t i = 0; i + 1 < run.size(); ++i) {
@@ -181,10 +218,11 @@ private:
                     dl->AddLine(a, b, IM_COL32(0, 0, 0, 150), thickness + 2.f);
                     dl->AddLine(a, b, color, thickness);
                 }
-                if (arrows) {
-                    // 28 px apart, drifting 30 px a second toward the target.
-                    const float phase = static_cast<float>(ImGui::GetTime()) * 30.f;
-                    for (const auto& a : RadarPath::ArrowsAlong(run, world ? 48.f : 28.f, phase)) Chevron(a, color);
+                if (cfg.PathArrows) {
+                    // Drifting toward the target; further apart on the ground, where paths are larger.
+                    const float spacing = static_cast<float>(cfg.PathArrowSpacing) * (world ? 1.7f : 1.f);
+                    const float phase = static_cast<float>(ImGui::GetTime()) * static_cast<float>(cfg.PathArrowSpeed);
+                    for (const auto& a : RadarPath::ArrowsAlong(run, spacing, phase)) Chevron(a, color);
                 }
                 run.clear();
             };
@@ -201,7 +239,7 @@ private:
         }
 
         void Chevron(const RadarPath::Arrow& a, ImU32 color) const {
-            const float size = view == View::World ? 8.f : view == View::LargeMap ? 5.f : 4.f;
+            const float size = (view == View::World ? 8.f : view == View::LargeMap ? 5.f : 4.f) * cfg.PathLineWidth;
             const ImVec2 tip(a.pos.x + a.dir.x * size, a.pos.y + a.dir.y * size);
             const ImVec2 back(a.pos.x - a.dir.x * size, a.pos.y - a.dir.y * size);
             const ImVec2 side(-a.dir.y * size, a.dir.x * size);
@@ -216,7 +254,7 @@ private:
             if (!Project(static_cast<float>(c.x), static_cast<float>(c.y), s)) return;
             const float r = view == View::World ? 10.f : view == View::LargeMap ? 7.f : 5.5f;
             dl->AddCircleFilled(s, r, IM_COL32(0, 0, 0, 190));
-            dl->AddCircle(s, r, kRouteColor, 0, 1.5f);
+            dl->AddCircle(s, r, ImGui::ColorConvertFloat4ToU32(cfg.WispRouteColor), 0, 1.5f);
             char label[8];
             std::snprintf(label, sizeof(label), "%zu", number);
             const ImVec2 size = ImGui::CalcTextSize(label);
@@ -268,6 +306,8 @@ private:
         if (!service) service = std::make_unique<RadarPath::PathService>();
         if (grid.Data() != gridData) {
             gridData = grid.Data();
+            gridWidth = grid.Width();
+            gridHeight = grid.Height();
             service->SetGrid(std::vector<uint8_t>(grid.Data(), grid.Data() + grid.SizeBytes()), grid.Width(),
                              grid.Height(), ++gridId);
             gate.Reset();
@@ -283,6 +323,7 @@ private:
     RadarPath::RequestGate gate;
     const uint8_t* gridData = nullptr;
     uint64_t gridId = 0;
+    int gridWidth = 0, gridHeight = 0;
     std::vector<PathTargetSpec> targets;
 
     bool routeWanted = false;

@@ -108,6 +108,30 @@ static void TestBrokenSettingsAreKept(const fs::path& pluginDir) {
     assert(nlohmann::json::accept(ReadAll(settings)));  // the new file is complete JSON
 }
 
+// The PathFinder tab's settings survive a save and load; out-of-range values in a hand-edited file
+// are clamped.
+static void TestPathSettingsSaved(const fs::path& pluginDir) {
+    RadarConfig cfg;
+    cfg.PathLineWidth = 2.5f;
+    cfg.PathArrowSpacing = 40;
+    cfg.PathArrowSpeed = 0;
+    cfg.PathGroundRange = 120;
+    cfg.PathBeacons = false;
+    cfg.WispRouteColor = ImVec4(0.25f, 0.5f, 0.75f, 1.f);
+    cfg.Save(pluginDir);
+    RadarConfig back;
+    back.Load(pluginDir);
+    assert(back.PathLineWidth == 2.5f && back.PathArrowSpacing == 40 && back.PathArrowSpeed == 0);
+    assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
+
+    WriteRaw(pluginDir / "config" / "settings.json",
+             R"({"PathLineWidth": 9, "PathArrowSpacing": 1, "PathArrowSpeed": -5, "PathGroundRange": 99999})");
+    RadarConfig clamped;
+    clamped.Load(pluginDir);
+    assert(clamped.PathLineWidth == 3.f && clamped.PathArrowSpacing == 12 && clamped.PathArrowSpeed == 0);
+    assert(clamped.PathGroundRange == 500);
+}
+
 static void TestBrokenIconsAreKept(const fs::path& pluginDir) {
     const auto icons = pluginDir / "config" / "icons.json";
     const std::string broken = "{ \"BaseIcons\": {";
@@ -834,6 +858,7 @@ int main() {
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");
     TestBrokenIconsAreKept(dir / "plugin3");
+    TestPathSettingsSaved(dir / "plugin11");
     TestUniqueStrongboxDefaults();
     TestStockRuleOrder();
     TestChestPathsReachTheRightRule();

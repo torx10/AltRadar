@@ -225,6 +225,12 @@ struct RadarConfig {
     bool  PathArrows = true;           // animated arrows along paths and the wisp route
     bool  PathInWorld = true;          // also draw paths on the ground while the large map is closed
     int   PathHideWithin = 20;         // hide a target's path within this many cells of it (0 = never)
+    float PathLineWidth = 1.f;         // path line and arrow size, x the built-in width
+    int   PathArrowSpacing = 28;       // px between arrows on the maps (x1.7 on the ground)
+    int   PathArrowSpeed = 30;         // px a second the arrows drift (0 = still)
+    int   PathGroundRange = 250;       // cells of each path drawn on the ground
+    bool  PathBeacons = true;          // a light pillar on each target in view (ground paths)
+    ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
     bool  WispRoute = false;           // harvest route through the area's wisp deposits
     int   WispRouteStops = 16;
     std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip
@@ -345,6 +351,12 @@ struct RadarConfig {
         PathArrows = j.value("PathArrows", PathArrows);
         PathInWorld = j.value("PathInWorld", PathInWorld);
         PathHideWithin = std::clamp(j.value("PathHideWithin", PathHideWithin), 0, 100);
+        PathLineWidth = std::clamp(j.value("PathLineWidth", PathLineWidth), 0.5f, 3.f);
+        PathArrowSpacing = std::clamp(j.value("PathArrowSpacing", PathArrowSpacing), 12, 80);
+        PathArrowSpeed = std::clamp(j.value("PathArrowSpeed", PathArrowSpeed), 0, 120);
+        PathGroundRange = std::clamp(j.value("PathGroundRange", PathGroundRange), 60, 500);
+        PathBeacons = j.value("PathBeacons", PathBeacons);
+        readColor("WispRouteColor", WispRouteColor);
         WispRoute = j.value("WispRoute", WispRoute);
         WispRouteStops = std::clamp(j.value("WispRouteStops", WispRouteStops), 2, 48);
         if (j.contains("WispRouteWeights") && j["WispRouteWeights"].is_array() && j["WispRouteWeights"].size() == 4)
@@ -444,6 +456,12 @@ struct RadarConfig {
         j["PathArrows"] = PathArrows;
         j["PathInWorld"] = PathInWorld;
         j["PathHideWithin"] = PathHideWithin;
+        j["PathLineWidth"] = PathLineWidth;
+        j["PathArrowSpacing"] = PathArrowSpacing;
+        j["PathArrowSpeed"] = PathArrowSpeed;
+        j["PathGroundRange"] = PathGroundRange;
+        j["PathBeacons"] = PathBeacons;
+        j["WispRouteColor"] = {WispRouteColor.x, WispRouteColor.y, WispRouteColor.z, WispRouteColor.w};
         j["WispRoute"] = WispRoute;
         j["WispRouteStops"] = WispRouteStops;
         j["WispRouteWeights"] = WispRouteWeights;

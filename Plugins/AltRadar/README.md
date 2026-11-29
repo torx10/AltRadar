@@ -58,18 +58,20 @@ POE2Fixer/Plugins/AltRadar/
 
 ## Settings UI
 
-Open the Plugins tab → **Alt Radar** → three tabs:
+Open the Plugins tab → **Alt Radar**:
 
 - **General Settings** — overlay toggle, walkable map, visibility rules, player names (character
   name or "Player", text size, optionally yourself)
 - **Azmeri wisps** — deposits by kind (Vivid, Primal, Wild, Sacred) scaled by size, far deposits in
   the Wildwood and Flotsam, a per-kind counter, Wildwood fuel and light, free wisps, and possessed
   or spirit-touched monsters by tier; optionally a numbered **harvest route** through the deposits
-  (weights per kind, 0 leaves a kind out; needs the PathFinder)
-- **PathFinder** (Objects tab) — the walking route to every landmark and room target with Draw Path
+  (weights per kind, 0 leaves a kind out; PathFinder tab)
+- **PathFinder** (its own tab) — the walking route to every landmark and room target with Draw Path
   ticked, and to the best Runeshape; one colour per target or Multicolor, with animated arrows.
   With the large map closed the paths are also drawn on the ground, with a light pillar on each
-  target in view; a path is hidden once you are within a set distance of its target. Paths are
+  target in view; a path is hidden once you are within a set distance of its target. The tab holds
+  every global path setting (line width, arrow spacing and speed, ground range, the wisp route and
+  its colour) and a status list: each target, its distance, and whether a path was found. Paths are
   computed on a worker thread, so they never slow the frame
 - **Display Rules** — generated vector marker rules and sizes; rules can also match an entity's
   model (`Model`), which is how the Vaal, Ezomyte, Ventor's and Etched Beetle strongboxes are told apart.
