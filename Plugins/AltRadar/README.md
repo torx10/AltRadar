@@ -84,8 +84,11 @@ Open the Plugins tab → **Alt Radar**:
   via FurkanCodes/POE2Radar): the next step on screen with its rewards, and a path to it through the
   PathFinder — red for the main story, yellow for a step worth a reward, gray for skippable ones
   (hidden by default). It moves on by itself, forward only: from the areas the character has entered
-  (the quest flags, so it knows how far you are even on a new install; or just the current area), a
-  boss seen dead, and steps you tick. Chapters switch on and off; progress is kept per character
+  and the areas the main story has moved on from (both from the quest flags, so it knows how far you
+  are even on a new install; or just the current area), a boss seen dead, and steps you tick. Away
+  from the step's area, the path goes to the exit that leads toward it (read from the exit itself),
+  or to this area's waypoint when a waypoint further along has been visited. Chapters switch on and
+  off; progress is kept per character
 - **Quest Log (Debug)** — off by default and experimental: reads your character's quest flags from
   the game's memory (read-only, once a second, through POE2Fixer's guarded reads) and shows each
   quest's current step from the game's own quest tables, with a copyable report. The SDK has no quest

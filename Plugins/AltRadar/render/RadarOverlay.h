@@ -914,6 +914,10 @@ public:
         int step = -1;          // the current step, -1 none
         bool usedQuestLog = false;
         std::chrono::steady_clock::time_point at{};
+        mutable std::string hint;  // "Head to X" / "Take the waypoint to X", set with the path
+        // Where each exit of this area leads, by entity id (read once; see ExitDestination).
+        mutable std::unordered_map<uint32_t, std::string> exits;
+        mutable std::string exitsArea;
     } campaign;
 
     static ImU32 CampaignColor(RadarCampaignData::Priority p) {
@@ -947,10 +951,14 @@ public:
         campaign.usedQuestLog = cfg.CampaignUseQuestLog && log.any && log.last.status == RadarQuest::ReadStatus::Ok;
         bool changed = RadarCampaign::Advance(p, [&](std::string_view code) {
             if (code == campaign.area) return true;
-            if (!campaign.usedQuestLog) return false;
-            const auto* a = RadarCampaign::FindArea(code);
-            return a && a->enterFlag >= 0 && questLog.Has(static_cast<uint32_t>(a->enterFlag));
+            return campaign.usedQuestLog && Entered(code);
         });
+        if (campaign.usedQuestLog) {  // the areas the main story has moved on from
+            const auto left = RadarQuest::AreasLeftBehind(RadarQuest::QuestProgress(log.rows));
+            changed |= RadarCampaign::AdvancePast(p, [&](std::string_view code) {
+                return std::find(left.begin(), left.end(), code) != left.end();
+            });
+        }
         for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
             const auto& s = RadarCampaign::kSteps[i];
             if (!s.bossDefeated || !*s.globs || campaign.area != s.area || RadarCampaign::Done(p, i)) continue;
@@ -965,6 +973,43 @@ public:
         campaign.step = RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignShowSkippable);
     }
 
+    bool Entered(std::string_view code) const {
+        const auto* a = RadarCampaign::FindArea(code);
+        return a && a->enterFlag >= 0 && questLog.Has(static_cast<uint32_t>(a->enterFlag));
+    }
+
+    // Where an exit leads, as an area code. Its AreaTransition component points at the destination's
+    // WorldAreas row, whose Id (or Name) is a pointer to UTF-16 text; the slot is not known, so each
+    // of the first slots is tried and only text that is one of the route's area codes counts. A
+    // wrong slot cannot pass that, so no offset needs keeping up with patches. Read-only, through
+    // the guarded Memory.Read.
+    static std::string ExitDestination(PluginSDK::Context* ctx, uintptr_t component, std::string_view here) {
+        uint64_t slots[24] = {};
+        if (!ctx || !component || !ctx->Memory.Read(component, slots, sizeof(slots))) return {};
+        for (size_t i = 1; i < std::size(slots); ++i) {
+            if (!RadarQuest::PlausiblePtr(slots[i])) continue;
+            for (uint64_t field : {0ull, 8ull}) {
+                uint64_t text = 0;
+                if (!ctx->Memory.Read(static_cast<uintptr_t>(slots[i] + field), &text, sizeof(text)) || text < 0x10000
+                    || text >= 0x7FFFFFFFFFFFull || (text & 1))
+                    continue;
+                uint16_t chars[24] = {};
+                if (!ctx->Memory.Read(static_cast<uintptr_t>(text), chars, sizeof(chars) - 2)) continue;
+                std::string code;
+                for (const uint16_t c : chars) {
+                    if (c == 0) break;
+                    if (c > 127) {
+                        code.clear();
+                        break;
+                    }
+                    code.push_back(static_cast<char>(c));
+                }
+                if (!code.empty() && code != here && RadarCampaign::FindArea(code)) return code;
+            }
+        }
+        return {};
+    }
+
     static bool MatchesAnyGlob(std::string_view path, std::string_view globs) {
         while (!globs.empty()) {
             const size_t bar = globs.find('|');
@@ -974,9 +1019,11 @@ public:
         return false;
     }
 
-    // Where the path to the current step goes: the exit toward its area when elsewhere, else the
-    // entity it names (nearest), the exit it names, a waypoint, or the landmark of its name.
-    bool CampaignTarget(int i, const PluginSDK::Snapshot& snap, float& gx, float& gy) const {
+    // Where the path to the current step goes. Elsewhere: this area's waypoint when one further
+    // along the way has been visited (two or more areas off), else the exit to the next area (by
+    // where it leads, else a landmark of that name). Here: the entity it names (nearest), the exit
+    // it names, a waypoint, or the landmark of its name.
+    bool CampaignTarget(PluginSDK::Context* ctx, int i, const PluginSDK::Snapshot& snap, float& gx, float& gy) const {
         const auto& s = RadarCampaign::kSteps[i];
         const float px = snap.Player.GridPositionX, py = snap.Player.GridPositionY;
         auto landmark = [&](std::string_view name) {
@@ -1009,15 +1056,53 @@ public:
             }
             return found;
         };
+        auto exitTo = [&](std::string_view code) {  // the exit of this area that leads to `code`
+            if (campaign.exitsArea != campaign.area) {
+                campaign.exits.clear();
+                campaign.exitsArea = campaign.area;
+            }
+            bool found = false;
+            float bestDist = 0.f;
+            for (const auto& e : snap.Entities) {
+                if (!e.IsValid || e.EntityType != PluginSDK::EntityType::AreaTransition) continue;
+                auto it = campaign.exits.find(e.Id);
+                if (it == campaign.exits.end())
+                    it = campaign.exits.emplace(e.Id, ExitDestination(ctx, e.Components.AreaTransition, campaign.area)).first;
+                if (it->second != code) continue;
+                const float d = std::hypot(e.GridPositionX - px, e.GridPositionY - py);
+                if (!found || d < bestDist) {
+                    found = true;
+                    bestDist = d;
+                    gx = e.GridPositionX;
+                    gy = e.GridPositionY;
+                }
+            }
+            return found;
+        };
+        campaign.hint.clear();
         if (campaign.area != s.area) {
-            const auto* next = RadarCampaign::FindArea(RadarCampaign::NextArea(campaign.area, s.area));
-            return next && landmark(next->name);
+            const auto route = RadarCampaign::RouteAreas(campaign.area, s.area);
+            if (route.empty()) return false;
+            if (route.size() >= 2 && campaign.usedQuestLog)
+                for (size_t k = route.size() - 1; k >= 1; --k) {
+                    const auto* ahead = RadarCampaign::FindArea(route[k]);
+                    if (!ahead || !ahead->waypoint || !Entered(route[k])) continue;
+                    if (!entity("MiscellaneousObjects/Waypoint")) break;  // none here: walk
+                    campaign.hint = std::string("Take the waypoint to ") + ahead->name;
+                    return true;
+                }
+            const auto* next = RadarCampaign::FindArea(route.front());
+            if (!next) return false;
+            campaign.hint = std::string("Head to ") + next->name;
+            return exitTo(route.front()) || landmark(next->name);
         }
         using RadarCampaignData::Kind;
         if ((s.kind == Kind::Npc || s.kind == Kind::Boss || s.kind == Kind::QuestObject) && *s.globs && entity(s.globs))
             return true;
-        if (s.kind == Kind::AreaTransition && *s.destination)
+        if (s.kind == Kind::AreaTransition && *s.destination) {
+            if (exitTo(s.destination)) return true;
             if (const auto* dest = RadarCampaign::FindArea(s.destination); dest && landmark(dest->name)) return true;
+        }
         if (s.kind == Kind::Waypoint && entity("MiscellaneousObjects/Waypoint")) return true;
         return *s.label && landmark(s.label);
     }
@@ -1037,7 +1122,7 @@ public:
         }
         if (cfg.CampaignEnabled && cfg.CampaignPath && campaign.step >= 0) {
             float gx = 0.f, gy = 0.f;
-            if (CampaignTarget(campaign.step, snap, gx, gy)) {
+            if (CampaignTarget(ctx, campaign.step, snap, gx, gy)) {
                 const auto& s = RadarCampaign::kSteps[campaign.step];
                 out.push_back({0x4000000000000000ull | static_cast<uint64_t>(campaign.step), gx, gy,
                                CampaignColor(s.priority), std::string("Campaign: ") + s.text});

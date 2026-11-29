@@ -23,6 +23,8 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | [FurkanCodes/POE2Radar](https://github.com/FurkanCodes/POE2Radar) `Campaign/Data/Objectives` | MIT (built from domistae/poe2-leveling, MIT) | The campaign route: steps, targets, rewards, optional steps, Interlude parts; generated into a header | `data/CampaignData.h`, `scripts/gen_campaign_data.py` |
 | [domistae/poe2-leveling](https://github.com/domistae/poe2-leveling) | MIT | The route itself (through FurkanCodes' data) | `data/CampaignData.h` |
 | repoe-fork/dat-export `WorldAreas` | No licence file (game data © Grinding Gear Games) | Area names, connections and each area's enter flag | `data/CampaignData.h` |
+| [guilhermesoaresdata-cpu/EasyExile](https://github.com/guilhermesoaresdata-cpu/EasyExile) | No licence file | Idea: read an exit's destination through its AreaTransition component (the offset is not used: AltRadar finds the slot by checking for a known area code) | `render/RadarOverlay.h` |
+| repoe-fork/dat-export `MapPins` | No licence file (game data © Grinding Gear Games) | Which area each quest step is pinned to | `data/QuestData.h` |
 | [POEFixer/FixerWiki](https://github.com/POEFixer/FixerWiki) | No licence file | Feature reference for the official Radar | — |
 
 ## Other campaign and quest projects (not used)

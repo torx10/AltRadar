@@ -33,13 +33,17 @@ def cstr(s):
 
 
 def fix(s):
-    """The source text is UTF-8 read as cp1252 once (â€” for an em dash): undo that."""
-    if s and ('â' in s or 'Ã' in s):
-        try:
-            return s.encode('cp1252').decode('utf-8')
+    """The source text is UTF-8 read as cp1252 (â€” for an em dash), some of it twice: undo that."""
+    s = s or ''
+    for _ in range(3):
+        if '\u00e2' not in s and '\u00c3' not in s:
+            break
+        try:  # bytes cp1252 leaves undefined (0x81, 0x8d, 0x8f, 0x90, 0x9d) went through as themselves
+            raw = b''.join(c.encode('cp1252') if c not in '\x81\x8d\x8f\x90\x9d' else c.encode('latin-1') for c in s)
+            s = raw.decode('utf-8')
         except (UnicodeEncodeError, UnicodeDecodeError):
-            return s
-    return s or ''
+            break
+    return s
 
 
 def norm(name):
@@ -119,6 +123,8 @@ def main(objdir, csvdir, dst):
         '    const char* name;',
         '    int enterFlag;            // QuestFlags row set on first entering, -1 = none',
         '    const char* connections;  // area codes, \'|\'-separated',
+        '    bool town;',
+        '    bool waypoint;',
         '};',
         '',
         f'inline constexpr Step kSteps[{len(steps)}] = {{',
@@ -132,7 +138,9 @@ def main(objdir, csvdir, dst):
     for a in campaign:
         flag = (nums(a['FlagOnEntered']) or [-1])[0]
         conns = sorted({code_of[x] for x in nums(a['Connections']) if x in code_of})
-        out.append(f'    {{{cstr(a["Id"])}, {cstr(a["Name"])}, {flag}, {cstr("|".join(conns))}}},')
+        yes = lambda v: 'true' if v in ('1', 'True', 'true') else 'false'
+        out.append(f'    {{{cstr(a["Id"])}, {cstr(a["Name"])}, {flag}, {cstr("|".join(conns))}, '
+                   f'{yes(a["IsTown"])}, {yes(a["HasWaypoint"])}}},')
     out += ['};', '', '} // namespace RadarCampaignData', '']
     open(dst, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
     missing = sorted(c for c in used if c and c not in by_code)

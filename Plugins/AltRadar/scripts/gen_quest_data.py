@@ -34,6 +34,10 @@ def main(src, dst):
     quests = rows(f'{src}/Quest.csv')
     states = rows(f'{src}/QuestStates.csv')
     flags = rows(f'{src}/QuestFlags.csv')
+    areas = {int(a['rownum']): a['Id'] for a in rows(f'{src}/WorldAreas.csv')}
+    pins = rows(f'{src}/MapPins.csv')
+    nums = lambda v: [int(x) for x in re.findall(r'\d+', v or '')]
+    pin_area = lambda i: areas.get((nums(pins[i]['WorldArea']) or [-1])[0], '') if i < len(pins) else ''
     for i, r in enumerate(flags):
         assert int(r['rownum']) == i
     refs, state_lines, extra_values = [], [], set()
@@ -45,13 +49,15 @@ def main(src, dst):
         extra_list = [int(x) for x in re.findall(r'\d+', s.get('[i32]_130', '') + ' ' + s.get('[i32]_146', ''))]
         extra_values.update(extra_list)
         extra = bool(extra_list)
+        # The areas the state's map pins are in: where this step of the quest happens.
+        where = sorted({pin_area(i) for i in nums(s.get('MapPinsKeys')) + nums(s.get('MapPinsKey'))} - {''})
         q = int(s['Quest'])
         assert q < len(quests)
         start = len(refs)
         refs += present + missing
         state_lines.append(f'    {{{q}, {int(s["Order"])}, {start}, {len(present)}, {start + len(present)}, '
                            f'{len(missing)}, {cstr(s.get("Message", ""))}, {cstr(s["Text"])}, '
-                           f'{"true" if extra else "false"}}},')
+                           f'{"true" if extra else "false"}, {cstr("|".join(where))}}},')
     assert len(refs) < 65536 and len(flags) < 65536
     out = [
         '#pragma once',
@@ -67,6 +73,7 @@ def main(src, dst):
         '    const char* id;',
         '    const char* name;',
         '    int act;',
+        '    bool main;  // the main story (Quest.Type 0)',
         '};',
         '',
         '// One QuestStates row: present / missing index kFlagRefs.',
@@ -78,6 +85,7 @@ def main(src, dst):
         '    const char* message;  // the objective as the quest tracker shows it',
         '    const char* text;     // the longer detail',
         '    bool extra = false;   // also has conditions outside the quest flags (unreadable)',
+        '    const char* areas = "";  // where it happens (its map pins\' areas), \'|\'-separated',
         '};',
         '',
         f'inline constexpr int kFlagCount = {len(flags)};',
@@ -85,7 +93,8 @@ def main(src, dst):
     ]
     out += [f'    {cstr(r["Id"])},' for r in flags]
     out += ['};', '', f'inline constexpr Quest kQuests[{len(quests)}] = {{']
-    out += [f'    {{{cstr(q["Id"])}, {cstr(q["Name"])}, {int(q["Act"] or 0)}}},' for q in quests]
+    out += [f'    {{{cstr(q["Id"])}, {cstr(q["Name"])}, {int(q["Act"] or 0)}, {"true" if q["Type"] == "0" else "false"}}},'
+            for q in quests]
     out += ['};', '', f'inline constexpr uint16_t kFlagRefs[{len(refs)}] = {{']
     out += ['    ' + ', '.join(str(x) for x in refs[i:i + 20]) + ',' for i in range(0, len(refs), 20)]
     out += ['};', '', f'inline constexpr State kStates[{len(states)}] = {{']

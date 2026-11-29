@@ -392,6 +392,32 @@ inline std::vector<QuestStep> QuestProgress(const RadarQuestData::Quest* quests,
     return out;
 }
 
+// The areas the main story has moved on from: a main quest whose current step (or completion) is
+// past every one of its steps pinned to an area (QuestStates map pins), and none still to come is
+// pinned there. A quest marked uncertain does not count. Each area once.
+inline std::vector<std::string> AreasLeftBehind(const std::vector<QuestStep>& progress) {
+    using namespace RadarQuestData;
+    std::vector<std::string> out;
+    auto split = [](std::string_view list, std::vector<std::string>& into) {
+        while (!list.empty()) {
+            const size_t bar = list.find('|');
+            into.emplace_back(list.substr(0, bar));
+            list = bar == std::string_view::npos ? std::string_view{} : list.substr(bar + 1);
+        }
+    };
+    for (const auto& q : progress) {
+        if (q.current < 0 || q.uncertain || !kQuests[q.quest].main) continue;
+        const int now = kStates[q.current].order;
+        std::vector<std::string> earlier, still;
+        for (const auto& s : kStates)
+            if (s.quest == q.quest) split(s.areas, s.order > now ? earlier : still);
+        for (const auto& a : earlier)
+            if (std::find(still.begin(), still.end(), a) == still.end() && std::find(out.begin(), out.end(), a) == out.end())
+                out.push_back(a);
+    }
+    return out;
+}
+
 inline std::vector<QuestStep> QuestProgress(const std::vector<uint32_t>& setRows) {
     using namespace RadarQuestData;
     return QuestProgress(kQuests, std::size(kQuests), kStates, std::size(kStates), kFlagRefs, setRows);

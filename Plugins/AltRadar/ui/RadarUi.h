@@ -2749,7 +2749,9 @@ inline void DrawCampaignPanel(RadarRender::RadarOverlay& overlay) {
                                step.text);
             if (*step.rewards) ImGui::Text("Rewards: %s", step.rewards);
             if (*step.guidance) ImGui::TextDisabled("%s", step.guidance);
-            if (step.area != st.area && !st.area.empty()) {
+            if (!st.hint.empty()) {
+                ImGui::TextDisabled("%s", st.hint.c_str());
+            } else if (step.area != st.area && !st.area.empty()) {
                 const auto* next = RadarCampaign::FindArea(RadarCampaign::NextArea(st.area, step.area));
                 if (next) ImGui::TextDisabled("Head to %s", next->name);
             }

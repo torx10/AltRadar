@@ -1130,6 +1130,45 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     assert(NameMatch("Encampment", "Clearfell Encampment") == 1);
     assert(NameMatch("Mud Burrow", "The Grelwood") == 0 && NameMatch("", "x") == 0);
 
+    // The quest log's own story progress, from a real end-of-Act-1 character (the in-game report:
+    // The Mad Wolf of Ogham at "Travel East"): the story has left Ogham Manor behind, so the guide
+    // moves on from Candlemass and Geonor to the town; it never treats a town as left behind.
+    {
+        const std::vector<uint32_t> report = {
+        11, 22, 123, 131, 132, 133, 155, 219, 281, 370, 432, 534, 894, 933, 1208, 1209, 1521, 1759, 1760, 1771, 1772, 1773, 1774, 1784,
+        1785, 1862, 2679, 2680, 2767, 2768, 2772, 2787, 2799, 2801, 2836, 2837, 2889, 2890, 2891, 2892, 2893, 2894, 2895, 2896, 2897, 2898, 2900, 2901,
+        2902, 2903, 2904, 2905, 2924, 2925, 2926, 2927, 2929, 2931, 2932, 2933, 2934, 2935, 2936, 2940, 2941, 2942, 2944, 2947, 2948, 2950, 2951, 2952,
+        2957, 2961, 2962, 2964, 2972, 2977, 2980, 2985, 2987, 2991, 2994, 3000, 3003, 3004, 3005, 3017, 3020, 3021, 3031, 3044, 3050, 3051, 3052, 3053,
+        3055, 3058, 3064, 3066, 3068, 3081, 3083, 3088, 3123, 3148, 3150, 3151, 3152, 3154, 3155, 3353, 3452, 3455, 3456, 3458, 3733, 3735, 3738, 3741,
+        4383, 4384, 4529, 4530, 4533, 4535, 4536, 4554, 4555, 4591, 4592, 4593, 4594, 4595, 4596, 4597, 4599, 4600, 4601, 4630, 4631, 4632, 4633, 4635,
+        4641, 4661, 4663, 4664, 4666, 4667, 4668, 4669, 4678, 4679, 4694, 4696, 4701, 4702, 4705, 4707, 4710, 4711, 4712, 4713, 4714, 4718, 4719, 4720,
+        4721, 4722, 4723, 4724, 4725, 4726, 4750, 4751, 4753, 4766, 4767, 4771, 4773, 4785, 4786, 4787, 4788, 4789, 4790, 4791, 4801, 4861, 4927, 4943,
+        4986, 5042, 5110, 5111, 5113, 5115, 5219, 5220, 5221, 5222, 5223, 5224, 5225, 5226, 5227, 5229, 5230, 5231, 5232, 5434, 5442, 5547, 5549, 5642,
+        5643, 5644, 5645, 5873, 5874, 5875, 5876, 5900, 5902, 5903, 5904, 5906, 6136, 6137, 6138, 6139, 6195,
+        };
+        const auto left = RadarQuest::AreasLeftBehind(RadarQuest::QuestProgress(report));
+        auto has = [&](std::string_view a) { return std::find(left.begin(), left.end(), a) != left.end(); };
+        assert(has("G1_15") && has("G1_5") && has("G1_7"));  // towns are listed too; AdvancePast skips them
+        Progress act1;
+        Advance(act1, in({"G1_15"}));
+        assert(kSteps[Current(act1, all, false)].area == std::string_view("G1_15"));  // Candlemass, before
+        assert(AdvancePast(act1, [&](std::string_view a) { return has(a); }));
+        const int now = Current(act1, all, false);
+        assert(kSteps[now].chapter == 0 && kSteps[now].area == std::string_view("G1_town"));
+        assert(Done(act1, idx("act1.ogham-manor.defeat-geonor")) || Done(act1, now - 1));
+        // Mid-fight with the Mad Wolf ("Kill the Mad Wolf", pinned to Ogham Manor like the steps
+        // before it): the manor is not behind yet.
+        std::vector<uint32_t> fighting;
+        for (const char* id : {"LeitisIronCountQuestGivenSeen", "Visited-G1_15", "ManorSeenCountBelow",
+                               "IronCountArenaEntered", "IronCountSeen"})
+            fighting.push_back(RadarQuest::FlagRow(id));
+        const auto stillThere = RadarQuest::AreasLeftBehind(RadarQuest::QuestProgress(fighting));
+        assert(std::find(stillThere.begin(), stillThere.end(), "G1_15") == stillThere.end());
+        Progress townOnly;
+        assert(!AdvancePast(townOnly, [](std::string_view a) { return a == "G1_town"; }));
+    }
+    assert((RouteAreas("G1_town", "G1_4") == std::vector<std::string>{"G1_2", "G1_4"}));
+
     // Per-character progress survives a save; a broken file loads as nothing, not a crash.
     std::map<std::string, Progress> all2{{"Torx", p}, {"Alt", inter}};
     assert(Save(pluginDir, all2));

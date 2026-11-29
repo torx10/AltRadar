@@ -1,15 +1,17 @@
 #pragma once
 
 // The campaign guide: where a character is on the route (CampaignData.h) and what comes next.
-// Progress only moves forward, from three sources:
+// Progress only moves forward, from four sources:
 //   - areas entered. The quest flags record every area a character has ever entered
 //     (WorldAreas.FlagOnEntered), and the current area counts too. Entering the area of a later
 //     main-story step marks everything before that step done. The Interlude parts can be played
 //     in any order, so each part moves on by itself.
+//   - areas the main story has left behind (QuestLog.h AreasLeftBehind): their steps are done, so a
+//     character who beat the Mad Wolf before the guide was on is not sent back to Ogham Manor.
 //   - a boss step is done once that boss is seen dead;
 //   - ticks in the Campaign tab (Back undoes the last one).
-// Quest *steps* are not used: a third of them have conditions the quest flags do not hold
-// (QuestLog.h), and matching the route's wording to them linked the wrong quests too often.
+// Quest steps are not matched to route steps one by one: matching the wording linked the wrong
+// quests too often; their map pins (which area a quest step is in) are used instead.
 
 #include "CampaignData.h"
 #include "FileIo.h"
@@ -137,9 +139,9 @@ inline const RadarCampaignData::Area* FindArea(std::string_view code) {
     return nullptr;
 }
 
-// The next area on the shortest way from `from` to `to` through the area connections, or ""
-// when already there or there is no way.
-inline std::string NextArea(std::string_view from, std::string_view to) {
+// The areas on the shortest way from `from` to `to` through the area connections, `to` last and
+// `from` left out; empty when already there or there is no way.
+inline std::vector<std::string> RouteAreas(std::string_view from, std::string_view to) {
     if (from.empty() || to.empty() || from == to) return {};
     static const std::unordered_map<std::string, std::vector<std::string>> graph = [] {
         std::unordered_map<std::string, std::vector<std::string>> g;
@@ -155,10 +157,10 @@ inline std::string NextArea(std::string_view from, std::string_view to) {
         }
         return g;
     }();
-    std::unordered_map<std::string, std::string> firstHop;
+    std::unordered_map<std::string, std::string> cameFrom;
     std::deque<std::string> queue;
     const std::string start(from);
-    firstHop[start] = "";
+    cameFrom[start] = "";
     queue.push_back(start);
     while (!queue.empty()) {
         const std::string at = queue.front();
@@ -166,13 +168,53 @@ inline std::string NextArea(std::string_view from, std::string_view to) {
         const auto it = graph.find(at);
         if (it == graph.end()) continue;
         for (const std::string& next : it->second) {
-            if (firstHop.count(next)) continue;
-            firstHop[next] = at == start ? next : firstHop[at];
-            if (next == to) return firstHop[next];
+            if (cameFrom.count(next)) continue;
+            cameFrom[next] = at;
+            if (next == to) {
+                std::vector<std::string> route;
+                for (std::string a = next; a != start; a = cameFrom[a]) route.push_back(a);
+                std::reverse(route.begin(), route.end());
+                return route;
+            }
             queue.push_back(next);
         }
     }
     return {};
+}
+
+// The next area on the way, or "" when already there or there is no way.
+inline std::string NextArea(std::string_view from, std::string_view to) {
+    const auto route = RouteAreas(from, to);
+    return route.empty() ? std::string{} : route.front();
+}
+
+// The quest log says the story has left an area behind (QuestLog.h AreasLeftBehind): the steps in
+// it (in that chapter and Interlude part) are done, as if the next area had been entered. Towns
+// never count, the story always comes back to them.
+inline bool AdvancePast(Progress& p, const std::function<bool(std::string_view area)>& leftBehind) {
+    bool changed = false;
+    for (const Anchor& a : Anchors()) {
+        if (!leftBehind(a.area)) continue;
+        const auto* area = FindArea(a.area);
+        if (!area || area->town) continue;
+        int last = a.step;
+        for (size_t i = static_cast<size_t>(a.step); i < std::size(kSteps); ++i)
+            if (kSteps[i].chapter == kSteps[a.step].chapter && kSteps[i].branch == a.part && kSteps[i].area == a.area)
+                last = static_cast<int>(i);
+        const int past = last + 1;
+        if (past > p.reached) {
+            p.reached = past;
+            changed = true;
+        }
+        if (!a.part.empty()) {
+            auto [it, added] = p.parts.try_emplace(std::string(a.part), -1);
+            if (past > it->second) {
+                it->second = past;
+                changed = true;
+            }
+        }
+    }
+    return changed;
 }
 
 // How well a landmark name names what the guide looks for: 2 the same, 1 one contains the other,
