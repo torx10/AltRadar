@@ -96,7 +96,9 @@ hidden, and every reset asks first. Six tabs:
   through the PathFinder — red for the main story, yellow for a step worth a reward, gray for
   skippable ones (hidden by default). It moves on by itself, forward only: from the areas the
   character has entered and the areas the main story has moved on from (both from the quest flags,
-  so it knows how far you are even on a new install; or just the current area), a boss seen dead,
+  so it knows how far you are even on a new install; or just the current area), the quest flags
+  that mark a step done (bosses and quest items in every act; a main-story step done this way
+  also marks the route before it done), waypoints the character has been at, a boss seen dead,
   and steps you tick. Away from the step's area, the path goes to the exit that leads toward it (read
   from the exit itself), or to this area's waypoint when a waypoint further along has been visited.
   Chapters switch on and off; progress is kept per character

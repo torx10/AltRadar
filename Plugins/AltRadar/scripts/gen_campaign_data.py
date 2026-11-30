@@ -14,8 +14,8 @@ import sys
 
 CHAPTERS = ['act1', 'act2', 'act3', 'act4', 'interludes']
 
-# Steps the quest flags mark done (any of the flags), checked against a character that finished
-# Act 1. Bosses and rewards the flags name; the end-of-act talks end with The Hooded One, whose flag
+# Steps the quest flags mark done (any of the flags); Act 1 checked against a character that
+# finished it. Bosses and rewards the flags name; the end-of-act talks end with The Hooded One, whose flag
 # the game itself requires before "Travel East". Candlemass is left out: two Ogham Manor boss flags
 # exist and which is his is not known.
 DONE_FLAGS = {
@@ -38,6 +38,44 @@ DONE_FLAGS = {
     'act1.ogham-manor.defeat-geonor': ['IronCountKilled'],
     'act1.clearfell-town.collect-end-rewards': ['HoodedOneEndOfActGossipSeen'],
     'act1.clearfell-town.follow-beast-trail': ['HoodedOneEndOfActGossipSeen'],
+    # Acts 2-4 and the Interludes: bosses by their area's kill flag, and quest items picked up or
+    # used, matched by hand from QuestFlags (only where one flag clearly is that step).
+    'act2.vastiri-outskirts.kill-rathbreaker': ['G2_1RathbreakerBossKilled', 'RathbreakerDefeated'],
+    'act2.mawdun-mine.kill-rudja-uncut-skill-gem-lv6': ['G2_10_2RudjaBossKilled', 'RudjaFoundryDefeated'],
+    'act2.traitor-s-passage.opt-kill-balbala-the-traitor-djinn-barya-uncut-skill-gem-lv6': ['G2_2BalbalaKilled'],
+    'act2.the-halani-gates.kill-jamanra-first-encounter': ['G2_3PerennialKingHumanBossKilled'],
+    'act2.the-bone-pits.kill-hyenas-until-sun-clan-relic-drops': ['MedallionHyenaClanHeld'],
+    'act2.the-bone-pits.kill-iktab-and-ekbab': ['G2_5_2MastodonBossKilled', 'MastodonTusksBossKilled'],
+    'act2.the-bone-pits.loot-mastodon-tusks': ['MastodonTusksHeld'],
+    'act2.keth.kill-snakes-until-kabala-clan-relic-drops': ['MedallionSerpentClanHeld'],
+    'act2.keth.kill-kabala-constrictor-queen-the-venom-pit-2-skill-points': ['G2_4_1SerpentClanCasterBossKilled', 'G2_4_1KabalaSkillGemPickedUp'],
+    'act2.the-heart-of-keth.kill-azarian': ['G2_4_3ForsakenSonKilled'],
+    'act2.the-heart-of-keth.talk-water-goddess-halani': ['WaterGoddessPleaMade', 'WaterGoddessBurned'],
+    'act2.valley-of-the-titans.find-medallion-relic-altar-place-both-relics-1-charm-slot-choose-buff': ['MedallionCombinedUsed', 'OneMedallionUsed'],
+    'act2.the-titan-grotto.kill-zalmarath-the-colossus': ['G2_7TitanBossKilled', 'TitanQuestBossKilled'],
+    'act2.the-titan-grotto.loot-flame-ruby': ['FlameRubyHeld'],
+    'act2.the-spires-of-deshar.kill-tor-gul': ['G2_9_2SkeletonSnakeBossKilled'],
+    'act2.the-dreadnought.kill-jamanra-the-abomination-act-boss': ['PerennialKingFinalDefeated', 'G2_12_2PerennialKingBossKilled'],
+    'act3.jungle-ruins.kill-mighty-silverfist-2-skill-points': ['G3_3QuadrillaBossKilled', 'G3_3SilverfistSkillGemPickedUp'],
+    'act3.chimeral-wetlands.kill-xyclucian-the-chimera': ['ChimeralWetlandsBossDefeated', 'ChimeralWetlandBossDefeated'],
+    'act3.jiquani-s-machinarium.loot-small-soul-core': ['SmallSoulCoreHeld'],
+    'act3.jiquani-s-machinarium.kill-blackjaw-the-remnant': ['G3_6_1BlackJawKilled'],
+    'act3.jiquani-s-sanctum.kill-zicoatl-warden-of-the-core': ['G3_6_2VaalStatueBossKilled'],
+    'act3.azak-bog.kill-ignagduk-the-bog-witch': ['G3_7IgnagdukBogWitchKilled', 'BogWitchKilled'],
+    'act3.the-molten-vault.1st-char-kill-mektul-the-forgemaster-reforging-bench-uncut-skill-gem-lv1': ['G3_9VaalForgeMasterKilled'],
+    'act3.apex-of-filth.kill-queen-of-filth': ['G3_11QueenOfFilthKilled', 'QueenOfFilthDefeated'],
+    'act3.temple-of-kopec.kill-ketzuli-high-priest-of-the-sun-upstairs': ['G3_12VaalSunWorshipperBossKilled'],
+    'act3.utzaal.kill-viper-napuatzi': ['G3_14ViperNapuatziKilled', 'ViperNapuatziKilled'],
+    'act3.the-black-chambers.kill-doryani-royal-thaumaturge-act-boss': ['DoryaniDefeated'],
+    'act4.singing-caverns.kill-diamora-song-of-death-fragment': ['G4_3_2SirenBossKilled'],
+    'act4.solitary-confinement.kill-the-prisoner-fragment': ['G4_5_2PrisonerBossKilled'],
+    'act4.volcanic-warrens.kill-krutog-lord-of-kin-the-tyrant-throne': ['G4_1_2GoblinGiantBossKilled'],
+    'act4.journey-s-end.kill-captain-harlin-loot-verisium': ['G4_2_2CaptainRothBossKilled'],
+    'act4.the-excavation.kill-benedictus-precursor-forge-talk-to-hooded-one': ['G4_10TwilightOverseerBossKilled'],
+    'act4.heart-of-the-tribe.kill-tavakai-final-act-4-boss-talk-to-him': ['G4_11_2TavakaiKilled'],
+    'interludes.interlude-5-3-mount-kriar-the-glad.slay-lythara-the-wayward-spear-40-spirit-spirit-gem-order-dependent-gemc': ['P3_2BossDefeated'],
+    'interludes.interlude-5-3-mount-kriar-the-glad.slay-stormgore-the-guardian-lightning-reanimating-robots': ['P3_6BossDefeated'],
+    'interludes.interlude-5-3-mount-kriar-the-glad.defeat-to-advance-the-fate-of-the-vaal-storyline': ['P3_7BossDefeated'],
 }
 KINDS = {None: 'None', 'Npc': 'Npc', 'QuestObject': 'QuestObject', 'Boss': 'Boss',
          'AreaTransition': 'AreaTransition', 'WaypointIcon': 'Waypoint', 'NonSpatial': 'NonSpatial'}

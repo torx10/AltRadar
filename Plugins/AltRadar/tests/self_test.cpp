@@ -1284,8 +1284,37 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         auto inReport = [&](int row) { return std::binary_search(report.begin(), report.end(), static_cast<uint32_t>(row)); };
         assert(TickFlagged(act1, inReport) && !TickFlagged(act1, inReport));
         assert(IsTicked(act1, "act1.clearfell-town.follow-beast-trail") && IsTicked(act1, "act1.ogham-manor.defeat-geonor"));
-        assert(!IsTicked(act1, "act1.ogham-manor.defeat-candlemass"));  // no flag of its own
+        assert(!IsTicked(act1, "act1.ogham-manor.defeat-candlemass"));  // no flag of its own...
+        assert(Done(act1, idx("act1.ogham-manor.defeat-candlemass")));   // ...but Geonor's is after it
         assert(kSteps[Current(act1, all, false)].chapter == 1);
+
+        // Before and after: a later main-story flag proves the route before it done, an optional
+        // step's flag only itself; Interlude parts move on by themselves.
+        {
+            Progress fresh;
+            const int rathbreaker = static_cast<int>(RadarQuest::FlagRow("G2_1RathbreakerBossKilled"));
+            assert(TickFlagged(fresh, [&](int row) { return row == rathbreaker; }));
+            const size_t kill = idx("act2.vastiri-outskirts.kill-rathbreaker");
+            assert(Done(fresh, kill) && Done(fresh, idx("act1.riverbank.equip-starter-weapon")));
+            assert(Done(fresh, idx("act2.vastiri-outskirts.talk-to-the-hooded-one")));
+            assert(!Done(fresh, kill + 1) || kSteps[kill + 1].priority != Priority::Main);
+            Progress opt;
+            const int balbala = static_cast<int>(RadarQuest::FlagRow("G2_2BalbalaKilled"));
+            assert(TickFlagged(opt, [&](int row) { return row == balbala; }));
+            assert(opt.reached == -1 && !Done(opt, idx("act1.riverbank.equip-starter-weapon")));
+            Progress part;
+            const int lythara = static_cast<int>(RadarQuest::FlagRow("P3_2BossDefeated"));
+            assert(TickFlagged(part, [&](int row) { return row == lythara; }));
+            assert(part.reached == -1 && part.parts.size() == 1);
+        }
+        // A waypoint step is done once the character has been at that waypoint.
+        {
+            Progress wp;
+            const size_t grelwoodWp = idx("act1.grelwood.activate-waypoint");
+            assert(!Done(wp, grelwoodWp));
+            wp.waypoints.push_back("G1_4");
+            assert(Done(wp, grelwoodWp));
+        }
         Progress townOnly;
         assert(!AdvancePast(townOnly, [](std::string_view a) { return a == "G1_town"; }));
     }

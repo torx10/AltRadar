@@ -1,13 +1,16 @@
 #pragma once
 
 // The campaign guide: where a character is on the route (CampaignData.h) and what comes next.
-// Progress only moves forward, from four sources:
+// Progress only moves forward, from five sources:
 //   - areas entered. The quest flags record every area a character has ever entered
 //     (WorldAreas.FlagOnEntered), and the current area counts too. Entering the area of a later
 //     main-story step marks everything before that step done. The Interlude parts can be played
 //     in any order, so each part moves on by itself.
 //   - areas the main story has left behind (QuestLog.h AreasLeftBehind): their steps are done, so a
 //     character who beat the Mad Wolf before the guide was on is not sent back to Ogham Manor.
+//   - quest flags that mark a step done (CampaignData doneFlags): that step, and for a main-story
+//     step the route before it too (TickFlagged);
+//   - a waypoint step once this character has been at that waypoint;
 //   - a boss step is done once that boss is seen dead;
 //   - ticks in the Campaign tab (Back undoes the last one).
 // Quest steps are not matched to route steps one by one: matching the wording linked the wrong
@@ -98,16 +101,35 @@ inline bool IsTicked(const Progress& p, std::string_view id) {
 }
 
 // Steps the quest flags mark done (CampaignData doneFlags) are ticked. Ticks they make stay ticked:
-// Back cannot undo what the quest log says.
+// Back cannot undo what the quest log says. A main-story step done by its flag also proves the
+// route before it done (in its chapter's order; an Interlude part by itself), the way entering a
+// later area does: beating Geonor means Candlemass upstairs is behind you, though he has no flag.
 inline bool TickFlagged(Progress& p, const std::function<bool(int row)>& isSet) {
     bool changed = false;
-    for (const Step& s : kSteps)
-        for (const int row : s.doneFlags)
-            if (row >= 0 && isSet(row) && !IsTicked(p, s.id)) {
-                p.ticked.emplace_back(s.id);
+    for (size_t i = 0; i < std::size(kSteps); ++i) {
+        const Step& s = kSteps[i];
+        bool set = false;
+        for (const int row : s.doneFlags) set |= row >= 0 && isSet(row);
+        if (!set) continue;
+        if (!IsTicked(p, s.id)) {
+            p.ticked.emplace_back(s.id);
+            changed = true;
+        }
+        if (s.priority != Priority::Main) continue;
+        const int past = static_cast<int>(i) + 1;
+        if (!*s.branch) {
+            if (past > p.reached) {
+                p.reached = past;
                 changed = true;
-                break;
             }
+        } else {
+            auto [it, added] = p.parts.try_emplace(std::string(s.branch), -1);
+            if (past > it->second) {
+                it->second = past;
+                changed = true;
+            }
+        }
+    }
     return changed;
 }
 
@@ -121,7 +143,16 @@ inline bool PassedByArea(const Progress& p, size_t i) {
     return it != p.parts.end() && static_cast<int>(i) < it->second;
 }
 
-inline bool Done(const Progress& p, size_t i) { return PassedByArea(p, i) || IsTicked(p, kSteps[i].id); }
+// A waypoint step is done once this character has been at that waypoint (Progress::waypoints).
+inline bool WaypointReached(const Progress& p, size_t i) {
+    const Step& s = kSteps[i];
+    return s.kind == RadarCampaignData::Kind::Waypoint && *s.area
+           && std::find(p.waypoints.begin(), p.waypoints.end(), s.area) != p.waypoints.end();
+}
+
+inline bool Done(const Progress& p, size_t i) {
+    return PassedByArea(p, i) || IsTicked(p, kSteps[i].id) || WaypointReached(p, i);
+}
 
 inline bool Shown(size_t i, unsigned chapters, bool showSkippable) {
     const Step& s = kSteps[i];

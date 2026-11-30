@@ -2738,7 +2738,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         char title[160];
         std::snprintf(title, sizeof(title), "Progress%s%s", st.character.empty() ? "" : "  |  ", st.character.c_str());
         Heading(ICON_FA_LIST_CHECK, title, "Done: tick the current step. Back: undo the last tick.\n"
-                                           "Steps behind an area you have entered stay done.");
+                                           "Steps behind an area you have entered, or behind a step the game marks done, stay done.");
     }
     if (st.step >= 0) {
         const auto& step = RadarCampaign::kSteps[st.step];
@@ -2789,7 +2789,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
                 }
             }
             ImGui::EndDisabled();
-            if (passed) Tip("Done: you have entered an area further along the route.");
+            if (passed) Tip("Done: you have entered an area further along the route, or the game marks a later step done.");
             ImGui::TableNextColumn();
             ImGui::PushTextWrapPos(0.f);
             const ImVec4 color = ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority));
