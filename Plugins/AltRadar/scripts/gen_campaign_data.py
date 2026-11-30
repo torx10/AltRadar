@@ -4,7 +4,7 @@
 
 <objectives dir>: Campaign/Data/Objectives of FurkanCodes/POE2Radar (MIT), itself built from
 domistae/poe2-leveling (MIT): act1..act4.json and interludes.json, in route order.
-<PoE2 csv dir>: repoe-fork/dat-export current/poe2/heuristics/csv (WorldAreas.csv).
+<PoE2 csv dir>: repoe-fork/dat-export current/poe2/heuristics/csv (WorldAreas, QuestFlags, NPCs).
 """
 import csv
 import glob
@@ -130,6 +130,42 @@ def main(objdir, csvdir, dst):
         if a['Act'] in ('1', '2', '3', '4', '6') and not a['Id'].startswith(('Map', 'Hideout')):
             by_name.setdefault(norm(a['Name']), a['Id'])
 
+    # NPC display name -> their game paths (NPCs.csv), so a "Talk to Zarka" step can lead to Zarka:
+    # the route data names NPCs only in Act 1. The generic Metadata/NPC/NPC path and hideout
+    # decorations are left out; "The Hooded One" also answers to "Hooded One".
+    npc_paths, npc_display = {}, {}
+    # An NPC with no path of its own there (Farrow, Matiki) is matched by its name inside the path
+    # (Act 1's Farrow is .../npc/farrowact1dungeon).
+    for r in csv.DictReader(open(f'{csvdir}/NPCs.csv', encoding='utf-8')):
+        path = r['Metadata']
+        usable = path and path != 'Metadata/NPC/NPC' and 'HideoutDecorations' not in path
+        for name in {r['Name'], r['ShortName']}:
+            name = (name or '').split(',')[0].strip()
+            if len(name) < 3:
+                continue
+            for n in {name, name[4:] if name.startswith('The ') else name}:
+                paths = npc_paths.setdefault(n.lower(), set())
+                if usable:
+                    paths.add(path)
+                npc_display.setdefault(n.lower(), name)
+    for n, paths in npc_paths.items():
+        if not paths and len(n) >= 5 and ' ' not in n:
+            paths.add(n)
+    npc_names = sorted((n for n in npc_paths if npc_paths[n]), key=len, reverse=True)
+
+    def npcs_in(text):
+        """The NPCs a step's text names, in the order it names them: (display name, their paths)."""
+        found, taken = [], []
+        low = fix(text).lower()
+        for n in npc_names:
+            for m in re.finditer(r'(?<![a-z])' + re.escape(n) + r'(?![a-z])', low):
+                if any(a < m.end() and m.start() < b for a, b in taken):
+                    continue
+                taken.append((m.start(), m.end()))
+                found.append((m.start(), n))
+        found.sort()
+        return [n for _, n in found]
+
     steps, unresolved, previous = [], 0, ''
     for chapter in CHAPTERS:
         for o in json.load(open(f'{objdir}/{chapter}.json', encoding='utf-8-sig'))['objectives']:
@@ -142,14 +178,25 @@ def main(objdir, csvdir, dst):
                 unresolved += 1
                 area = previous  # the route stays where it was
             previous = area
+            # A talk step with no entity of its own: the NPCs its text names.
+            kind_name = KINDS.get(t.get('kind'), 'None')
+            globs = '|'.join(t.get('metadataGlobs') or [])
+            label = fix(t.get('label', ''))
+            if not globs and kind_name in ('Npc', 'None', 'NonSpatial') and re.search(r'\b(talk|speak)', o['text'], re.I):
+                named = npcs_in(o['text'])
+                if named:
+                    globs = '|'.join(sorted({p for n in named for p in npc_paths[n]}))
+                    kind_name = 'Npc'
+                    if label in ('', 'Quest NPC', 'Dialogue'):
+                        label = npc_display[named[0]]
             completion = (o.get('completion') or {}).get('kind') or ''
             optional = bool(o.get('optional'))
             rewards = ', '.join(fix(r) for r in (o.get('rewards') or []))
             priority = 'Main' if not optional else ('Useful' if rewards else 'Skippable')
             steps.append(dict(
                 id=o['id'], chapter=CHAPTERS.index(chapter), branch=o.get('branch') or '', area=area,
-                text=fix(o['text']), kind=KINDS.get(t.get('kind'), 'None'), label=fix(t.get('label', '')),
-                globs='|'.join(t.get('metadataGlobs') or []), destination=t.get('destinationAreaCode') or '',
+                text=fix(o['text']), kind=kind_name, label=label,
+                globs=globs, destination=t.get('destinationAreaCode') or '',
                 boss=completion == 'BossDefeated', rewards=rewards, guidance=fix(t.get('guidance', '')),
                 priority=priority, flags=([flag_row[n] for n in DONE_FLAGS.get(o['id'], [])] + [-1, -1])[:2]))
 

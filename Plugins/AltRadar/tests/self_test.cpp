@@ -1319,6 +1319,24 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(!AdvancePast(townOnly, [](std::string_view a) { return a == "G1_town"; }));
     }
     assert((RouteAreas("G1_town", "G1_4") == std::vector<std::string>{"G1_2", "G1_4"}));
+    // A talk step names its NPC by game path (NPCs.csv), so the guide can lead to Zarka in town;
+    // one NPC with no path of its own (Farrow) is matched by name inside the path.
+    {
+        const auto& zarka = kSteps[idx("act2.the-ardura-caravan.talk-to-zarka")];
+        assert(zarka.kind == RadarCampaignData::Kind::Npc && std::string_view(zarka.label) == "Zarka");
+        const auto matches = [](std::string_view globs, std::string_view path) {
+            while (!globs.empty()) {
+                const size_t bar = globs.find('|');
+                if (RadarData::MatchesRuleTerm(path, globs.substr(0, bar))) return true;
+                globs = bar == std::string_view::npos ? std::string_view{} : globs.substr(bar + 1);
+            }
+            return false;
+        };
+        assert(matches(zarka.globs, "Metadata/NPC/Four_Act2/MarakethMystic@60"));
+        assert(!matches(zarka.globs, "Metadata/NPC/Four_Act2/MarakethTrader"));  // Shambrin
+        const auto& farrow = kSteps[idx("act3.jungle-ruins.talk-to-farrow-at-the-start")];
+        assert(matches(farrow.globs, "Metadata/Monsters/NPC/FarrowAct3Jungle"));
+    }
 
     // Per-character progress survives a save; a broken file loads as nothing, not a crash.
     p.waypoints = {"G1_town", "G1_4"};

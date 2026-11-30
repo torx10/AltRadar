@@ -99,7 +99,9 @@ hidden, and every reset asks first. Six tabs:
   so it knows how far you are even on a new install; or just the current area), the quest flags
   that mark a step done (bosses and quest items in every act; a main-story step done this way
   also marks the route before it done), waypoints the character has been at, a boss seen dead,
-  and steps you tick. Away from the step's area, the path goes to the exit that leads toward it (read
+  and steps you tick. In the step's area the path goes to what the step names: the boss, the quest
+  object, the exit, or for a "talk to" step the NPC (named from the game's NPC table). Away from
+  the step's area, the path goes to the exit that leads toward it (read
   from the exit itself), or to this area's waypoint when a waypoint further along has been visited.
   Chapters switch on and off; progress is kept per character
 
