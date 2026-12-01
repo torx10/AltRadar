@@ -2034,6 +2034,13 @@ inline void DrawPathFinderTab(RadarData::RadarConfig& cfg, RadarRender::RadarOve
         const LabelColumn col({"Hide within"});
         SliderIntRow(col, "Hide within", "##pathHideWithin", &cfg.PathHideWithin, 0, 100,
                      cfg.PathHideWithin == 0 ? "never" : "%d cells", "Stop drawing a path once you are this close to its target.");
+        Check("Paths to every exit", "pathExits", &cfg.PathToExits,
+              "A path to each exit of the area the radar can see, labelled with where it leads\n"
+              "(\"To: The Grelwood\"; \"Exit\" when that is not a campaign area).");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!cfg.PathToExits);
+        Swatch("##exitPathColour", cfg.ExitPathColor);
+        ImGui::EndDisabled();
         Check("Path to the best Runeshape", "pathRuneshape", &cfg.RuneShapePathToBest,
               "The route to the Runeshape(s) with the highest weight (at least the minimum weight on the\n"
               "Mechanics tab); equal weights each get a path.");

@@ -733,6 +733,29 @@ public:
         return {};
     }
 
+    // Where each exit of this area leads (ExitDestination), read once per exit and area; "" when
+    // the destination is not a known area.
+    mutable std::unordered_map<uint32_t, std::string> exitNames;
+    mutable uint64_t exitNamesArea = ~0ull;
+    mutable std::string exitNamesHere;
+    const std::string& ExitLeadsTo(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const PluginSDK::Entity& e) const {
+        if (snap.AreaChangeCounter != exitNamesArea) {
+            exitNames.clear();
+            exitNamesArea = snap.AreaChangeCounter;
+            exitNamesHere = ctx ? ctx->Game.GetAreaId() : std::string{};
+        }
+        auto it = exitNames.find(e.Id);
+        if (it == exitNames.end())
+            it = exitNames.emplace(e.Id, ExitDestination(ctx, e.Components.AreaTransition, exitNamesHere)).first;
+        return it->second;
+    }
+
+    // "To: The Grelwood" for an exit to a known area, else "Exit".
+    static std::string ExitLabel(std::string_view code) {
+        if (const auto* a = RadarCampaign::FindArea(code)) return std::string("To: ") + a->name;
+        return "Exit";
+    }
+
     static bool MatchesAnyGlob(std::string_view path, std::string_view globs) {
         while (!globs.empty()) {
             const size_t bar = globs.find('|');
@@ -849,6 +872,17 @@ public:
                 const auto& s = RadarCampaign::kSteps[campaign.step];
                 out.push_back({0x4000000000000000ull | static_cast<uint64_t>(campaign.step), gx, gy,
                                CampaignColor(s.priority), std::string("Campaign: ") + s.text});
+            }
+        }
+        if (cfg.PathToExits && ctx) {  // every exit of the area, labelled with where it leads
+            const ImU32 color = ImGui::ColorConvertFloat4ToU32(cfg.ExitPathColor);
+            for (const auto& e : snap.Entities) {
+                if (!e.IsValid || e.EntityType != PluginSDK::EntityType::AreaTransition) continue;
+                if (RadarData::ContainsCaseInsensitiveRuleText(RadarData::NarrowPath(e.Path), "TownPortal")) continue;  // a player's portal
+                PathTargetSpec t{0x2000000000000000ull | e.Id, e.GridPositionX, e.GridPositionY, color,
+                                 ExitLabel(ExitLeadsTo(ctx, snap, e))};
+                t.label = true;
+                out.push_back(std::move(t));
             }
         }
         if (cfg.RuneShapePathToBest && ctx) {
@@ -1136,6 +1170,7 @@ public:
             } else {
                 cache.pois.Clear();
             }
+            paths.DrawLabels(dl, ctx, snap, cfg, &largeMapProj);  // exit names over everything
         } else if (snap.MiniMap.IsVisible) {
             MapClipScope clip(dl, snap.MiniMap, true);
             perf.flags.terrainTextureDrawSkippedReason = UsesTextureTerrain(cfg)
@@ -1174,6 +1209,7 @@ public:
             } else {
                 cache.pois.Clear();
             }
+            paths.DrawLabels(dl, ctx, snap, cfg, nullptr);
         }
         perf.flags.heavyRebuildFrame = cache.frameSafety.heavyRebuildThisFrame;
         perf.flags.skippedOptionalDetail = cache.frameSafety.skipOptionalDetailThisFrame;

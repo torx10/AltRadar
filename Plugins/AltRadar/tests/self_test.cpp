@@ -122,11 +122,15 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.PathGroundRange = 120;
     cfg.PathBeacons = false;
     cfg.WispRouteColor = ImVec4(0.25f, 0.5f, 0.75f, 1.f);
+    cfg.PathToExits = true;
+    cfg.ExitPathColor = ImVec4(1.f, 0.5f, 0.25f, 1.f);
     cfg.Save(pluginDir);
     RadarConfig back;
     back.Load(pluginDir);
     assert(back.PathLineWidth == 2.5f && back.PathArrowSpacing == 40 && back.PathArrowSpeed == 0);
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
+    assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
+    assert(!RadarConfig{}.PathToExits);  // off unless asked for
 
     WriteRaw(pluginDir / "config" / "settings.json",
              R"({"PathLineWidth": 9, "PathArrowSpacing": 1, "PathArrowSpeed": -5, "PathGroundRange": 99999})");

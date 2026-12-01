@@ -83,7 +83,9 @@ hidden, and every reset asks first. Six tabs:
   best Runeshape and to the campaign step; one colour per target or one per path, with animated
   arrows. With the large map closed the paths are also drawn on the ground, with a light pillar on
   each target in view; a path is hidden once you are within a set distance of its target, and
-  ground paths hide under the waypoint map. Also the wisp **harvest route** (weights per kind, 0
+  ground paths hide under the waypoint map. **Paths to every exit** adds a path to each exit the
+  radar can see, labelled with where it leads ("To: The Grelwood"; "Exit" when that is not a
+  campaign area), the label drawn over the landmark names. Also the wisp **harvest route** (weights per kind, 0
   leaves a kind out) and a status list: each target, its distance, and whether a path was found.
   Paths are computed on a worker thread, so they never slow the frame
 - **Mechanics** — Expedition and Runeshape (weights on the map, minimum weight, the Expedition

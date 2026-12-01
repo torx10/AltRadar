@@ -13,6 +13,7 @@
 #include <imgui.h>
 
 #include <chrono>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -27,6 +28,7 @@ struct PathTargetSpec {
     float gridY = 0.f;
     ImU32 color = IM_COL32_WHITE;
     std::string name;  // for the PathFinder tab's status list
+    bool label = false;  // also written at the target on the maps and the ground (an exit's "To: X")
 };
 
 class PathOverlay {
@@ -120,6 +122,23 @@ public:
         DrawWith({dl, ctx, snap, largeMapProj, large ? View::LargeMap : View::MiniMap, cfg}, cfg);
     }
 
+    // The labels of labelled targets (exits) on the minimap or the large map, after the markers and
+    // landmark names so those do not cover them.
+    void DrawLabels(ImDrawList* dl, PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
+                    const RadarData::RadarConfig& cfg, const MapLayerProjection* largeMapProj) const {
+        if (!dl || !ctx || !service || !snap.Player.IsValid || targets.empty()) return;
+        const bool large = largeMapProj && largeMapProj->valid && snap.LargeMap.IsVisible;
+        const Painter paint{dl, ctx, snap, largeMapProj, large ? View::LargeMap : View::MiniMap, cfg};
+        const auto result = service->Latest();
+        if (!result || result->gridId != gridId) return;
+        const float px = snap.Player.GridPositionX, py = snap.Player.GridPositionY;
+        for (const auto& path : result->paths)
+            for (const auto& t : targets)
+                if (t.key == path.key && t.label
+                    && !RadarPath::WithinCells(px, py, t.gridX, t.gridY, static_cast<float>(cfg.PathHideWithin)))
+                    paint.Label(t.gridX, t.gridY, t.name, cfg.PathMulticolor ? PaletteColor(path.key) : t.color);
+    }
+
     // On the ground of the game view (the large map closed): the nearest PathGroundRange cells of
     // each path, and a beacon on targets in view.
     // shortcut: each ground point costs a terrain-height and a WorldToScreen host call every frame
@@ -175,6 +194,7 @@ private:
             const ImU32 color = cfg.PathMulticolor ? PaletteColor(path.key) : spec->color;
             paint.Line(JoinPlayer(px, py, path.points, spec), color);
             if (paint.view == View::World && cfg.PathBeacons) paint.Beacon(spec->gridX, spec->gridY, color);
+            if (spec->label && paint.view == View::World) paint.Label(spec->gridX, spec->gridY, spec->name, color);
         }
     }
 
@@ -261,6 +281,22 @@ private:
             const float scale = view == View::World ? 1.f : view == View::LargeMap ? 0.8f : 0.65f;
             dl->AddText(nullptr, ImGui::GetFontSize() * scale,
                         ImVec2(s.x - size.x * scale * 0.5f, s.y - size.y * scale * 0.5f), IM_COL32_WHITE, label);
+        }
+
+        // The target's name above it, on a dark box so it reads on any ground. Off the view: nothing.
+        void Label(float gx, float gy, const std::string& text, ImU32 color) const {
+            ImVec2 s;
+            if (text.empty() || !Project(gx, gy, s)) return;
+            const float scale = view == View::World ? 1.f : view == View::LargeMap ? 0.85f : 0.7f;
+            const float size = ImGui::GetFontSize() * scale;
+            const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.f, text.c_str());
+            // Above the pillar in the world; on the maps above the landmark name an exit usually has.
+            const float lift = view == View::World ? 100.f : size * 1.9f;
+            const ImVec2 at(std::floor(s.x - extent.x * 0.5f), std::floor(s.y - lift - extent.y));
+            const float pad = std::floor(size * 0.25f);
+            dl->AddRectFilled(ImVec2(at.x - pad, at.y - pad * 0.5f), ImVec2(at.x + extent.x + pad, at.y + extent.y + pad * 0.5f),
+                              IM_COL32(0, 0, 0, 200), pad);
+            dl->AddText(nullptr, size, at, color, text.c_str());
         }
 
         // A light pillar on a target in the game view, so it can be spotted past the path's end.

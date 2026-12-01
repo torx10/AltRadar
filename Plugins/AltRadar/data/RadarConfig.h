@@ -154,6 +154,7 @@ struct RadarConfig {
     int   PathArrowSpeed = 30;         // px a second the arrows drift (0 = still)
     int   PathGroundRange = 250;       // cells of each path drawn on the ground
     bool  PathBeacons = true;          // a light pillar on each target in view (ground paths)
+    bool  PathToExits = false;         // a path to every exit of the area, labelled with where it leads
     // Ground paths hide while a visible UI element whose control name starts with one of these
     // (comma-separated) covers 40%+ of the screen. visual_pin_layout is the waypoint map's pin layer
     // (inside map_control), from a capture in game; map_control itself is not used, as it may also
@@ -168,6 +169,7 @@ struct RadarConfig {
     bool  CampaignPanelLocked = false;
     bool  WispCounterLocked = false;
     ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
+    ImVec4 ExitPathColor{90.f / 255.f, 200.f / 255.f, 255.f / 255.f, 1.f};
     bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
     bool  CampaignEnabled = false;     // the campaign guide (data/CampaignGuide.h)
     int   CampaignChapters = 0x1F;     // bit per chapter: Acts 1-4, the Interludes
@@ -271,6 +273,7 @@ struct RadarConfig {
         PathArrowSpeed = std::clamp(j.value("PathArrowSpeed", PathArrowSpeed), 0, 120);
         PathGroundRange = std::clamp(j.value("PathGroundRange", PathGroundRange), 60, 500);
         PathBeacons = j.value("PathBeacons", PathBeacons);
+        PathToExits = j.value("PathToExits", PathToExits);
         PathHidePanels = j.value("PathHidePanels", PathHidePanels);
         if (PathHidePanels == "world,waypoint,atlas") PathHidePanels = "visual_pin_layout";  // the old guess
         RadarHidePanels = j.value("RadarHidePanels", RadarHidePanels);
@@ -284,6 +287,7 @@ struct RadarConfig {
         CampaignPanel = j.value("CampaignPanel", CampaignPanel);
         CampaignPath = j.value("CampaignPath", CampaignPath);
         readColor("WispRouteColor", WispRouteColor);
+        readColor("ExitPathColor", ExitPathColor);
         WispRoute = j.value("WispRoute", WispRoute);
         WispRouteStops = std::clamp(j.value("WispRouteStops", WispRouteStops), 2, 48);
         if (j.contains("WispRouteWeights") && j["WispRouteWeights"].is_array() && j["WispRouteWeights"].size() == 4)
@@ -368,6 +372,7 @@ struct RadarConfig {
         j["PathArrowSpeed"] = PathArrowSpeed;
         j["PathGroundRange"] = PathGroundRange;
         j["PathBeacons"] = PathBeacons;
+        j["PathToExits"] = PathToExits;
         j["PathHidePanels"] = PathHidePanels;
         j["RadarHidePanels"] = RadarHidePanels;
         j["CampaignPanelLocked"] = CampaignPanelLocked;
@@ -380,6 +385,7 @@ struct RadarConfig {
         j["CampaignPanel"] = CampaignPanel;
         j["CampaignPath"] = CampaignPath;
         j["WispRouteColor"] = {WispRouteColor.x, WispRouteColor.y, WispRouteColor.z, WispRouteColor.w};
+        j["ExitPathColor"] = {ExitPathColor.x, ExitPathColor.y, ExitPathColor.z, ExitPathColor.w};
         j["WispRoute"] = WispRoute;
         j["WispRouteStops"] = WispRouteStops;
         j["WispRouteWeights"] = WispRouteWeights;
