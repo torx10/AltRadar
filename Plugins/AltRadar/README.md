@@ -64,7 +64,11 @@ hidden, and every reset asks first. Six tabs:
 
 - **General** — the radar on or off, when it hides (towns, pause, alt-tab, large game panels), the
   terrain look, player names (character name or "Player", text size, optionally yourself),
-  performance limits and resets. The closed **Diagnostics** card at the bottom holds the checking
+  performance limits, **Presets** and resets. A preset (`presets/<name>.json`) is your whole set-up
+  in one file: settings, marker rules and icons, your landmarks and changes to the built-in ones,
+  room targets and the never-drawn list (not campaign progress). Loading one first keeps the
+  current set-up as "Before the last load", so a load can be undone; share a preset by sending its
+  file. The closed **Diagnostics** card at the bottom holds the checking
   tools: **Copy full report** (one text with the game's state, what the radar sees and draws, the
   exits and where they lead, and how each part that reads the game is doing; no character name),
   frame times against POE2Fixer's 50 ms limit, the quest log reader, and game panel names (which panels ground paths hide under, and a capture to find a panel's name)

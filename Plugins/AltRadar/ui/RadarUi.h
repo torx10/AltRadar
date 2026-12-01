@@ -7,11 +7,15 @@
 #include "data/TargetDatabase.h"
 #include "data/TextUtil.h"
 #include "data/MemoryDiff.h"
+#include "data/Presets.h"
 #include "render/EntityMarkers.h"
 #include "render/RadarOverlay.h"
 
 #include <imgui.h>
 #include <IconsFontAwesome6.h>
+#if defined(_WIN32)
+#include <shellapi.h>  // ShellExecuteW: open the presets folder
+#endif
 #include "plugin_sdk/PluginInfoWindow.h"
 #include "plugin_sdk/PluginUi.h"
 #include "ui/UiBlockerDetector.h"
@@ -39,6 +43,9 @@ struct UiState {
     bool        requestResetSettings = false;
     bool        requestResetCustomLandmarks = false;
     bool        requestResetLandmarkOverrides = false;
+    std::string presetName;         // what Save calls the new preset
+    std::string requestLoadPreset;  // loaded in Radar.cpp's DrawSettings (it reloads everything)
+    std::string presetNote;         // what the last save or load said
     bool        displayRulesDirty = false;
     char        landmarkSearch[128]{};
     char        ruleSearch[128]{};
@@ -2478,6 +2485,66 @@ inline void DrawGeneralTab(RadarData::RadarConfig& cfg, UiState& ui, RadarRender
                      "The most monster and chest markers drawn at once.");
         SliderIntRow(col, "Refresh every", "##entityInterval", &cfg.EntityUpdateIntervalMs, 0, 250, "%d ms",
                      "How often markers are updated. Higher is cheaper; 33 ms is 30 times a second.");
+    });
+
+    Card("##gPresets", ICON_FA_FLOPPY_DISK, "Presets",
+         "Your whole set-up in one file: settings, marker rules and icons, your landmarks and changes\n"
+         "to the built-in ones, room targets and the never-drawn list (not campaign progress).\n"
+         "Keep one per play style, or share the file from the presets folder.", [&] {
+        const auto dir = overlay.pluginDir;
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const char* saveLabel = ICON_FA_FLOPPY_DISK "  Save";
+        ImGui::SetNextItemWidth(avail - ButtonWidth(saveLabel) - ImGui::GetStyle().ItemSpacing.x);
+        InputString("##presetName", "name, e.g. Mapping", ui.presetName);
+        ImGui::SameLine();
+        const bool exists = !RadarData::Presets::SafeName(ui.presetName).empty()
+                            && std::filesystem::exists(RadarData::Presets::PathFor(dir, ui.presetName));
+        ImGui::BeginDisabled(RadarData::Presets::SafeName(ui.presetName).empty());
+        if (exists ? ConfirmButton(saveLabel, "##presetOverwrite", "A preset of that name exists. Replace it?")
+                   : ImGui::Button(saveLabel)) {
+            std::string note;
+            RadarData::Presets::Save(dir, ui.presetName, AltRadar::kVersionLabel, note);
+            ui.presetNote = note;
+        }
+        ImGui::EndDisabled();
+        if (!ui.presetNote.empty()) Hint(ui.presetNote.c_str());
+
+        const auto names = RadarData::Presets::List(dir);
+        if (names.empty()) {
+            Hint("No presets yet.");
+        } else if (ImGui::BeginTable("presets", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthStretch, 1.f);
+            ImGui::TableSetupColumn("##load", ImGuiTableColumnFlags_WidthFixed, ButtonWidth(ICON_FA_UPLOAD "  Load"));
+            ImGui::TableSetupColumn("##del", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
+            for (const auto& name : names) {
+                ImGui::PushID(name.c_str());
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                if (name == RadarData::Presets::kBackupName) ImGui::TextDisabled("%s", name.c_str());
+                else ImGui::TextUnformatted(name.c_str());
+                if (name == RadarData::Presets::kBackupName) Tip("Your set-up as it was before the last load. Load it to undo that load.");
+                ImGui::TableNextColumn();
+                const std::string question = "Load \"" + name + "\"? It replaces your settings, marker rules and landmarks; "
+                                             "the current ones are kept as \"" + RadarData::Presets::kBackupName + "\".";
+                if (ConfirmButton(ICON_FA_UPLOAD "  Load", "##load", question.c_str())) ui.requestLoadPreset = name;
+                ImGui::TableNextColumn();
+                if (DrawTrashButton("##delete", ImVec2())) {
+                    RadarData::Presets::Remove(dir, name);
+                    ui.presetNote = "Deleted \"" + name + "\".";
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+#if defined(_WIN32)
+        if (SubtleButton(ICON_FA_FOLDER_OPEN "  Open the presets folder")) {
+            std::error_code ec;
+            std::filesystem::create_directories(RadarData::Presets::Dir(dir), ec);
+            ShellExecuteW(nullptr, L"open", RadarData::Presets::Dir(dir).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        Tip("To share a preset, send its file; to use one you were sent, put it in this folder.");
+#endif
     });
 
     Card("##gReset", ICON_FA_ROTATE_LEFT, "Reset", "Each asks before it resets.", [&] {

@@ -27,6 +27,7 @@
 #include "data/TargetDatabase.h"
 #include "data/WalkableMask.h"
 #include "data/UiPanels.h"
+#include "data/Presets.h"
 
 #include <cassert>
 #include <cstdio>
@@ -1166,6 +1167,44 @@ static void TestUiPanels(const fs::path& pluginDir) {
     assert(SplitPanelNames("").empty());
 }
 
+// Presets: save the set-up, change it, load it back exactly; the set-up from before is kept.
+static void TestPresets(const fs::path& pluginDir) {
+    using namespace RadarData;
+    namespace P = RadarData::Presets;
+    const auto cfgDir = pluginDir / "config";
+    WriteRaw(cfgDir / "settings.json", R"({"PathToExits": true, "MaxEntitiesDrawn": 300})");
+    WriteRaw(cfgDir / "targets" / "ignore.json", R"({"Ignore": [{"Name": "Barrels", "Path": "Metadata/Chests/Barrels*"}]})");
+    std::string note;
+    assert(P::Save(pluginDir, "Mapping", "test", note) && fs::exists(P::PathFor(pluginDir, "Mapping")));
+    assert(!P::Save(pluginDir, "  ", "test", note));  // no name
+
+    // change the set-up: other settings, no ignore list, an overrides file the preset did not have
+    WriteRaw(cfgDir / "settings.json", R"({"PathToExits": false})");
+    fs::remove(cfgDir / "targets" / "ignore.json");
+    WriteRaw(cfgDir / "targets" / "overrides.json", R"({"Overrides": []})");
+    assert(P::Load(pluginDir, "Mapping", "test", note));
+    RadarConfig cfg;
+    cfg.Load(pluginDir);
+    assert(cfg.PathToExits && cfg.MaxEntitiesDrawn == 300);
+    assert(fs::exists(cfgDir / "targets" / "ignore.json"));
+    assert(!fs::exists(cfgDir / "targets" / "overrides.json"));  // the saved set-up had none
+
+    // what was there before the load is the backup, and loading it undoes the load
+    const auto names = P::List(pluginDir);
+    assert((names == std::vector<std::string>{"Mapping", P::kBackupName}));
+    assert(P::Load(pluginDir, P::kBackupName, "test", note));
+    RadarConfig undone;
+    undone.Load(pluginDir);
+    assert(!undone.PathToExits && fs::exists(cfgDir / "targets" / "overrides.json"));
+    assert(P::List(pluginDir).size() == 2);  // loading the backup does not back up over itself
+
+    // not a preset, a missing one, and names that try to leave the folder
+    WriteRaw(P::Dir(pluginDir) / "junk.json", R"({"Hello": 1})");
+    assert(!P::Load(pluginDir, "junk", "test", note) && !P::Load(pluginDir, "nothing", "test", note));
+    assert(P::SafeName("../../evil/..name") == "evilname" && P::PathFor(pluginDir, "../x").parent_path() == P::Dir(pluginDir));
+    assert(P::Remove(pluginDir, "junk") && !fs::exists(P::Dir(pluginDir) / "junk.json"));
+}
+
 static void TestCampaignGuide(const fs::path& pluginDir) {
     using namespace RadarCampaign;
     using RadarCampaignData::Priority;
@@ -1384,6 +1423,7 @@ int main() {
     TestQuestLog();
     TestCampaignGuide(dir / "plugin12");
     TestUiPanels(dir / "plugin13");
+    TestPresets(dir / "plugin14");
     TestWildwoodRoomTargets(dir / "plugin9");
 
     fs::remove_all(dir);

@@ -8,6 +8,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "third_party/stb_image.h"
 #include "render/RadarOverlay.h"
+#include "data/Presets.h"
 #include "ui/RadarUi.h"
 
 #include <imgui.h>
@@ -87,10 +88,22 @@ public:
                                              + " ignore="
                                              + (generatedTargets.ignoreGenerated ? "yes" : "no"));
 
+        LoadSetup(pluginDir);
+        m_overlay.walkable = ctx()->Terrain.GetWalkableGrid();
+
+        RadarData::RadarLog::Instance().Info("Alt Radar plugin enabled");
+        ctx()->Log.Info("Alt Radar plugin enabled — see logs/altradar.log in plugin folder");
+    }
+
+    // Settings, marker rules, icons, landmarks, room targets and the never-drawn list from config/:
+    // at start, and again after a preset is loaded.
+    void LoadSetup(const std::filesystem::path& pluginDir) {
         std::error_code ec;
         const bool hadSettings = std::filesystem::exists(pluginDir / "config" / "settings.json", ec);
+        m_overlay.cfg = RadarData::RadarConfig{};
         m_overlay.cfg.Load(pluginDir);
         if (!hadSettings) m_overlay.cfg.Save(pluginDir);
+        m_overlay.icons = RadarData::IconTables{};
         m_overlay.icons.Load(pluginDir);
         try {
             RadarData::DisplayRulesStore::Load(pluginDir, m_overlay.icons.displayRules);
@@ -109,11 +122,8 @@ public:
             RadarData::RadarLog::Instance().Info("Moved " + std::to_string(moved)
                                                  + " room targets from user.json to rooms.json");
         }
+        m_overlay.cache.Clear();
         m_overlay.cache.InvalidatePoi();
-        m_overlay.walkable = ctx()->Terrain.GetWalkableGrid();
-
-        RadarData::RadarLog::Instance().Info("Alt Radar plugin enabled");
-        ctx()->Log.Info("Alt Radar plugin enabled — see logs/altradar.log in plugin folder");
     }
 
     void OnDisable() override {
@@ -162,6 +172,19 @@ public:
             m_overlay.cache.InvalidatePoi();
             RadarData::RadarLog::Instance().Info("Custom landmarks reset");
             ctx()->Log.Info("Alt Radar custom landmarks reset");
+        }
+        if (!m_ui.requestLoadPreset.empty()) {
+            const std::string name = std::move(m_ui.requestLoadPreset);
+            m_ui.requestLoadPreset.clear();
+            std::string note;
+            if (RadarData::Presets::Load(pluginDir, name, AltRadar::kVersionLabel, note)) {
+                m_ui.displayRulesDirty = false;  // the preset's rules replace the ones in memory
+                LoadSetup(pluginDir);
+                RadarData::RadarLog::Instance().Info(note);
+            } else {
+                RadarData::RadarLog::Instance().Warn(note);
+            }
+            m_ui.presetNote = note;
         }
         if (m_ui.requestResetLandmarkOverrides) {
             m_ui.requestResetLandmarkOverrides = false;
