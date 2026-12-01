@@ -852,6 +852,22 @@ public:
         if (s.kind == Kind::Waypoint && entity("MiscellaneousObjects/Waypoint")) return true;
         return *s.label && landmark(s.label);
     }
+    // The paths and their labels without markers or terrain (a town with the radar hidden there).
+    void DrawPathsOnly(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        if (!dl) return;
+        if (snap.LargeMap.IsVisible) {
+            const MapLayerProjection largeMapProj = BuildLargeMapLayerProjection(ctx, snap, cfg);
+            MapClipScope clip(dl, snap.LargeMap, false);
+            paths.Draw(dl, ctx, snap, cfg, &largeMapProj);
+            paths.DrawLabels(dl, ctx, snap, cfg, &largeMapProj);
+        } else if (snap.MiniMap.IsVisible) {
+            MapClipScope clip(dl, snap.MiniMap, true);
+            if (cfg.PathInWorld && !GroundCoveredByPanel(ctx, snap)) paths.DrawWorld(dl, ctx, snap, cfg);
+            paths.Draw(dl, ctx, snap, cfg, nullptr);
+            paths.DrawLabels(dl, ctx, snap, cfg, nullptr);
+        }
+    }
     std::vector<PathTargetSpec>   pathTargets;
     std::chrono::steady_clock::time_point pathTargetsAt{};
 
@@ -912,11 +928,20 @@ public:
     std::filesystem::path         pluginDir;
     bool                          mapWasVisible = false;
 
+    bool HiddenInTown(const PluginSDK::Snapshot& snap) const {
+        return cfg.DrawWhenNotInHideoutOrTown && (snap.IsTown || snap.IsHideout);
+    }
+    // Hiding the radar in towns hides markers and terrain, not the way: towns are where the campaign's
+    // "talk to" steps and the exits are.
+    bool WantsPathsInTown() const {
+        return cfg.EnablePathFinder && ((cfg.CampaignEnabled && cfg.CampaignPath) || cfg.PathToExits);
+    }
+
     bool ShouldDraw(const PluginSDK::Snapshot& snap) const {
         if (!cfg.OverlayEnabled) return false;
         if (!snap.IsAttached) return false;
         if (snap.State != PluginSDK::GameState::InGame) return false;
-        if (cfg.DrawWhenNotInHideoutOrTown && (snap.IsTown || snap.IsHideout)) return false;
+        if (HiddenInTown(snap) && !WantsPathsInTown()) return false;
         if (cfg.DrawWhenNotPaused && snap.IsPaused) return false;
         if (cfg.HideWhenNotForeground && !snap.GameWindowForeground) return false;
         return true;
@@ -998,6 +1023,14 @@ public:
             pathTargetsAt = now;
         }
         paths.Update(walkable, snap, pathTargets);
+        if (HiddenInTown(snap)) {
+            DrawPathsOnly(ctx, snap);
+            perf.Record(RadarPerf::OverlayPerfTiming::Section::DrawUiTotal,
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - drawStart).count(),
+                        true);
+            perf.EndFrame();
+            return;
+        }
 
         if (cache.NeedsFullRebuild(snap, walkable.Data())) {
             cache.RebuildAll(ctx, snap, walkable, cfg, targets, roomTargets, icons);
