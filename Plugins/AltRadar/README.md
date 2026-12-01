@@ -65,8 +65,9 @@ hidden, and every reset asks first. Six tabs:
 - **General** — the radar on or off, when it hides (towns, pause, alt-tab, large game panels), the
   terrain look, player names (character name or "Player", text size, optionally yourself),
   performance limits and resets. The closed **Diagnostics** card at the bottom holds the checking
-  tools: frame times against POE2Fixer's 50 ms limit (with a copyable report), the quest log reader,
-  and game panel names (which panels ground paths hide under, and a capture to find a panel's name)
+  tools: **Copy full report** (one text with the game's state, what the radar sees and draws, the
+  exits and where they lead, and how each part that reads the game is doing; no character name),
+  frame times against POE2Fixer's 50 ms limit, the quest log reader, and game panel names (which panels ground paths hide under, and a capture to find a panel's name)
 - **Markers** — the display rules (generated vector markers and sizes, checked top to bottom, with a
   search); rules can also match an entity's model (`Model`), which is how the Vaal, Ezomyte, Ventor's
   and Etched Beetle strongboxes are told apart. Rares with dangerous affixes (PoE2 0.5.5 data) are

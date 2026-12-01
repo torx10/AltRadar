@@ -2251,13 +2251,136 @@ inline void DrawPanelDiagnostics(RadarData::RadarConfig& cfg, RadarRender::Radar
 inline void DrawQuestLogDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
                                     PluginSDK::Context* ctx);
 
+// Everything a "the radar broke after the patch" report needs, as one text to paste: the game's
+// state, what the radar sees and draws, and how each reader that depends on the game's memory
+// layout is doing. No character name in it.
+// The settings window's snapshot leaves the entities out (to stay cheap), so the report takes a
+// full one of its own.
+inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx,
+                                         const PluginSDK::Snapshot& lightSnap) {
+    const PluginSDK::Snapshot fullSnap = ctx ? ctx->Game.GetSnapshot() : PluginSDK::Snapshot{};
+    const PluginSDK::Snapshot& snap = ctx ? fullSnap : lightSnap;
+    const auto& cfg = overlay.cfg;
+    std::string out;
+    char line[512];
+    const auto add = [&](const char* fmt, auto... args) {
+        std::snprintf(line, sizeof(line), fmt, args...);
+        out += line;
+        out += '\n';
+    };
+    const auto yes = [](bool b) { return b ? "yes" : "no"; };
+    add("%s - diagnostic report", AltRadar::kVersionLabel);
+
+    out += "\n[game]\n";
+    add("in game %s, attached %s, window in front %s, paused %s", yes(snap.State == PluginSDK::GameState::InGame),
+        yes(snap.IsAttached), yes(snap.GameWindowForeground), yes(snap.IsPaused));
+    const std::string areaId = ctx ? ctx->Game.GetAreaId() : std::string{};
+    add("area %s \"%s\" level %d, town %s, hideout %s, area change #%llu", areaId.empty() ? "?" : areaId.c_str(),
+        snap.CurrentAreaName.c_str(), snap.CurrentAreaLevel, yes(snap.IsTown), yes(snap.IsHideout),
+        static_cast<unsigned long long>(snap.AreaChangeCounter));
+    add("screen %dx%d, minimap %s (%.0fx%.0f), large map %s", snap.ScreenWidth, snap.ScreenHeight, yes(snap.MiniMap.IsVisible),
+        snap.MiniMap.SizeX, snap.MiniMap.SizeY, yes(snap.LargeMap.IsVisible));
+    add("player valid %s at cell %.0f,%.0f", yes(snap.Player.IsValid), snap.Player.GridPositionX, snap.Player.GridPositionY);
+
+    out += "\n[entities]\n";
+    std::map<std::string, int> byKind;
+    for (const auto& e : snap.Entities)
+        if (e.IsValid) ++byKind[RadarRender::EntityCategoryName(e)];
+    std::string kinds;
+    for (const auto& [k, n] : byKind) kinds += (kinds.empty() ? "" : ", ") + k + " " + std::to_string(n);
+    add("%zu in the snapshot: %s", snap.Entities.size(), kinds.empty() ? "none" : kinds.c_str());
+
+    out += "\n[terrain]\n";
+    const auto& wb = overlay.cache.walkable;
+    add("walkable grid %s %dx%d, %d walkable cells, %zu boundary segments", yes(wb.valid), wb.width, wb.height,
+        wb.walkableCellCount, wb.boundarySegments.size());
+
+    out += "\n[pathfinder]\n";
+    const auto st = overlay.paths.GetStatus(snap, cfg);
+    add("on %s, running %s, busy %s, grid %dx%d, exits %s", yes(cfg.EnablePathFinder), yes(st.running), yes(st.busy),
+        st.gridWidth, st.gridHeight, yes(cfg.PathToExits));
+    for (const auto& t : st.targets)
+        add("  %-40s %6.0f cells  %s", t.name.c_str(), t.distance, t.hidden ? "reached" : t.found ? "path" : "NO PATH");
+
+    out += "\n[exits]\n";
+    int exits = 0;
+    for (const auto& e : snap.Entities) {
+        if (!e.IsValid || e.EntityType != PluginSDK::EntityType::AreaTransition) continue;
+        ++exits;
+        const std::string& to = overlay.ExitLeadsTo(ctx, snap, e);
+        add("  %s at cell %.0f,%.0f -> %s", RadarData::NarrowPath(e.Path).c_str(), e.GridPositionX, e.GridPositionY,
+            to.empty() ? "(unknown)" : to.c_str());
+    }
+    if (exits == 0) add("  none in the snapshot");
+
+    out += "\n[campaign]\n";
+    const auto& cs = overlay.campaign;
+    add("on %s, area %s, step %s, follows the quest log %s", yes(cfg.CampaignEnabled), cs.area.empty() ? "?" : cs.area.c_str(),
+        cs.step >= 0 ? RadarCampaign::kSteps[cs.step].id : "-", yes(cs.usedQuestLog));
+
+    out += "\n[quest log reader]\n";
+    const auto& q = overlay.questLog.Get();
+    add("status %s%s%s, records %zu, flags %zu, offsets corrected %s", RadarQuest::StatusName(q.last.status),
+        q.last.why.empty() ? "" : " - ", q.last.why.c_str(), q.last.records, q.rows.size(), yes(q.corrected));
+
+    out += "\n[game panels]\n";
+    const auto& ub = overlay.uiBlocker;
+    add("hiding behind panels %s, radar hidden now %s%s%s", yes(cfg.EnableUiBlockerDetection), yes(ub.active),
+        ub.match.ruleName.empty() ? "" : " by ", ub.match.ruleName.c_str());
+    for (const auto& r : ub.builtInRuleStates) {
+        const std::string name = ub.learned.NameFor(r.ruleName);
+        add("  %-26s %-28s %s%s%s", r.label.c_str(), r.how.c_str(), r.matched ? "open" : r.rejectedReason.c_str(),
+            name.empty() ? "" : ", learned ", name.c_str());
+    }
+    add("  extra panels \"%s\", ground paths hide under \"%s\"", cfg.RadarHidePanels.c_str(), cfg.PathHidePanels.c_str());
+
+    out += "\n[frame times]\n";
+    if (cfg.EnablePerfTimingCapture) {
+        const auto& total = overlay.perf.Stats(RadarPerf::OverlayPerfTiming::Section::DrawUiTotal);
+        add("radar frame %.2f ms now, %.2f average, %.2f worst over %zu samples", total.lastMs, total.avgMs, total.maxMs,
+            total.sampleCount);
+    } else {
+        add("not recorded (Diagnostics > Frame times > Record frame times)");
+    }
+
+    out += "\n[settings]\n";
+    add("radar %s, terrain %s (style %d), minimap enemies %s, landmarks %s, most markers %d, refresh %d ms",
+        yes(cfg.OverlayEnabled), yes(cfg.DrawWalkableMap), static_cast<int>(cfg.TerrainStyle), yes(cfg.DrawMiniMapEntities),
+        yes(cfg.ShowImportantPOI), cfg.MaxEntitiesDrawn, cfg.EntityUpdateIntervalMs);
+    add("hide in town %s, on pause %s, alt-tabbed %s; ground paths %s, wisp route %s", yes(cfg.DrawWhenNotInHideoutOrTown),
+        yes(cfg.DrawWhenNotPaused), yes(cfg.HideWhenNotForeground), yes(cfg.PathInWorld), yes(cfg.WispRoute));
+    return out;
+}
+
 inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx,
                             const PluginSDK::Snapshot& snap) {
     using namespace PluginUi;
     if (!BeginDiagnostics("Tools for checking AltRadar against the game: frame times, the quest log reader and the\n"
                           "names of game panels. Nothing here is needed for normal play."))
         return;
+    // One text with everything below and what the radar sees, to paste when something broke.
+    if (ImGui::Button(ICON_FA_COPY "  Copy full report")) ImGui::SetClipboardText(BuildDiagnosticReport(overlay, ctx, snap).c_str());
+    Tip("Copies the game's state, what the radar sees and draws, and how each part that reads the\n"
+        "game is doing, in one text to paste. Has no character name in it.");
     const float indent = ImGui::GetFontSize();
+    if (Disclosure("Report preview", "diagReport")) {
+        ImGui::Indent(indent);
+        static std::string text;  // rebuilt once a second while open: a full snapshot is not free
+        static std::chrono::steady_clock::time_point builtAt{};
+        if (const auto now = std::chrono::steady_clock::now(); text.empty() || now - builtAt >= std::chrono::seconds(1)) {
+            text = BuildDiagnosticReport(overlay, ctx, snap);
+            builtAt = now;
+        }
+        size_t start = 0;
+        while (start < text.size()) {
+            const size_t end = text.find('\n', start);
+            const std::string row = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            ImGui::TextDisabled("%s", row.empty() ? " " : row.c_str());
+            if (end == std::string::npos) break;
+            start = end + 1;
+        }
+        ImGui::Unindent(indent);
+    }
     if (Disclosure("Frame times", "diagPerf")) {
         ImGui::Indent(indent);
         DrawPerfDiagnostics(cfg, overlay, snap);
