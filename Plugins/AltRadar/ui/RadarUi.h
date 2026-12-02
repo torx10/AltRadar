@@ -1568,12 +1568,6 @@ inline int CountMatchingTargets(const RadarData::TargetDatabase& db, const std::
     return count;
 }
 
-inline bool AreaHasMatchingTargets(const RadarData::TargetDatabase& db, const std::string& areaKey,
-                                   bool userOnly, std::string_view search,
-                                   std::string_view globalSource = {}) {
-    return CountMatchingTargets(db, areaKey, userOnly, search, globalSource) > 0;
-}
-
 inline bool DrawAreaSubNode(RadarData::TargetDatabase& db, const std::string& areaKey,
                             const std::string& label, bool isCurrent, bool defaultOpen,
                             UiState& ui, RadarRender::RadarOverlay& overlay,

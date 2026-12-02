@@ -252,15 +252,6 @@ struct IconTables {
                    || (rule.chest == "Opened" && !rule.categories.empty() && rule.categories[0] == "Chest"));
     }
 
-    static std::vector<DisplayRule> UserRulesOnly(const std::vector<DisplayRule>& rules) {
-        std::vector<DisplayRule> out;
-        for (const auto& rule : rules) {
-            if (!MarkerShapeNameEquals(rule.source, "Seeded") && !IsRuneShapeOwnedRule(rule))
-                out.push_back(rule);
-        }
-        return out;
-    }
-
     static void ReplaceSeededDefaults(std::vector<DisplayRule>& rules) {
         std::vector<DisplayRule> merged;
         std::optional<DisplayRule> expeditionRule;
