@@ -580,9 +580,6 @@ public:
         bool usedQuestLog = false;
         std::chrono::steady_clock::time_point at{};
         mutable std::string hint;  // "Head to X" / "Take the waypoint to X", set with the path
-        // Where each exit of this area leads, by entity id (read once; see ExitDestination).
-        mutable std::unordered_map<uint32_t, std::string> exits;
-        mutable std::string exitsArea;
     } campaign;
 
     static ImU32 CampaignColor(RadarCampaignData::Priority p) {
@@ -728,8 +725,9 @@ public:
         return {};
     }
 
-    // Where each exit of this area leads (ExitDestination), read once per exit and area; "" when
-    // the destination is not a known area.
+    // Where each exit of this area leads (ExitDestination), read once per exit; "" when the
+    // destination is not a known area. Cleared on every area change, not when the area code changes:
+    // a town entered again is a new instance whose entity ids mean other exits.
     mutable std::unordered_map<uint32_t, std::string> exitNames;
     mutable uint64_t exitNamesArea = ~0ull;
     mutable std::string exitNamesHere;
@@ -798,18 +796,11 @@ public:
             return found;
         };
         auto exitTo = [&](std::string_view code) {  // the exit of this area that leads to `code`
-            if (campaign.exitsArea != campaign.area) {
-                campaign.exits.clear();
-                campaign.exitsArea = campaign.area;
-            }
             bool found = false;
             float bestDist = 0.f;
             for (const auto& e : snap.Entities) {
                 if (!e.IsValid || e.EntityType != PluginSDK::EntityType::AreaTransition) continue;
-                auto it = campaign.exits.find(e.Id);
-                if (it == campaign.exits.end())
-                    it = campaign.exits.emplace(e.Id, ExitDestination(ctx, e.Components.AreaTransition, campaign.area)).first;
-                if (it->second != code) continue;
+                if (ExitLeadsTo(ctx, snap, e) != code) continue;
                 const float d = std::hypot(e.GridPositionX - px, e.GridPositionY - py);
                 if (!found || d < bestDist) {
                     found = true;
