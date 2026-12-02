@@ -1261,6 +1261,21 @@ static void TestDebounce() {
 }
 
 // Where an exit leads: the area code behind one of its component's slots, whichever slot it is.
+static void TestLogRotation(const fs::path& dir) {
+    const fs::path log = dir / "rotate_test.log";
+    const fs::path old = dir / "rotate_test.log.old";
+    fs::remove(log);
+    fs::remove(old);
+    assert(!RadarData::RotateLogIfLarge(log, 10));
+    { std::ofstream(log) << "short"; }
+    assert(!RadarData::RotateLogIfLarge(log, 10) && fs::exists(log) && !fs::exists(old));
+    { std::ofstream(old) << "previous"; }
+    { std::ofstream(log) << "more than ten bytes"; }
+    assert(RadarData::RotateLogIfLarge(log, 10));
+    assert(!fs::exists(log) && fs::file_size(old) == 19);
+    fs::remove(old);
+}
+
 static void TestExitDestination() {
     FakeMemory m;
     const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
@@ -1514,6 +1529,7 @@ int main() {
     TestUiPanels(dir / "plugin13");
     TestPresets(dir / "plugin14");
     TestDebounce();
+    TestLogRotation(dir);
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 
