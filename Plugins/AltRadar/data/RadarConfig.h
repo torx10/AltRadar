@@ -105,6 +105,11 @@ struct RadarConfig {
     bool  CampaignShowSkippable = false;
     bool  CampaignPanel = true;        // the current step on screen
     bool  CampaignPath = true;         // the path to the current step (needs the PathFinder)
+    // Step colours (text and path), from the Okabe-Ito colour-blind-safe palette lightened for dark
+    // ground, and apart from the exit (sky blue), wisp (turquoise) and landmark (yellow) paths.
+    ImVec4 CampaignMainColor{235.f / 255.f, 105.f / 255.f, 25.f / 255.f, 1.f};
+    ImVec4 CampaignRewardColor{220.f / 255.f, 130.f / 255.f, 190.f / 255.f, 1.f};
+    ImVec4 CampaignSkippableColor{155.f / 255.f, 155.f / 255.f, 155.f / 255.f, 1.f};
     bool  WispRoute = false;           // harvest route through the area's wisp deposits
     int   WispRouteStops = 16;
     std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip
@@ -200,6 +205,9 @@ struct RadarConfig {
         CampaignPath = j.value("CampaignPath", CampaignPath);
         readColor("WispRouteColor", WispRouteColor);
         readColor("ExitPathColor", ExitPathColor);
+        readColor("CampaignMainColor", CampaignMainColor);
+        readColor("CampaignRewardColor", CampaignRewardColor);
+        readColor("CampaignSkippableColor", CampaignSkippableColor);
         WispRoute = j.value("WispRoute", WispRoute);
         WispRouteStops = std::clamp(j.value("WispRouteStops", WispRouteStops), 2, 48);
         if (j.contains("WispRouteWeights") && j["WispRouteWeights"].is_array() && j["WispRouteWeights"].size() == 4)
@@ -295,6 +303,10 @@ struct RadarConfig {
         j["CampaignPath"] = CampaignPath;
         j["WispRouteColor"] = {WispRouteColor.x, WispRouteColor.y, WispRouteColor.z, WispRouteColor.w};
         j["ExitPathColor"] = {ExitPathColor.x, ExitPathColor.y, ExitPathColor.z, ExitPathColor.w};
+        for (const auto& [key, c] : {std::pair<const char*, const ImVec4&>{"CampaignMainColor", CampaignMainColor},
+                                     {"CampaignRewardColor", CampaignRewardColor},
+                                     {"CampaignSkippableColor", CampaignSkippableColor}})
+            j[key] = {c.x, c.y, c.z, c.w};
         j["WispRoute"] = WispRoute;
         j["WispRouteStops"] = WispRouteStops;
         j["WispRouteWeights"] = WispRouteWeights;

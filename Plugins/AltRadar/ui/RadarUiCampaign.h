@@ -26,7 +26,7 @@ inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Con
                 const auto& step = RadarCampaign::kSteps[st.step];
                 const auto* area = RadarCampaign::FindArea(step.area);
                 ImGui::TextDisabled("%s  |  %s", RadarCampaign::kChapterNames[step.chapter], area ? area->name : step.area);
-                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority)),
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(overlay.CampaignColor(step.priority)),
                                    "%s", step.text);
                 if (*step.rewards) ImGui::Text(ICON_FA_GEM "  %s", step.rewards);
                 if (*step.guidance) ImGui::TextDisabled("%s", step.guidance);
@@ -43,6 +43,39 @@ inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Con
     return !cfg.CampaignPanel;
 }
 
+// A swatch per step priority, for the step text and its path. The defaults suit colour-blind
+// players; Reset brings them back.
+inline void DrawCampaignColours(RadarData::RadarConfig& cfg) {
+    using namespace PluginUi;
+    ImGui::Spacing();
+    const struct { const char* id; const char* label; ImVec4* color; } kinds[] = {
+        {"##campaignMainColour", "Main story", &cfg.CampaignMainColor},
+        {"##campaignRewardColour", "Worth a reward", &cfg.CampaignRewardColor},
+        {"##campaignSkippableColour", "Skippable", &cfg.CampaignSkippableColor},
+    };
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Colours");
+    for (const auto& k : kinds) {
+        ImGui::SameLine(0.f, ImGui::GetStyle().ItemSpacing.x * 3.f);
+        Swatch(k.id, *k.color);
+        ImGui::SameLine();
+        ImGui::TextUnformatted(k.label);
+    }
+    ImGui::SameLine(0.f, ImGui::GetStyle().ItemSpacing.x * 3.f);
+    const RadarData::RadarConfig stock;
+    const bool isStock = std::memcmp(&cfg.CampaignMainColor, &stock.CampaignMainColor, sizeof(ImVec4)) == 0
+                      && std::memcmp(&cfg.CampaignRewardColor, &stock.CampaignRewardColor, sizeof(ImVec4)) == 0
+                      && std::memcmp(&cfg.CampaignSkippableColor, &stock.CampaignSkippableColor, sizeof(ImVec4)) == 0;
+    ImGui::BeginDisabled(isStock);
+    if (SubtleButton(ICON_FA_ROTATE_LEFT "##campaignColoursReset")) {
+        cfg.CampaignMainColor = stock.CampaignMainColor;
+        cfg.CampaignRewardColor = stock.CampaignRewardColor;
+        cfg.CampaignSkippableColor = stock.CampaignSkippableColor;
+    }
+    ImGui::EndDisabled();
+    Tip("Back to the colour-blind-friendly defaults.");
+}
+
 inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
                             const std::filesystem::path& pluginDir) {
     using namespace PluginUi;
@@ -51,7 +84,6 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
          "Acts 1-4 and the Interludes, from domistae's 0.5.5 levelling route: the next step, its rewards\n"
          "and a path to it. Progress is kept per character and only moves forward.", [&] {
         Check("Guide me through the campaign", "campaign", &cfg.CampaignEnabled);
-        Hint("Red: main story. Yellow: worth a reward. Grey: skippable.");
     });
     ImGui::BeginDisabled(!cfg.CampaignEnabled);
 
@@ -76,6 +108,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         Check("Path to the step", "campaignPath", &cfg.CampaignPath, "Drawn by the PathFinder, on the maps and the ground.");
         Check("Skippable steps", "campaignSkippable", &cfg.CampaignShowSkippable,
               "Also guide through optional steps with no reward.");
+        DrawCampaignColours(cfg);
     });
 
     Card("##cFollow", ICON_FA_BOOK, "Follow the quest log",
@@ -112,7 +145,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     if (st.step >= 0) {
         const auto& step = RadarCampaign::kSteps[st.step];
         ImGui::PushTextWrapPos(0.f);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority)), "%s",
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(overlay.CampaignColor(step.priority)), "%s",
                            step.text);
         ImGui::PopTextWrapPos();
         if (ImGui::Button(ICON_FA_CHECK "  Done")) changed |= RadarCampaign::Tick(p, step.id);
@@ -161,7 +194,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
             if (passed) Tip("Done: you have entered an area further along the route, or the game marks a later step done.");
             ImGui::TableNextColumn();
             ImGui::PushTextWrapPos(0.f);
-            const ImVec4 color = ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority));
+            const ImVec4 color = ImGui::ColorConvertU32ToFloat4(overlay.CampaignColor(step.priority));
             if (static_cast<int>(i) == st.step) {
                 ImGui::TextColored(color, ICON_FA_ARROW_POINTER " %s", step.text);
                 static int scrolledTo = -1;  // bring the current step into view once each time it changes

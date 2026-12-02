@@ -588,11 +588,12 @@ public:
         mutable std::string hint;  // "Head to X" / "Take the waypoint to X", set with the path
     } campaign;
 
-    static ImU32 CampaignColor(RadarCampaignData::Priority p) {
+    // The player's colour for a step of this priority (Campaign tab).
+    ImU32 CampaignColor(RadarCampaignData::Priority p) const {
         switch (p) {
-            case RadarCampaignData::Priority::Main: return IM_COL32(255, 70, 70, 255);
-            case RadarCampaignData::Priority::Useful: return IM_COL32(255, 210, 60, 255);
-            case RadarCampaignData::Priority::Skippable: return IM_COL32(170, 170, 170, 255);
+            case RadarCampaignData::Priority::Main: return ImGui::ColorConvertFloat4ToU32(cfg.CampaignMainColor);
+            case RadarCampaignData::Priority::Useful: return ImGui::ColorConvertFloat4ToU32(cfg.CampaignRewardColor);
+            case RadarCampaignData::Priority::Skippable: return ImGui::ColorConvertFloat4ToU32(cfg.CampaignSkippableColor);
         }
         return IM_COL32_WHITE;
     }

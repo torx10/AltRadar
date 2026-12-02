@@ -127,12 +127,14 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.WispRouteColor = ImVec4(0.25f, 0.5f, 0.75f, 1.f);
     cfg.PathToExits = true;
     cfg.ExitPathColor = ImVec4(1.f, 0.5f, 0.25f, 1.f);
+    cfg.CampaignRewardColor = ImVec4(0.1f, 0.2f, 0.3f, 1.f);
     cfg.Save(pluginDir);
     RadarConfig back;
     back.Load(pluginDir);
     assert(back.PathLineWidth == 2.5f && back.PathArrowSpacing == 40 && back.PathArrowSpeed == 0);
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
     assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
+    assert(back.CampaignRewardColor.z == 0.3f && back.CampaignMainColor.x == RadarConfig{}.CampaignMainColor.x);
     assert(!RadarConfig{}.PathToExits);  // off unless asked for
 
     WriteRaw(pluginDir / "config" / "settings.json",
