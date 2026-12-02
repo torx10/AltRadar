@@ -57,7 +57,8 @@ inline Route PlanRoute(const Grid& g, Cell start, const std::vector<Deposit>& de
     std::vector<size_t> nearby;
     std::vector<Cell> cells;
     for (int stop = 0; stop < maxStops; ++stop) {
-        // The nearest open deposits by straight distance are the candidates for this step.
+        // Only the `candidates` nearest by straight distance get a walking distance: the field search
+        // stops once those cells are final, where all deposits would flood most of the area each stop.
         nearby.clear();
         for (size_t i = 0; i < deposits.size(); ++i)
             if (!done[i]) nearby.push_back(i);

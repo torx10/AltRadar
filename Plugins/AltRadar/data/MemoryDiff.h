@@ -122,7 +122,8 @@ inline std::vector<std::string> DiffSnapshots(const MemSnapshot& before, const M
             }
             continue;
         }
-        // regions: runs of changed bytes (gaps under 8 bytes joined), ignoring bytes that change by themselves
+        // Changes under 8 bytes apart make one line: a changed field often keeps some bytes (padding,
+        // the high bytes of a small number), and one line per byte would bury it.
         const size_t n = std::min(b.size(), a->size());
         for (size_t i = 0; i < n;) {
             const auto quiet = [&](size_t k) { return !idleBytes || k >= idleBytes->size() || (*idleBytes)[k] == b[k]; };

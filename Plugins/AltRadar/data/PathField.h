@@ -139,8 +139,8 @@ public:
             maxStep = std::max(maxStep, diagonal[v]);
         }
 
-        // Dial's algorithm: every pending cost lies within maxStep of the current one, so a ring of
-        // maxStep + 1 buckets holds the queue.
+        // A ring of maxStep + 1 buckets is enough (Dial's algorithm): every pending cost lies within
+        // maxStep of the one being walked.
         std::vector<std::vector<uint32_t>> buckets(maxStep + 1);
         const auto index = [&](int x, int y) { return static_cast<uint32_t>(y * width + x); };
         cost[index(from.x, from.y)] = 0;

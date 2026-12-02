@@ -80,13 +80,11 @@ struct UiBlockerDetector {
     MatchState  match{};
     std::vector<RuleDebugState> builtInRuleStates;
     std::vector<RuleDebugState> matchedRuleStates;
-    // Patch tolerance (data/UiPanels.h): names learned per rule, kept in config/ui_panels.json under
-    // storeDir; extraNames are panels the player listed (General > Diagnostics > Game panels).
     RadarData::LearnedPanels learned;
     std::filesystem::path storeDir;
     bool learnedLoaded = false;
     std::vector<std::string> extraNames;
-    std::string extraNamesSource;
+    std::string extraNamesSource;  // lets the per-frame SetExtraNames re-split only when the setting changes
 
     void SetExtraNames(const std::string& csv) {
         if (csv == extraNamesSource) return;
