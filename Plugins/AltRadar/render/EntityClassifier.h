@@ -1,5 +1,8 @@
 #pragma once
 
+// Decides how an entity is drawn: matches it against the marker rules and icon tables and returns
+// the marker style, or hidden, or no match. Pure lookup; draws nothing.
+
 #include "data/IconTables.h"
 #include "data/RadarConfig.h"
 #include "data/RadarTypes.h"

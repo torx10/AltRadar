@@ -1,5 +1,8 @@
 #pragma once
 
+// The area's walkable grid baked once per area: a byte mask of walkable cells and the boundary
+// segments the terrain edges are drawn from.
+
 #include "WalkableGridView.h"
 #include "data/WalkableMask.h"
 #include "data/RadarConfig.h"

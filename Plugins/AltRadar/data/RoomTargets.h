@@ -1,5 +1,8 @@
 #pragma once
 
+// Room targets: markers on rooms of the area layout, matched by room name
+// (config/targets/rooms.json). Loading, saving and picking the rooms to mark.
+
 #include "FileIo.h"
 #include "PathMatcher.h"
 #include "RadarLog.h"

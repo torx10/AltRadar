@@ -1,5 +1,8 @@
 #pragma once
 
+// Landmarks: the built-in lists (config/targets/acts.json, endgame.json, ignore.json, written from
+// the embedded copies at start) and the player's own (config/targets/user.json), indexed by area.
+
 #include "EmbeddedTargets.h"
 #include "PathMatcher.h"
 #include "RadarConfig.h"

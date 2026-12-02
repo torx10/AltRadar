@@ -1,5 +1,7 @@
 #pragma once
 
+// File helpers shared by every store: atomic writes, and setting aside a file that will not parse.
+
 #include "RadarLog.h"
 
 #include <filesystem>

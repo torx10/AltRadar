@@ -1,5 +1,7 @@
 #pragma once
 
+// The game's UTF-16 names to UTF-8 for display and matching.
+
 #include <limits>
 #include <string>
 

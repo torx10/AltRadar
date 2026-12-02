@@ -1,5 +1,8 @@
 #pragma once
 
+// Loads and saves the marker rules (config/display_rules.json). Seeds the stock rules on a fresh
+// install and upgrades an older file once per schema version, keeping the player's own edits.
+
 #include "IconTables.h"
 #include "RadarLog.h"
 

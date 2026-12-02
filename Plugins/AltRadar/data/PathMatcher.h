@@ -1,5 +1,8 @@
 #pragma once
 
+// Case-insensitive matching of area keys and metadata paths (tile and entity paths, * wildcards),
+// used by landmarks, room targets and the campaign guide. No SDK, no allocation per match.
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>

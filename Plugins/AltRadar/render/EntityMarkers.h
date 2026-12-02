@@ -1,5 +1,7 @@
 #pragma once
 
+// Draws the marker shapes (circle, diamond, skull, chest...) into an ImGui draw list.
+
 #include "data/RadarTypes.h"
 
 #include <imgui.h>

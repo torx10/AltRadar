@@ -1,5 +1,8 @@
 #pragma once
 
+// The player's changes to built-in landmarks (config/targets/overrides.json): only the fields they
+// changed, applied over the built-in entry so a data update still reaches the rest.
+
 #include "RadarConfig.h"
 #include "RadarLog.h"
 #include "RadarTypes.h"

@@ -1,5 +1,8 @@
 #pragma once
 
+// Plain types shared across the plugin: colours, marker shapes, icon definitions, landmark entries
+// and marker rules, with the names they are saved under.
+
 #include <imgui.h>
 
 #include <cctype>

@@ -1,5 +1,9 @@
 #pragma once
 
+// Tells the overlay when a game panel (atlas, passive tree, stash...) covers the maps or the ground,
+// so the radar hides under it. Finds panels by name or checked position (data/UiPanels.h) and
+// learns their names into config/ui_panels.json.
+
 #include "data/UiPanels.h"
 #include "render/MapProjection.h"
 #include "plugin_sdk/PluginSDK.h"

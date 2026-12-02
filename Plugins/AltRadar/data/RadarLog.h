@@ -1,5 +1,8 @@
 #pragma once
 
+// The plugin log (logs/altradar.log): timestamped INFO, WARN and DEBUG lines, appended and
+// thread-safe. One instance for the whole plugin.
+
 #include <chrono>
 #include <filesystem>
 #include <fstream>

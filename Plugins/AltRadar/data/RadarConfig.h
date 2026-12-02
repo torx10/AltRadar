@@ -1,5 +1,8 @@
 #pragma once
 
+// Every player setting (config/settings.json): the fields, their defaults, load and save. Old key
+// names are still read, so settings from earlier versions carry over.
+
 #include "FileIo.h"
 #include "RadarLog.h"
 #include "RadarTypes.h"

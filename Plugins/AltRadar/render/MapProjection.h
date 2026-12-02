@@ -1,5 +1,8 @@
 #pragma once
 
+// Grid and world positions to screen positions on the large map, the minimap and the ground, and
+// the clip rectangles that keep markers inside each map.
+
 #include "data/RadarConfig.h"
 #include "plugin_sdk/PluginSDK.h"
 

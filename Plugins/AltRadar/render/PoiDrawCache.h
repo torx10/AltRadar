@@ -1,5 +1,8 @@
 #pragma once
 
+// The landmarks and room targets found in the current area, resolved to positions and icons once
+// per area so drawing them each frame is a plain loop.
+
 #include "EntityMarkers.h"
 #include "MapProjection.h"
 #include "data/PathMatcher.h"

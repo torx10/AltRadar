@@ -1,5 +1,7 @@
 #pragma once
 
+// Reads one cell of the game's packed walkable grid (two 4-bit cells per byte).
+
 #include "plugin_sdk/PluginSDK.h"
 
 #include <cstddef>

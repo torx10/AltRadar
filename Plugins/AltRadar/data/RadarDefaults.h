@@ -1,5 +1,8 @@
 #pragma once
 
+// The Restore defaults actions: settings, the player's own landmarks, and their changes to built-in
+// landmarks back to stock. Each rewrites or removes its file under config/ and reloads it.
+
 #include "IconTables.h"
 #include "RadarConfig.h"
 #include "RadarLog.h"

@@ -1,5 +1,8 @@
 #pragma once
 
+// The entity markers for this frame, rebuilt when the entity list changes, plus markers remembered
+// until the area changes (rules with Remember until zone).
+
 #include "EntityClassifier.h"
 #include "EntityMarkers.h"
 #include "MapProjection.h"

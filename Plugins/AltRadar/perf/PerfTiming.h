@@ -1,5 +1,8 @@
 #pragma once
 
+// Frame-time sampling per overlay section (rolling averages and peaks) for the Diagnostics card and
+// report. Costs nothing unless capture is on.
+
 #include "plugin_sdk/PluginSDK.h"
 
 #include <algorithm>

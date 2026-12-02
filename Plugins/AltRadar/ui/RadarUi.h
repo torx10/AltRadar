@@ -1,5 +1,9 @@
 #pragma once
 
+// The settings window: its six tabs (General, Markers, Landmarks, PathFinder, Mechanics, Campaign),
+// the edit pop-ups, the diagnostics and presets cards, and the two overlay windows (wisp counter,
+// campaign step). Writes settings and rules through the stores; never reads game memory itself.
+
 #include "data/RadarConfig.h"
 #include "data/AltRadarVersion.h"
 #include "data/DisplayRulesStore.h"

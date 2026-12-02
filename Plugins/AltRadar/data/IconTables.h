@@ -1,5 +1,8 @@
 #pragma once
 
+// The icon and marker tables the entity markers draw with, plus the marker rules in memory.
+// Reads and writes config/icons.json; the rules themselves are stored by DisplayRulesStore.
+
 #include "FileIo.h"
 #include "RadarTypes.h"
 #include "DefaultDisplayRules.h"

@@ -1,5 +1,8 @@
 #pragma once
 
+// Per-area state the overlay rebuilds only when the area or its data changes (walkable bake, POI
+// and entity caches), with the rebuild timings the frame-time panel shows.
+
 #include "render/EntityDrawCache.h"
 #include "render/PoiDrawCache.h"
 #include "render/WalkableBake.h"

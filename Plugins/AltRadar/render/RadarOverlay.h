@@ -1,5 +1,9 @@
 #pragma once
 
+// The radar itself: each frame it reads the snapshot, updates the per-area caches and draws terrain,
+// landmarks, entity markers, Runeshape weights, paths and the campaign guide on the maps and ground.
+// Owns the settings, rules and landmark data in memory; Radar.cpp drives it.
+
 #include "MapProjection.h"
 #include "PathOverlay.h"
 #include "data/QuestLog.h"
