@@ -379,6 +379,31 @@ struct FakeRoom {
     bool Matches(const std::string& pattern) const { return Name.find(pattern) != std::string::npos; }
 };
 
+// Restore defaults puts the built-in rules back as shipped and keeps the player's own rules and
+// their Expedition marker (the Markers tab promises "your own rules stay").
+static void TestRestoreDefaultsKeepsUserRules(const fs::path& pluginDir) {
+    auto rules = IconTables::DefaultDisplayRules();
+    DisplayRule mine;
+    mine.id = "user.my_rule";
+    mine.source = "User";
+    mine.name = "My rule";
+    mine.matchTerms = {"Metadata/Chests/Mine"};
+    rules.insert(rules.begin() + 3, mine);
+    rules[IndexOf(rules, "stock.omen_chest")].size = 99.f;  // an edit to a built-in rule
+    rules[IndexOf(rules, "stock.expedition")].markerColor = {1, 2, 3, 255};
+    std::string note;
+    assert(DisplayRulesStore::RestoreDefaults(pluginDir, rules, note));
+    const auto defaults = IconTables::DefaultDisplayRules();
+    assert(rules[IndexOf(rules, "user.my_rule")].name == "My rule");
+    assert(rules[IndexOf(rules, "stock.omen_chest")].size == defaults[IndexOf(defaults, "stock.omen_chest")].size);
+    const auto& expedition = rules[IndexOf(rules, "stock.expedition")].markerColor;
+    assert(expedition.r == 1 && expedition.g == 2 && expedition.b == 3);
+    assert(rules.size() == defaults.size() + 1);
+    std::vector<DisplayRule> back;
+    DisplayRulesStore::Load(pluginDir, back);  // and that is what was saved
+    assert(back.size() == rules.size() && back[IndexOf(back, "user.my_rule")].name == "My rule");
+}
+
 static void TestSelectRoomTargets() {
     const std::vector<FakeRoom> rooms = {
         {"Rooms/Breach_01.arm", 100, 0}, {"Rooms/Ritual_02.arm", 5, 0},
@@ -1470,6 +1495,7 @@ int main() {
     TestStockRuleOrder();
     TestChestPathsReachTheRightRule();
     TestDisplayRulesUpgrade(dir / "plugin4");
+    TestRestoreDefaultsKeepsUserRules(dir / "plugin15");
     TestSelectRoomTargets();
     TestRoomTargetStore(dir / "plugin5");
     TestRoomTargetsMoveOutOfUserJson(dir / "plugin6");
