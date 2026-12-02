@@ -13,6 +13,7 @@
 #endif
 
 #undef NDEBUG
+#include "data/AltRadarVersion.h"
 #include "data/DisplayRulesStore.h"
 #include "data/IconTables.h"
 #include "data/PathField.h"
@@ -35,6 +36,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
 
@@ -1278,6 +1280,21 @@ static void TestLogRotation(const fs::path& dir) {
     fs::remove(old);
 }
 
+// The version is written out in three places (the host's publish tool reads Radar.cpp as text);
+// they must agree.
+static void TestVersionAgrees() {
+    const fs::path root = fs::path(__FILE__).parent_path().parent_path();
+    const auto read = [](const fs::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        assert(in && "run the self-test from the repository root");
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const std::string version = AltRadar::kVersion;
+    assert(std::string(AltRadar::kVersionLabel) == "AltRadar v" + version);
+    assert(read(root / "Radar.cpp").find("    \"" + version + "\",\n    \"torx10\"") != std::string::npos);
+    assert(read(root / "README.md").find("Current version: **AltRadar v" + version + "**") != std::string::npos);
+}
+
 static void TestExitDestination() {
     FakeMemory m;
     const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
@@ -1532,6 +1549,7 @@ int main() {
     TestPresets(dir / "plugin14");
     TestDebounce();
     TestLogRotation(dir);
+    TestVersionAgrees();
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 
