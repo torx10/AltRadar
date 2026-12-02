@@ -93,7 +93,7 @@ struct UiBlockerDetector {
     uint64_t    lastAreaCounter = 0;
 
     static constexpr int kScanIntervalMs = 300;
-    static constexpr int kNameSearchDepth = 8;  // panels sit a few levels below the root
+    static constexpr int kNameSearchDepth = 12;  // the waypoint map's pin layer is 6 levels down
     static constexpr int kMaxDrift = 4;         // places a patch may move a panel among its siblings
 
     static bool LooksHeapLike(uintptr_t address) {
@@ -213,35 +213,50 @@ struct UiBlockerDetector {
 
         if (learnedChanged && !storeDir.empty()) learned.Save(storeDir);
 
-        // Panels the player named: any visible one covering 40%+ of the screen over the map.
+        if (active || !topUiRoot) return;
+        std::string named;
+        if (const uintptr_t hit = FindCoveringPanel(ctx, topUiRoot, extraNames, snap, true, &named)) {
+            NodeStatus node{named};
+            node.hasRect = ctx->Ui.ComputeScreenRect(hit, node.rectX, node.rectY, node.rectW, node.rectH);
+            const OverlapInfo overlap = ComputeMapOverlap(ctx, snap, node);
+            match.blocked = true;
+            match.ruleName = "panel " + named;
+            match.reason = "A panel you listed is open";
+            match.hasRect = true;
+            match.rectX = node.rectX;
+            match.rectY = node.rectY;
+            match.rectW = node.rectW;
+            match.rectH = node.rectH;
+            match.hasOverlap = true;
+            match.overlapX = overlap.x;
+            match.overlapY = overlap.y;
+            match.overlapW = overlap.w;
+            match.overlapH = overlap.h;
+            match.overlapArea = overlap.area;
+            active = true;
+        }
+    }
+
+    // A visible element whose control name starts with one of `names` and covers 40% or more of the
+    // screen (with overMap, also over the minimap or the large map); `matchedName` gets the name that
+    // found it. Always-on layers (HUD, world view) never count, so a short name such as "World" cannot
+    // match one and hide things for good. 0 when none.
+    static uintptr_t FindCoveringPanel(PluginSDK::Context* ctx, uintptr_t root, const std::vector<std::string>& names,
+                                       const PluginSDK::Snapshot& snap, bool overMap, std::string* matchedName = nullptr) {
         const float screen = static_cast<float>(snap.ScreenWidth) * static_cast<float>(snap.ScreenHeight);
-        for (const std::string& name : extraNames) {
-            if (active || !topUiRoot || !ctx->Ui.HasFindElements() || screen <= 0.f) break;
-            for (const uintptr_t hit : ctx->Ui.FindElements(topUiRoot, name, PluginSDK::UiMatchKind::ControlNamePrefix,
+        if (!ctx || !ctx->Ui.HasFindElements() || screen <= 0.f) return 0;
+        for (const std::string& name : names)
+            for (const uintptr_t hit : ctx->Ui.FindElements(root, name, PluginSDK::UiMatchKind::ControlNamePrefix,
                                                             kNameSearchDepth, true, 4)) {
-                const NodeStatus node = StatusAt(ctx, hit, name);
+                NodeStatus node{name};
+                node.hasRect = ctx->Ui.ComputeScreenRect(hit, node.rectX, node.rectY, node.rectW, node.rectH);
                 if (!node.hasRect || node.rectW * node.rectH < 0.4f * screen) continue;
                 if (RadarData::IsAlwaysOnLayer(ctx->Ui.GetControlName(hit))) continue;
-                const OverlapInfo overlap = ComputeMapOverlap(ctx, snap, node);
-                if (!overlap.hasOverlap) continue;
-                match.blocked = true;
-                match.ruleName = "panel " + name;
-                match.reason = "A panel you listed is open";
-                match.hasRect = true;
-                match.rectX = node.rectX;
-                match.rectY = node.rectY;
-                match.rectW = node.rectW;
-                match.rectH = node.rectH;
-                match.hasOverlap = true;
-                match.overlapX = overlap.x;
-                match.overlapY = overlap.y;
-                match.overlapW = overlap.w;
-                match.overlapH = overlap.h;
-                match.overlapArea = overlap.area;
-                active = true;
-                break;
+                if (overMap && !ComputeMapOverlap(ctx, snap, node).hasOverlap) continue;
+                if (matchedName) *matchedName = name;
+                return hit;
             }
-        }
+        return 0;
     }
 
     bool ShouldBlock(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {

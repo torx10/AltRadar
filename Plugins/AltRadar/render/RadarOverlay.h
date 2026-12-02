@@ -4,6 +4,7 @@
 #include "PathOverlay.h"
 #include "data/QuestLog.h"
 #include "data/CampaignGuide.h"
+#include "data/ExitDestination.h"
 #include "TerrainTexture.h"
 #include "perf/AreaCache.h"
 #include "perf/PerfTiming.h"
@@ -664,25 +665,8 @@ public:
         const auto now = std::chrono::steady_clock::now();
         if (now - panelCheckAt < std::chrono::milliseconds(250)) return panelOpen;
         panelCheckAt = now;
-        panelOpen = false;
-        if (!ctx || !ctx->Ui.HasFindElements()) return false;
-        const float screen = static_cast<float>(snap.ScreenWidth) * static_cast<float>(snap.ScreenHeight);
-        std::string_view list = cfg.PathHidePanels;
-        while (!list.empty() && !panelOpen) {
-            const size_t comma = list.find(',');
-            std::string prefix(list.substr(0, comma));
-            list = comma == std::string_view::npos ? std::string_view{} : list.substr(comma + 1);
-            prefix.erase(0, prefix.find_first_not_of(' '));
-            prefix.erase(prefix.find_last_not_of(' ') + 1);
-            if (prefix.empty()) continue;
-            for (const uintptr_t el : ctx->Ui.FindElements(0, prefix, PluginSDK::UiMatchKind::ControlNamePrefix, 12, true, 8)) {
-                float x = 0, y = 0, w = 0, h = 0;
-                if (ctx->Ui.ComputeScreenRect(el, x, y, w, h) && w * h >= 0.4f * screen) {
-                    panelOpen = true;
-                    break;
-                }
-            }
-        }
+        panelOpen = RadarUi::UiBlockerDetector::FindCoveringPanel(ctx, 0, RadarData::SplitPanelNames(cfg.PathHidePanels), snap,
+                                                                  false) != 0;
         return panelOpen;
     }
     mutable bool panelOpen = false;
@@ -693,36 +677,10 @@ public:
         return a && a->enterFlag >= 0 && questLog.Has(static_cast<uint32_t>(a->enterFlag));
     }
 
-    // Where an exit leads, as an area code. Its AreaTransition component points at the destination's
-    // WorldAreas row, whose Id (or Name) is a pointer to UTF-16 text; the slot is not known, so each
-    // of the first slots is tried and only text that is one of the route's area codes counts. A
-    // wrong slot cannot pass that, so no offset needs keeping up with patches. Read-only, through
-    // the guarded Memory.Read.
     static std::string ExitDestination(PluginSDK::Context* ctx, uintptr_t component, std::string_view here) {
-        uint64_t slots[24] = {};
-        if (!ctx || !component || !ctx->Memory.Read(component, slots, sizeof(slots))) return {};
-        for (size_t i = 1; i < std::size(slots); ++i) {
-            if (!RadarQuest::PlausiblePtr(slots[i])) continue;
-            for (uint64_t field : {0ull, 8ull}) {
-                uint64_t text = 0;
-                if (!ctx->Memory.Read(static_cast<uintptr_t>(slots[i] + field), &text, sizeof(text)) || text < 0x10000
-                    || text >= 0x7FFFFFFFFFFFull || (text & 1))
-                    continue;
-                uint16_t chars[24] = {};
-                if (!ctx->Memory.Read(static_cast<uintptr_t>(text), chars, sizeof(chars) - 2)) continue;
-                std::string code;
-                for (const uint16_t c : chars) {
-                    if (c == 0) break;
-                    if (c > 127) {
-                        code.clear();
-                        break;
-                    }
-                    code.push_back(static_cast<char>(c));
-                }
-                if (!code.empty() && code != here && RadarCampaign::FindArea(code)) return code;
-            }
-        }
-        return {};
+        if (!ctx) return {};
+        return RadarData::ReadExitDestination([ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); },
+                                              component, here);
     }
 
     // Where each exit of this area leads (ExitDestination), read once per exit; "" when the

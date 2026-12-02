@@ -117,6 +117,8 @@
     <ClInclude Include="ui\RadarUi.h" />
     <ClInclude Include="ui\UiBlockerDetector.h" />
     <ClInclude Include="data\UiPanels.h" />
+    <ClInclude Include="data\ExitDestination.h" />
+    <ClInclude Include="data\Debounce.h" />
     <ClInclude Include="..\..\POEFixer\plugin_sdk\PluginAbi.h" />
     <ClInclude Include="..\..\POEFixer\plugin_sdk\PluginSDK.h" />
     <ClInclude Include="..\..\POEFixer\imgui\imgui.h" />

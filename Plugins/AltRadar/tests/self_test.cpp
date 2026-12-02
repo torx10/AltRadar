@@ -20,6 +20,7 @@
 #include "data/PathService.h"
 #include "data/QuestLog.h"
 #include "data/MemoryDiff.h"
+#include "data/ExitDestination.h"
 #include "data/CampaignGuide.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
@@ -1234,6 +1235,39 @@ static void TestDebounce() {
     assert(!d.Due(last + 10s, false));
 }
 
+// Where an exit leads: the area code behind one of its component's slots, whichever slot it is.
+static void TestExitDestination() {
+    FakeMemory m;
+    const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
+    const auto text = [&](uintptr_t at, std::string_view s) {
+        for (size_t i = 0; i <= s.size(); ++i) {
+            const uint16_t c = i < s.size() ? static_cast<uint16_t>(static_cast<unsigned char>(s[i])) : 0;
+            std::memcpy(m.At(at + i * 2, 2), &c, 2);
+        }
+    };
+    // slot 1 points at junk, slot 5 at the destination row, whose Id is "G1_2"
+    const uintptr_t comp = 0x700000, junk = 0x710000, row = 0x720000, id = 0x730000;
+    m.Ptr(comp + 8, junk);
+    m.Ptr(comp + 40, row);
+    m.Ptr(row, id);
+    text(id, "G1_2");
+    assert(RadarData::ReadExitDestination(read, comp, "G1_town") == "G1_2");
+    // the area the exit is in does not count, nor text that is no known area
+    assert(RadarData::ReadExitDestination(read, comp, "G1_2").empty());
+    text(id, "Hello");
+    assert(RadarData::ReadExitDestination(read, comp, "G1_town").empty());
+    // the destination's Name field (+8) works as well as its Id; non-ASCII text and odd pointers fail
+    const uintptr_t name = 0x740000;
+    m.Ptr(row + 8, name);
+    text(name, "G1_4");
+    assert(RadarData::ReadExitDestination(read, comp, "G1_town") == "G1_4");
+    text(name, "G1\xe9");
+    assert(RadarData::ReadExitDestination(read, comp, "G1_town").empty());
+    m.Ptr(row + 8, name + 1);
+    assert(RadarData::ReadExitDestination(read, comp, "G1_town").empty());
+    assert(RadarData::ReadExitDestination(read, 0, "G1_town").empty());
+}
+
 static void TestCampaignGuide(const fs::path& pluginDir) {
     using namespace RadarCampaign;
     using RadarCampaignData::Priority;
@@ -1454,6 +1488,7 @@ int main() {
     TestUiPanels(dir / "plugin13");
     TestPresets(dir / "plugin14");
     TestDebounce();
+    TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 
     fs::remove_all(dir);
