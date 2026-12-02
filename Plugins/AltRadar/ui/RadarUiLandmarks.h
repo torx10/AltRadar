@@ -277,15 +277,11 @@ inline int CountMatchingTargets(const RadarData::TargetDatabase& db, const std::
     return count;
 }
 
-inline bool DrawAreaSubNode(RadarData::TargetDatabase& db, const std::string& areaKey,
-                            const std::string& label, bool isCurrent, bool defaultOpen,
-                            UiState& ui, RadarRender::RadarOverlay& overlay,
-                            const std::filesystem::path& pluginDir,
-                            bool userOnly = false,
-                            std::string_view search = {},
-                            std::string_view globalSource = {}) {
-    const int count = CountMatchingTargets(db, areaKey, userOnly, search, globalSource);
-    if (count == 0) return false;
+// An area's tree node and, when open, its landmark table; `count` is how many show.
+inline bool DrawAreaNode(RadarData::TargetDatabase& db, const std::string& areaKey, const std::string& label, int count,
+                         bool isCurrent, bool defaultOpen, UiState& ui, RadarRender::RadarOverlay& overlay,
+                         const std::filesystem::path& pluginDir, bool userOnly, std::string_view search,
+                         std::string_view globalSource) {
     ImGui::PushID(areaKey.c_str());
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth;
     if (defaultOpen) flags |= ImGuiTreeNodeFlags_DefaultOpen;
@@ -301,6 +297,19 @@ inline bool DrawAreaSubNode(RadarData::TargetDatabase& db, const std::string& ar
     }
     ImGui::PopID();
     return open;
+}
+
+inline bool DrawAreaSubNode(RadarData::TargetDatabase& db, const std::string& areaKey,
+                            const std::string& label, bool isCurrent, bool defaultOpen,
+                            UiState& ui, RadarRender::RadarOverlay& overlay,
+                            const std::filesystem::path& pluginDir,
+                            bool userOnly = false,
+                            std::string_view search = {},
+                            std::string_view globalSource = {}) {
+    const int count = CountMatchingTargets(db, areaKey, userOnly, search, globalSource);
+    if (count == 0) return false;
+    return DrawAreaNode(db, areaKey, label, count, isCurrent, defaultOpen, ui, overlay, pluginDir, userOnly, search,
+                        globalSource);
 }
 
 inline std::string ResolveCurrentAreaKey(const PluginSDK::Snapshot& snap,
@@ -680,13 +689,33 @@ inline RouteSpot RouteSpotOf(const std::string& areaKey) {
 }
 
 
-inline void DrawAreaNodeLabelled(RadarData::TargetDatabase& db, const std::string& area, const std::string& currentArea,
-                                 std::string_view section, UiState& ui, RadarRender::RadarOverlay& overlay,
-                                 const std::filesystem::path& pluginDir) {
-    const bool current = !currentArea.empty() && RadarData::AreaKeysEqual(area, currentArea);
-    std::string label = LandmarkAreaLabel(db, area);
-    if (current) label = ICON_FA_LOCATION_DOT "  " + label;
-    DrawAreaSubNode(db, area, label, current, current, ui, overlay, pluginDir, false, {}, section);
+// An area of the Acts or Endgame view, labelled, placed and counted once per frame: the sort and
+// the grouping read these instead of rebuilding labels and recounting in every comparison.
+struct AreaRow {
+    const std::string* key = nullptr;
+    std::string label;
+    RouteSpot spot;
+    int count = 0;
+};
+
+// The areas of `section` that have landmarks to show.
+inline std::vector<AreaRow> CollectAreaRows(const RadarData::TargetDatabase& db, const std::vector<std::string>& areas,
+                                            std::string_view section) {
+    std::vector<AreaRow> rows;
+    rows.reserve(areas.size());
+    for (const auto& a : areas) {
+        const int n = CountMatchingTargets(db, a, false, {}, section);
+        if (n > 0) rows.push_back({&a, LandmarkAreaLabel(db, a), RouteSpotOf(a), n});
+    }
+    return rows;
+}
+
+inline void DrawAreaRow(RadarData::TargetDatabase& db, const AreaRow& row, const std::string& currentArea,
+                        std::string_view section, UiState& ui, RadarRender::RadarOverlay& overlay,
+                        const std::filesystem::path& pluginDir) {
+    const bool current = !currentArea.empty() && RadarData::AreaKeysEqual(*row.key, currentArea);
+    const std::string label = current ? ICON_FA_LOCATION_DOT "  " + row.label : row.label;
+    DrawAreaNode(db, *row.key, label, row.count, current, current, ui, overlay, pluginDir, false, {}, section);
 }
 
 inline void DrawLandmarksHere(RadarData::TargetDatabase& db, const std::string& currentArea, UiState& ui,
@@ -729,10 +758,9 @@ inline void DrawLandmarksHere(RadarData::TargetDatabase& db, const std::string& 
 
 inline void DrawLandmarksActs(RadarData::TargetDatabase& db, const std::string& currentArea, UiState& ui,
                               RadarRender::RadarOverlay& overlay, const std::filesystem::path& pluginDir) {
-    auto areas = CollectAreasForSection(db, "Acts");
-    std::stable_sort(areas.begin(), areas.end(), [](const std::string& a, const std::string& b) {
-        return RouteSpotOf(a).order < RouteSpotOf(b).order;
-    });
+    const auto areas = CollectAreasForSection(db, "Acts");
+    auto rows = CollectAreaRows(db, areas, "Acts");
+    std::stable_sort(rows.begin(), rows.end(), [](const AreaRow& a, const AreaRow& b) { return a.spot.order < b.spot.order; });
     if (!db.actsGlobalTargets.empty()) {
         ImGui::SetNextItemOpen(false, ImGuiCond_Once);
         DrawAreaSubNode(db, "*", "Every campaign area", false, false, ui, overlay, pluginDir, false, {}, "Acts");
@@ -741,20 +769,14 @@ inline void DrawLandmarksActs(RadarData::TargetDatabase& db, const std::string& 
     static constexpr const char* kGroups[] = {"Act 1", "Act 2", "Act 3", "Act 4", "Interludes", "Other areas"};
     for (int g = 0; g < 6; ++g) {
         const int chapter = g < 5 ? g : -1;
-        std::vector<const std::string*> inGroup;
-        int total = 0;
-        for (const auto& a : areas)
-            if (RouteSpotOf(a).chapter == chapter) {
-                const int n = CountMatchingTargets(db, a, false, {}, "Acts");
-                if (n == 0) continue;
-                inGroup.push_back(&a);
-                total += n;
-            }
+        std::vector<const AreaRow*> inGroup;
+        for (const auto& row : rows)
+            if (row.spot.chapter == chapter) inGroup.push_back(&row);
         if (inGroup.empty()) continue;
         ImGui::PushID(g);
         const bool open = DrawPoiCategoryHeader("group", kGroups[g], chapter == currentChapter);
         if (open) {
-            for (const auto* a : inGroup) DrawAreaNodeLabelled(db, *a, currentArea, "Acts", ui, overlay, pluginDir);
+            for (const auto* row : inGroup) DrawAreaRow(db, *row, currentArea, "Acts", ui, overlay, pluginDir);
             ImGui::TreePop();
         }
         ImGui::PopID();
@@ -763,14 +785,13 @@ inline void DrawLandmarksActs(RadarData::TargetDatabase& db, const std::string& 
 
 inline void DrawLandmarksEndgame(RadarData::TargetDatabase& db, const std::string& currentArea, UiState& ui,
                                  RadarRender::RadarOverlay& overlay, const std::filesystem::path& pluginDir) {
-    auto areas = CollectAreasForSection(db, "Endgame");
-    std::sort(areas.begin(), areas.end(), [&](const std::string& a, const std::string& b) {
-        return LandmarkAreaLabel(db, a) < LandmarkAreaLabel(db, b);
-    });
+    const auto areas = CollectAreasForSection(db, "Endgame");
+    auto rows = CollectAreaRows(db, areas, "Endgame");
+    std::sort(rows.begin(), rows.end(), [](const AreaRow& a, const AreaRow& b) { return a.label < b.label; });
     if (!db.endgameGlobalTargets.empty())
         DrawAreaSubNode(db, "*", "Every map", false, false, ui, overlay, pluginDir, false, {}, "Endgame");
-    for (const auto& a : areas) DrawAreaNodeLabelled(db, a, currentArea, "Endgame", ui, overlay, pluginDir);
-    if (areas.empty() && db.endgameGlobalTargets.empty()) PluginUi::Hint("No endgame landmarks.");
+    for (const auto& row : rows) DrawAreaRow(db, row, currentArea, "Endgame", ui, overlay, pluginDir);
+    if (rows.empty() && db.endgameGlobalTargets.empty()) PluginUi::Hint("No endgame landmarks.");
 }
 
 inline void DrawLandmarksTab(RadarData::RadarConfig& cfg, RadarData::TargetDatabase& db,
