@@ -12,6 +12,7 @@
 #include "data/Debounce.h"
 #include "data/MemoryDiff.h"
 #include "data/Presets.h"
+#include "data/RadarDefaults.h"
 #include "render/EntityMarkers.h"
 #include "render/RadarOverlay.h"
 

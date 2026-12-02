@@ -7,6 +7,7 @@
 #include "data/RadarLog.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include "third_party/stb_image.h"
+#undef STB_IMAGE_IMPLEMENTATION  // the headers below include stb_image.h for its declarations only
 #include "render/RadarOverlay.h"
 #include "data/Presets.h"
 #include "ui/RadarUi.h"

@@ -18,6 +18,7 @@
 #include "data/IconTables.h"
 #include "ui/UiBlockerDetector.h"
 #include "plugin_sdk/PluginSDK.h"
+#include "third_party/stb_image.h"  // declarations; Radar.cpp compiles the implementation
 
 #include <algorithm>
 #include <cctype>

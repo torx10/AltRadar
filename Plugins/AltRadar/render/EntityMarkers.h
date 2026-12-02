@@ -4,6 +4,7 @@
 
 #include "data/RadarTypes.h"
 
+#include <cmath>
 #include <imgui.h>
 
 #include <algorithm>
