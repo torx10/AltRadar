@@ -1,0 +1,767 @@
+#pragma once
+
+// General tab: display, the radar's look, presets, Restore defaults and the Diagnostics card
+// (diagnostic report, frame times, quest log reader with its memory compare, game panels).
+
+#include "ui/RadarUiMechanics.h"
+
+namespace RadarUi {
+
+// Which large game panels are open, by control name: to learn the name of a panel (the waypoint
+// map) that ground paths should hide under. Captured in DrawUI a few seconds after the button, so
+// the panel can be opened meanwhile.
+struct PanelCapture {
+    std::chrono::steady_clock::time_point due{};
+    bool pending = false;
+    bool baselinePending = false;     // the frame after the button: what is open before the panel
+    std::vector<std::string> before;  // control names visible then
+    std::vector<std::string> lines;
+};
+inline PanelCapture& UiPanelCapture() {
+    static PanelCapture capture;
+    return capture;
+}
+
+struct PanelSeen {
+    std::string name;
+    int depth;
+    float share;  // of the screen
+};
+
+// The visible named UI elements covering 25%+ of the screen, in tree order.
+inline std::vector<PanelSeen> LargeVisiblePanels(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
+    std::vector<PanelSeen> out;
+    const float screen = static_cast<float>(snap.ScreenWidth) * static_cast<float>(snap.ScreenHeight);
+    if (screen <= 0.f) return out;
+    struct Node {
+        uintptr_t addr;
+        int depth;
+    };
+    std::vector<Node> stack{{ctx->Ui.GetGameUiRoot(), 0}};
+    int budget = 4000;  // elements read at most
+    while (!stack.empty() && budget-- > 0 && out.size() < 60) {
+        const Node n = stack.back();
+        stack.pop_back();
+        if (!n.addr || !ctx->Ui.IsVisible(n.addr)) continue;
+        float x = 0, y = 0, w = 0, h = 0;
+        std::string name = ctx->Ui.GetControlName(n.addr);
+        if (!name.empty() && ctx->Ui.ComputeScreenRect(n.addr, x, y, w, h) && w * h >= 0.25f * screen)
+            out.push_back({std::move(name), n.depth, w * h / screen});
+        if (n.depth < 10)
+            for (const uintptr_t child : ctx->Ui.GetChildren(n.addr)) stack.push_back({child, n.depth + 1});
+    }
+    return out;
+}
+
+inline void RunPanelCapture(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
+    auto& cap = UiPanelCapture();
+    if (!ctx) return;
+    if (cap.baselinePending) {
+        cap.baselinePending = false;
+        cap.before.clear();
+        for (const auto& p : LargeVisiblePanels(ctx, snap)) cap.before.push_back(p.name);
+    }
+    if (!cap.pending || std::chrono::steady_clock::now() < cap.due) return;
+    cap.pending = false;
+    cap.lines.clear();
+    for (const auto& p : LargeVisiblePanels(ctx, snap)) {
+        const bool fresh = std::find(cap.before.begin(), cap.before.end(), p.name) == cap.before.end();
+        char line[200];
+        std::snprintf(line, sizeof(line), "%*s%s  (%.0f%% of the screen, depth %d)%s", p.depth * 2, "", p.name.c_str(),
+                      100.f * p.share, p.depth, fresh ? "  NEW" : "");
+        cap.lines.emplace_back(line);
+    }
+    if (cap.lines.empty()) cap.lines.emplace_back("(no large named panel visible)");
+}
+
+// DEBUG: the quest flags read from game memory (data/QuestLog.h), to check the reader against
+// the game before anything relies on it.
+// DEBUG (data/MemoryDiff.h): snapshot before, a quiet snapshot 2 s later (taken in DrawUI, so
+// closing the menu does not delay it), then compare after doing something in game.
+struct MemDiffTool {
+    RadarQuest::MemSnapshot before, idle;
+    bool idlePending = false;
+    std::chrono::steady_clock::time_point idleDue{};
+    std::vector<std::string> lines;
+    bool compared = false;
+};
+inline MemDiffTool& UiMemDiff() {
+    static MemDiffTool tool;
+    return tool;
+}
+inline void RunMemDiffIdle(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay) {
+    auto& tool = UiMemDiff();
+    if (!tool.idlePending || !ctx || std::chrono::steady_clock::now() < tool.idleDue) return;
+    tool.idlePending = false;
+    tool.idle = RadarQuest::TakeSnapshot([ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); },
+                                         overlay.questLog.Get().last);
+}
+
+inline const char* QuestActName(int act, char (&buf)[16]) {
+    if (act == 0) return "Other";
+    if (act == 10) return "Endgame";
+    std::snprintf(buf, sizeof(buf), "Act %d", act);
+    return buf;
+}
+
+inline std::vector<RadarQuest::ListCandidate>& QuestListScan() {
+    static std::vector<RadarQuest::ListCandidate> scan;  // the last scan, debug only
+    return scan;
+}
+
+inline std::string QuestLogReport(const RadarQuest::QuestLogReader::State& st) {
+    using namespace RadarQuest;
+    std::string out = "AltRadar quest log (debug)\n";
+    char line[256];
+    std::snprintf(line, sizeof(line), "status: %s%s%s\n", StatusName(st.last.status), st.last.why.empty() ? "" : " - ",
+                  st.last.why.c_str());
+    out += line;
+    const auto& o = st.offsets;
+    std::snprintf(line, sizeof(line),
+                  "offsets%s: derefs %d, InGameState +0x%X, AreaInstance +0x%X, ServerData +0x%X, owner +0x%X, set +0x%X, "
+                  "records +0x%X\n",
+                  st.corrected ? " (corrected)" : "", o.rootDerefs, o.inGameState, o.areaInstance, o.serverData,
+                  o.flagOwner, o.flagSet, o.records);
+    out += line;
+    for (size_t i = 0; i < st.last.hops.size() && i < std::size(kHopNames); ++i) {
+        std::snprintf(line, sizeof(line), "  %-14s 0x%llX\n", kHopNames[i], static_cast<unsigned long long>(st.last.hops[i]));
+        out += line;
+    }
+    std::snprintf(line, sizeof(line), "records %zu, flags set %zu, unknown %zu, lost since last read %zu\n", st.last.records,
+                  st.rows.size(), st.last.unknownRows, st.cleared);
+    out += line;
+    for (const char* id : {"CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
+        const uint32_t row = FlagRow(id);
+        std::snprintf(line, sizeof(line), "  %s (row %u): %s\n", id, row, HasRow(st.rows, row) ? "set" : "not set");
+        out += line;
+    }
+    for (const auto& q : QuestProgress(st.rows)) {
+        if (q.current < 0 || q.complete) continue;
+        const auto& quest = RadarQuestData::kQuests[q.quest];
+        const auto& state = RadarQuestData::kStates[q.current];
+        std::snprintf(line, sizeof(line), "  [act %d] %s: %s (order %d, %d holding)%s\n", quest.act, quest.name,
+                      *state.message ? state.message : state.text, state.order, q.holding, q.uncertain ? " (?)" : "");
+        out += line;
+    }
+    out += "flags:";
+    for (uint32_t row : st.rows) out += " " + std::to_string(row);
+    out += "\n";
+    for (const auto& c : QuestListScan()) {
+        std::snprintf(line, sizeof(line), "list %s+0x%X x%d: %zu values, %zu known%s:", c.where, c.offset, c.elementSize,
+                      c.count, c.known, c.has4026 ? ", has 4026" : "");
+        out += line;
+        for (uint32_t v : c.sample) out += " " + std::to_string(v);
+        out += "\n";
+    }
+    return out;
+}
+
+inline void DrawQuestLogDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
+                                    PluginSDK::Context* ctx) {
+    using namespace RadarQuest;
+    PluginUi::Hint("Reads your character's quest flags from game memory: read-only, once a second, through "
+                   "POE2Fixer's guarded reads. The memory layout is borrowed from community projects (immo-poe, "
+                   "GameHelper2) and can stop matching after a game patch; this shows when it does. The campaign "
+                   "guide's \"Follow the quest log\" uses the same reader.");
+    PluginUi::Check("Show what the reader sees", "questLogDebug", &cfg.QuestLogDebug,
+                    "Also reads the flags when the campaign guide does not, and shows the quests below.");
+    if (!cfg.QuestLogDebug) return;
+    const auto& st = overlay.questLog.Get();
+    const bool ok = st.last.status == ReadStatus::Ok;
+
+    const PluginUi::Palette pal = PluginUi::Colors();
+    const ImVec4 good = pal.Success, bad = pal.Error;
+    ImGui::TextUnformatted("Status:");
+    ImGui::SameLine();
+    PluginUi::StatusPill(StatusName(st.last.status), ToU32(ok ? good : bad));
+    if (!st.last.why.empty()) ImGui::TextWrapped("%s", st.last.why.c_str());
+    if (!ok && st.any) ImGui::TextDisabled("Showing the last good read.");
+    if (st.corrected) ImGui::TextColored(pal.Warning, "Offsets corrected from the expected ones (see below).");
+    if (st.cleared > 0)
+        ImGui::TextColored(bad, "%zu flag(s) disappeared since the read before: checking the offsets again.", st.cleared);
+    ImGui::Text("Character: %s | records %zu | flags set %zu", st.character.empty() ? "?" : st.character.c_str(),
+                st.last.records, st.rows.size());
+    if (st.last.unknownRows > 0)
+        ImGui::TextDisabled("%zu flag(s) past AltRadar's quest table (the game is newer than its data).", st.last.unknownRows);
+    if (PluginUi::SubtleButton(ICON_FA_COPY "  Copy report")) ImGui::SetClipboardText(QuestLogReport(st).c_str());
+    PluginUi::Tip("Copies the status, offsets, check flags and quests in progress, to paste.");
+
+    if (ImGui::TreeNode("Offsets and pointer chain")) {
+        const auto& o = st.offsets;
+        ImGui::Text("Root dereferences %d | InGameState +0x%X | AreaInstance +0x%X | ServerData +0x%X", o.rootDerefs,
+                    o.inGameState, o.areaInstance, o.serverData);
+        ImGui::Text("QuestFlagOwner +0x%X | QuestFlagSet +0x%X | records +0x%X", o.flagOwner, o.flagSet, o.records);
+        for (size_t i = 0; i < std::size(kHopNames); ++i) {
+            if (i < st.last.hops.size())
+                ImGui::Text("  %-14s 0x%llX", kHopNames[i], static_cast<unsigned long long>(st.last.hops[i]));
+            else
+                ImGui::TextDisabled("  %-14s -", kHopNames[i]);
+        }
+        ImGui::TreePop();
+    }
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("Check flags");
+    PluginUi::Tip("The two tutorial flags are set on any character past its first skill gem and flask; EnteredHideout\n"
+                  "once you have visited a hideout. Set means the read lines up with the game's flag table.");
+    for (const char* id : {"CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
+        const bool set = overlay.questLog.Has(FlagRow(id));
+        ImGui::TextColored(set ? good : pal.TextDisabled, "%s %s", set ? ICON_FA_CHECK : "-", id);
+    }
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("Quests");
+    static int show = 0;  // 0 in progress, 1 completed, 2 all
+    ImGui::RadioButton("In progress", &show, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("Completed", &show, 1);
+    ImGui::SameLine();
+    ImGui::RadioButton("All", &show, 2);
+    if (st.rows.empty()) {
+        ImGui::TextDisabled("No flags read yet.");
+    } else if (ImGui::BeginTable("QuestLogQuests", 3,
+                                 ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY,
+                                 ImVec2(0.f, ImGui::GetTextLineHeightWithSpacing() * 16.f))) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("Act", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.5f);
+        ImGui::TableSetupColumn("Quest");
+        ImGui::TableSetupColumn("Current step");
+        ImGui::TableHeadersRow();
+        for (const auto& q : QuestProgress(st.rows)) {
+            const auto& quest = RadarQuestData::kQuests[q.quest];
+            if (std::strncmp(quest.name, "[DNT", 4) == 0) continue;  // unused in the game
+            const bool inProgress = q.current >= 0 && !q.complete;
+            if ((show == 0 && !inProgress) || (show == 1 && !q.complete)) continue;
+            char act[16];
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(QuestActName(quest.act, act));
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(*quest.name ? quest.name : quest.id);
+            ImGui::TableNextColumn();
+            if (q.current < 0) {
+                ImGui::TextDisabled("not started");
+                continue;
+            }
+            const auto& state = RadarQuestData::kStates[q.current];
+            ImGui::TextUnformatted(q.complete ? "Complete" : (*state.message ? state.message : state.text));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s\n\nOrder %d, %d step(s) holding", state.text, state.order, q.holding);
+            if (q.uncertain) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(?)");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("This quest has steps with conditions outside the quest flags, which AltRadar\n"
+                                      "cannot read yet: it may be further along than shown, or complete.");
+            }
+        }
+        ImGui::EndTable();
+    }
+
+    if (ImGui::TreeNode("Find where the game keeps something")) {
+        auto& tool = UiMemDiff();
+        PluginUi::Hint("For lists nobody has decoded yet. Unlocked waypoints: stand next to a waypoint you have not "
+                       "used, press Before, wait 2 seconds, touch the waypoint, then press Compare. Completed quests: "
+                       "press Before just before handing a quest in. Then Copy report and send it.");
+        const auto read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+        ImGui::BeginDisabled(!ok || !ctx);
+        if (ImGui::Button("1. Before")) {
+            tool.before = RadarQuest::TakeSnapshot(read, st.last);
+            tool.idle = {};
+            tool.idlePending = true;
+            tool.idleDue = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            tool.lines.clear();
+            tool.compared = false;
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(tool.before.Empty() || tool.idle.Empty());
+        if (ImGui::Button("2. Compare")) {
+            tool.lines = RadarQuest::DiffSnapshots(tool.before, tool.idle, RadarQuest::TakeSnapshot(read, st.last));
+            tool.compared = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        const char* status = tool.idlePending                              ? "Hold still 2 s..."
+                             : !tool.before.Empty() && !tool.compared ? "Ready: do it in game, then Compare."
+                                                                      : nullptr;
+        if (status) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", status);
+        }
+        if (tool.compared) {
+            if (tool.lines.empty()) PluginUi::Hint("Nothing changed near the quest flags.");
+            else {
+                if (PluginUi::SubtleButton(ICON_FA_COPY "  Copy report")) {
+                    std::string all = "AltRadar memory compare\n";
+                    for (const auto& l : tool.lines) all += l + "\n";
+                    ImGui::SetClipboardText(all.c_str());
+                }
+                for (const auto& l : tool.lines) ImGui::TextDisabled("%s", l.c_str());
+            }
+        }
+        ImGui::TreePop();
+    }
+
+    if (ImGui::TreeNode("Hidden quest list (scan)")) {
+        ImGui::TextWrapped("8 quests (Finding the Forge in Act 1) finish through a second list the quest tables point "
+                           "into, which nobody has decoded yet. This looks for it near the quest flags: press Scan, then "
+                           "Copy report and send it. A character that has finished Finding the Forge should show 4026.");
+        ImGui::BeginDisabled(!ok || !ctx);
+        if (ImGui::Button("Scan")) {
+            QuestListScan() = ScanForStateLists(
+                [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); }, st.last);
+        }
+        ImGui::EndDisabled();
+        const auto& scan = QuestListScan();
+        if (scan.empty()) ImGui::TextDisabled("No scan yet, or no candidate found.");
+        for (const auto& c : scan) {
+            ImGui::Text("%s+0x%X  %d-byte x%zu  known %zu%s", c.where, c.offset, c.elementSize, c.count, c.known,
+                        c.has4026 ? "  [4026]" : "");
+        }
+        ImGui::TreePop();
+    }
+
+    if (ImGui::TreeNode("Flags set")) {
+        static char filter[64] = "";
+        ImGui::SetNextItemWidth(220.f);
+        ImGui::InputTextWithHint("##QuestFlagFilter", "filter", filter, sizeof(filter));
+        int shown = 0;
+        for (uint32_t row : st.rows) {
+            const char* id = row < static_cast<uint32_t>(RadarQuestData::kFlagCount) ? RadarQuestData::kFlagIds[row] : "?";
+            if (*filter && !RadarData::ContainsCaseInsensitiveRuleText(id, filter)) continue;
+            if (++shown > 400) {
+                ImGui::TextDisabled("... (filter to see more)");
+                break;
+            }
+            ImGui::Text("%5u  %s", row, id);
+        }
+        ImGui::TreePop();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics (General tab, last card): frame times, the quest log reader, game panels.
+// ---------------------------------------------------------------------------
+inline void DrawPerfDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
+                                const PluginSDK::Snapshot& snap) {
+    using namespace PluginUi;
+    using Section = RadarPerf::OverlayPerfTiming::Section;
+    Check("Record frame times", "perfCapture", &cfg.EnablePerfTimingCapture,
+          "Times each part of the radar while on (not kept after a restart).\n"
+          "POE2Fixer turns a plugin off when its frame stays over 50 ms.");
+    if (!cfg.EnablePerfTimingCapture) return;
+    auto& perf = overlay.perf;
+    const auto& total = perf.Stats(Section::DrawUiTotal);
+    const Palette pal = Colors();
+    const ImVec4 tone = total.avgMs > 25.0 ? pal.Error : total.avgMs > 10.0 ? pal.Warning : pal.Success;
+    ImGui::TextColored(tone, "Radar frame: %.2f ms now, %.2f ms average, %.2f ms worst", total.lastMs, total.avgMs,
+                       total.maxMs);
+    Tip("The limit is 50 ms. Under 10 ms is comfortable.");
+    if (SubtleButton(ICON_FA_COPY "  Copy report")) ImGui::SetClipboardText(perf.BuildFullReport(snap).c_str());
+    Tip("Copies every timing and what the radar drew, to paste when reporting slow frames.");
+    ImGui::SameLine();
+    if (SubtleButton(ICON_FA_ROTATE_LEFT "  Start over")) perf.Reset();
+    ImGui::SameLine();
+    ImGui::Checkbox("Freeze", &perf.freezeDisplay);
+    if (Disclosure("Every part", "perfParts")) {
+        if (ImGui::BeginTable("PerfParts", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("Part");
+            ImGui::TableSetupColumn("Now");
+            ImGui::TableSetupColumn("Average");
+            ImGui::TableSetupColumn("Worst");
+            ImGui::TableHeadersRow();
+            for (size_t i = 1; i < RadarPerf::OverlayPerfTiming::kSectionCount; ++i) {
+                const auto section = static_cast<Section>(i);
+                const auto& s = perf.Stats(section);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                if (s.ranThisFrame) ImGui::TextUnformatted(RadarPerf::OverlayPerfTiming::Name(section));
+                else ImGui::TextDisabled("%s", RadarPerf::OverlayPerfTiming::Name(section));
+                ImGui::TableNextColumn();
+                ImGui::Text("%.2f", s.lastMs);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.2f", s.avgMs);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.2f", s.maxMs);
+            }
+            ImGui::EndTable();
+        }
+    }
+}
+
+inline void DrawPanelDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay) {
+    using namespace PluginUi;
+    const auto& blocker = overlay.uiBlocker;
+    ImGui::TextUnformatted("Radar hidden by a game panel:");
+    ImGui::SameLine();
+    if (!cfg.EnableUiBlockerDetection) StatusPill("Off", ToU32(Colors().TextDisabled));
+    else if (blocker.active) StatusPill(blocker.match.ruleName.empty() ? "Yes" : blocker.match.ruleName.c_str(), ToU32(Colors().Warning));
+    else StatusPill("No", ToU32(Colors().Success));
+    Tip("Off: General > Hide the radar > Behind large game panels.");
+
+    if (Disclosure("Built-in panels", "blockerRules")) {
+        Hint("How each built-in panel was found. After a game patch, \"moved\" means AltRadar found it a few "
+             "places away; \"by name\" means it was found by the name learned before the patch.");
+        if (ImGui::BeginTable("BlockerRules", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("Panel");
+            ImGui::TableSetupColumn("Found");
+            ImGui::TableSetupColumn("Now");
+            ImGui::TableHeadersRow();
+            for (const auto& r : blocker.builtInRuleStates) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(r.label.c_str());
+                const std::string learnedName = blocker.learned.NameFor(r.ruleName);
+                if (!learnedName.empty()) Tip(("Learned name: " + learnedName).c_str());
+                ImGui::TableNextColumn();
+                if (r.how.rfind("moved", 0) == 0 || r.how == "not found") ImGui::TextColored(Colors().Warning, "%s", r.how.c_str());
+                else ImGui::TextDisabled("%s", r.how.c_str());
+                ImGui::TableNextColumn();
+                if (r.matched) ImGui::TextColored(Colors().Warning, "open");
+                else ImGui::TextDisabled("%s", r.rejectedReason.c_str());
+            }
+            ImGui::EndTable();
+        }
+    }
+
+    ImGui::Spacing();
+    const LabelColumn col({"Hide the radar under", "Hide ground paths under"});
+    col.Row("Hide the radar under");
+    InputString("##radarHidePanels", "panel names, comma-separated", cfg.RadarHidePanels);
+    Tip("More panels the radar hides under, by UI control name (as the capture below lists them), for a\n"
+        "panel a game patch added. It counts when it covers 40% or more of the screen over the map.");
+    col.Row("Hide ground paths under");
+    InputString("##hidePanels", "panel names, comma-separated", cfg.PathHidePanels);
+    Tip("Ground paths hide while one of these covers 40% or more of the screen.\n"
+        "visual_pin_layout is the waypoint map.");
+
+    auto& cap = UiPanelCapture();
+    if (SubtleButton(cap.pending ? "Capturing..." : ICON_FA_CROSSHAIRS "  Capture panel names in 5 s")) {
+        cap.pending = true;
+        cap.baselinePending = true;
+        cap.due = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    }
+    Tip("Press with the panel closed, then open it (e.g. a waypoint) within 5 seconds.\n"
+        "Lists the large visible UI elements by control name; NEW marks those that opened.");
+    if (cap.lines.empty()) return;
+    ImGui::SameLine();
+    if (SubtleButton(ICON_FA_COPY "  Copy")) {
+        std::string all;
+        for (const auto& l : cap.lines) all += l + "\n";
+        ImGui::SetClipboardText(all.c_str());
+    }
+    for (const auto& l : cap.lines) ImGui::TextDisabled("%s", l.c_str());
+}
+
+// Everything a "the radar broke after the patch" report needs, as one text to paste: the game's
+// state, what the radar sees and draws, and how each reader that depends on the game's memory
+// layout is doing. No character name in it.
+// The settings window's snapshot leaves the entities out (to stay cheap), so the report takes a
+// full one of its own.
+inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx,
+                                         const PluginSDK::Snapshot& lightSnap) {
+    const PluginSDK::Snapshot fullSnap = ctx ? ctx->Game.GetSnapshot() : PluginSDK::Snapshot{};
+    const PluginSDK::Snapshot& snap = ctx ? fullSnap : lightSnap;
+    const auto& cfg = overlay.cfg;
+    std::string out;
+    char line[512];
+    const auto add = [&](const char* fmt, auto... args) {
+        std::snprintf(line, sizeof(line), fmt, args...);
+        out += line;
+        out += '\n';
+    };
+    const auto yes = [](bool b) { return b ? "yes" : "no"; };
+    add("%s - diagnostic report", AltRadar::kVersionLabel);
+
+    out += "\n[game]\n";
+    add("in game %s, attached %s, window in front %s, paused %s", yes(snap.State == PluginSDK::GameState::InGame),
+        yes(snap.IsAttached), yes(snap.GameWindowForeground), yes(snap.IsPaused));
+    const std::string areaId = ctx ? ctx->Game.GetAreaId() : std::string{};
+    add("area %s \"%s\" level %d, town %s, hideout %s, area change #%llu", areaId.empty() ? "?" : areaId.c_str(),
+        snap.CurrentAreaName.c_str(), snap.CurrentAreaLevel, yes(snap.IsTown), yes(snap.IsHideout),
+        static_cast<unsigned long long>(snap.AreaChangeCounter));
+    add("screen %dx%d, minimap %s (%.0fx%.0f), large map %s", snap.ScreenWidth, snap.ScreenHeight, yes(snap.MiniMap.IsVisible),
+        snap.MiniMap.SizeX, snap.MiniMap.SizeY, yes(snap.LargeMap.IsVisible));
+    add("player valid %s at cell %.0f,%.0f", yes(snap.Player.IsValid), snap.Player.GridPositionX, snap.Player.GridPositionY);
+
+    out += "\n[entities]\n";
+    std::map<std::string, int> byKind;
+    for (const auto& e : snap.Entities)
+        if (e.IsValid) ++byKind[RadarRender::EntityCategoryName(e)];
+    std::string kinds;
+    for (const auto& [k, n] : byKind) kinds += (kinds.empty() ? "" : ", ") + k + " " + std::to_string(n);
+    add("%zu in the snapshot: %s", snap.Entities.size(), kinds.empty() ? "none" : kinds.c_str());
+
+    out += "\n[terrain]\n";
+    const auto& wb = overlay.cache.walkable;
+    add("walkable grid %s %dx%d, %d walkable cells, %zu boundary segments", yes(wb.valid), wb.width, wb.height,
+        wb.walkableCellCount, wb.boundarySegments.size());
+
+    out += "\n[pathfinder]\n";
+    const auto st = overlay.paths.GetStatus(snap, cfg);
+    add("on %s, running %s, busy %s, grid %dx%d, exits %s", yes(cfg.EnablePathFinder), yes(st.running), yes(st.busy),
+        st.gridWidth, st.gridHeight, yes(cfg.PathToExits));
+    for (const auto& t : st.targets)
+        add("  %-40s %6.0f cells  %s", t.name.c_str(), t.distance, t.hidden ? "reached" : t.found ? "path" : "NO PATH");
+
+    out += "\n[exits]\n";
+    int exits = 0;
+    for (const auto& e : snap.Entities) {
+        if (!e.IsValid || e.EntityType != PluginSDK::EntityType::AreaTransition) continue;
+        ++exits;
+        const std::string& to = overlay.ExitLeadsTo(ctx, snap, e);
+        add("  %s at cell %.0f,%.0f -> %s", RadarData::NarrowPath(e.Path).c_str(), e.GridPositionX, e.GridPositionY,
+            to.empty() ? "(unknown)" : to.c_str());
+    }
+    if (exits == 0) add("  none in the snapshot");
+
+    out += "\n[campaign]\n";
+    const auto& cs = overlay.campaign;
+    add("on %s, area %s, step %s, follows the quest log %s", yes(cfg.CampaignEnabled), cs.area.empty() ? "?" : cs.area.c_str(),
+        cs.step >= 0 ? RadarCampaign::kSteps[cs.step].id : "-", yes(cs.usedQuestLog));
+
+    out += "\n[quest log reader]\n";
+    const auto& q = overlay.questLog.Get();
+    add("status %s%s%s, records %zu, flags %zu, offsets corrected %s", RadarQuest::StatusName(q.last.status),
+        q.last.why.empty() ? "" : " - ", q.last.why.c_str(), q.last.records, q.rows.size(), yes(q.corrected));
+
+    out += "\n[game panels]\n";
+    const auto& ub = overlay.uiBlocker;
+    add("hiding behind panels %s, radar hidden now %s%s%s", yes(cfg.EnableUiBlockerDetection), yes(ub.active),
+        ub.match.ruleName.empty() ? "" : " by ", ub.match.ruleName.c_str());
+    for (const auto& r : ub.builtInRuleStates) {
+        const std::string name = ub.learned.NameFor(r.ruleName);
+        add("  %-26s %-28s %s%s%s", r.label.c_str(), r.how.c_str(), r.matched ? "open" : r.rejectedReason.c_str(),
+            name.empty() ? "" : ", learned ", name.c_str());
+    }
+    add("  extra panels \"%s\", ground paths hide under \"%s\"", cfg.RadarHidePanels.c_str(), cfg.PathHidePanels.c_str());
+
+    out += "\n[frame times]\n";
+    if (cfg.EnablePerfTimingCapture) {
+        const auto& total = overlay.perf.Stats(RadarPerf::OverlayPerfTiming::Section::DrawUiTotal);
+        add("radar frame %.2f ms now, %.2f average, %.2f worst over %zu samples", total.lastMs, total.avgMs, total.maxMs,
+            total.sampleCount);
+    } else {
+        add("not recorded (Diagnostics > Frame times > Record frame times)");
+    }
+
+    out += "\n[settings]\n";
+    add("radar %s, terrain %s (style %d), minimap enemies %s, landmarks %s, most markers %d, refresh %d ms",
+        yes(cfg.OverlayEnabled), yes(cfg.DrawWalkableMap), static_cast<int>(cfg.TerrainStyle), yes(cfg.DrawMiniMapEntities),
+        yes(cfg.ShowImportantPOI), cfg.MaxEntitiesDrawn, cfg.EntityUpdateIntervalMs);
+    add("hide in town %s, on pause %s, alt-tabbed %s; ground paths %s, wisp route %s", yes(cfg.DrawWhenNotInHideoutOrTown),
+        yes(cfg.DrawWhenNotPaused), yes(cfg.HideWhenNotForeground), yes(cfg.PathInWorld), yes(cfg.WispRoute));
+    return out;
+}
+
+inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx,
+                            const PluginSDK::Snapshot& snap) {
+    using namespace PluginUi;
+    if (!BeginDiagnostics("Tools for checking AltRadar against the game: frame times, the quest log reader and the\n"
+                          "names of game panels. Nothing here is needed for normal play."))
+        return;
+    // One text with everything below and what the radar sees, to paste when something broke.
+    if (ImGui::Button(ICON_FA_COPY "  Copy full report")) ImGui::SetClipboardText(BuildDiagnosticReport(overlay, ctx, snap).c_str());
+    Tip("Copies the game's state, what the radar sees and draws, and how each part that reads the\n"
+        "game is doing, in one text to paste. Has no character name in it.");
+    const float indent = ImGui::GetFontSize();
+    if (Disclosure("Report preview", "diagReport")) {
+        ImGui::Indent(indent);
+        static std::string text;  // rebuilt once a second while open: a full snapshot is not free
+        static std::chrono::steady_clock::time_point builtAt{};
+        if (const auto now = std::chrono::steady_clock::now(); text.empty() || now - builtAt >= std::chrono::seconds(1)) {
+            text = BuildDiagnosticReport(overlay, ctx, snap);
+            builtAt = now;
+        }
+        size_t start = 0;
+        while (start < text.size()) {
+            const size_t end = text.find('\n', start);
+            const std::string row = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            ImGui::TextDisabled("%s", row.empty() ? " " : row.c_str());
+            if (end == std::string::npos) break;
+            start = end + 1;
+        }
+        ImGui::Unindent(indent);
+    }
+    if (Disclosure("Frame times", "diagPerf")) {
+        ImGui::Indent(indent);
+        DrawPerfDiagnostics(cfg, overlay, snap);
+        ImGui::Unindent(indent);
+    }
+    if (Disclosure("Quest log reader (experimental)", "diagQuest")) {
+        ImGui::Indent(indent);
+        DrawQuestLogDiagnostics(cfg, overlay, ctx);
+        ImGui::Unindent(indent);
+    }
+    if (Disclosure("Game panels", "diagPanels")) {
+        ImGui::Indent(indent);
+        DrawPanelDiagnostics(cfg, overlay);
+        ImGui::Unindent(indent);
+    }
+    EndDiagnostics();
+}
+
+// ---------------------------------------------------------------------------
+// General tab
+// ---------------------------------------------------------------------------
+inline void DrawGeneralTab(RadarData::RadarConfig& cfg, UiState& ui, RadarRender::RadarOverlay& overlay,
+                           PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
+    using namespace PluginUi;
+    const Palette pal = Colors();
+
+    Card("##gRadar", ICON_FA_SATELLITE_DISH, "Radar", nullptr, [&] {
+        Check("Show the radar", "overlayEnabled", &cfg.OverlayEnabled,
+              "AltRadar's markers, terrain and paths on the minimap and the large map.");
+        ImGui::SameLine();
+        StatusPill(AltRadar::kVersionLabel, ToU32(pal.TextSecondary));
+        ImGui::BeginDisabled(!cfg.OverlayEnabled);
+        Check("Enemies on the minimap", "miniEnemies", &cfg.DrawMiniMapEntities,
+              "Off: monsters show on the large map only.");
+        ImGui::EndDisabled();
+    });
+
+    Card("##gHide", ICON_FA_EYE_SLASH, "Hide the radar", "When the radar steps out of the way.", [&] {
+        Check("In towns and hideouts", "hideTown", &cfg.DrawWhenNotInHideoutOrTown);
+        Check("While the game is paused", "hidePause", &cfg.DrawWhenNotPaused);
+        Check("While the game is in the background", "hideAltTab", &cfg.HideWhenNotForeground,
+              "Alt-tabbed or minimised.");
+        Check("Behind large game panels", "hidePanels", &cfg.EnableUiBlockerDetection,
+              "The atlas and other full-screen panels that cover the map.");
+    });
+
+    Card("##gTerrain", ICON_FA_MOUNTAIN, "Terrain", "The walkable ground of the area, drawn under the markers.", [&] {
+        Check("Draw the terrain", "terrain", &cfg.DrawWalkableMap);
+        ImGui::BeginDisabled(!cfg.DrawWalkableMap);
+        const bool solid = cfg.TerrainStyle != RadarData::TerrainRenderStyle::DotMatrix;
+        const bool dots = cfg.TerrainStyle != RadarData::TerrainRenderStyle::Texture;
+        const LabelColumn col({"Style", "Fill colour", "Dot colour", "Dot spacing", "Dot size", "Edge thickness"});
+        col.Row("Style");
+        int style = static_cast<int>(cfg.TerrainStyle);
+        if (Combo("##terrainStyle", style, {"Solid", "Dots", "Solid and dots"}))
+            cfg.TerrainStyle = static_cast<RadarData::TerrainRenderStyle>(style);
+        ImGui::BeginDisabled(!solid);
+        col.RowNoWidth("Fill colour");
+        Swatch("##fillColour", cfg.TextureInteriorColor);
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(!dots);
+        col.RowNoWidth("Dot colour");
+        Swatch("##dotColour", cfg.DotMatrixFillColor);
+        SliderIntRow(col, "Dot spacing", "##dotStep", &cfg.DotCellStep, 1, 16, "%d cells", "Grid cells between dots.");
+        SliderFloatRow(col, "Dot size", "##dotSize", &cfg.DotSize, 0.5f, 6.f, "%.1f");
+        ImGui::EndDisabled();
+        Check("Wall edges", "wallEdges", &cfg.ShowBoundaryEdges, "A line where the walkable ground ends.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!cfg.ShowBoundaryEdges);
+        Swatch("##edgeColour", cfg.TextureWallEdgeColor);
+        cfg.WalkableMapBorderThickness = RadarData::SanitizeBoundaryEdgeThickness(cfg.WalkableMapBorderThickness);
+        SliderIntRow(col, "Edge thickness", "##edgeThickness", &cfg.WalkableMapBorderThickness, 1, 3, "%d px");
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+    });
+
+    Card("##gPlayers", ICON_FA_USERS, "Player names", nullptr, [&] {
+        Check("Show player names", "playerNames", &cfg.ShowPlayerNames, "Names over the other players on the maps.");
+        ImGui::BeginDisabled(!cfg.ShowPlayerNames);
+        const LabelColumn col({"Show", "Text size"});
+        col.Row("Show");
+        Combo("##playerNameStyle", cfg.PlayerNameStyle, {"Character name", "The word \"Player\""});
+        SliderFloatRow(col, "Text size", "##playerNameScale", &cfg.PlayerNameTextScale, 0.5f, 3.f, "%.1fx");
+        Check("Include yourself", "playerNameSelf", &cfg.PlayerNameIncludeSelf);
+        ImGui::EndDisabled();
+    });
+
+    Card("##gPerf", ICON_FA_GAUGE_HIGH, "Performance",
+         "Lower these if frames get slow: POE2Fixer turns a plugin off when its frame stays over 50 ms.\n"
+         "General > Diagnostics > Frame times shows how long the radar takes.", [&] {
+        Check("Only entities near you", "networkBubble", &cfg.HideOutsideNetworkBubble,
+              "Skip entities outside the game's network bubble (the ones the server is not updating).");
+        const LabelColumn col({"Most markers", "Refresh every"});
+        SliderIntRow(col, "Most markers", "##maxEntities", &cfg.MaxEntitiesDrawn, 64, 2048, "%d",
+                     "The most monster and chest markers drawn at once.");
+        SliderIntRow(col, "Refresh every", "##entityInterval", &cfg.EntityUpdateIntervalMs, 0, 250, "%d ms",
+                     "How often markers are updated. Higher is cheaper; 33 ms is 30 times a second.");
+    });
+
+    Card("##gPresets", ICON_FA_FLOPPY_DISK, "Presets",
+         "Your whole set-up in one file: settings, marker rules and icons, your landmarks and changes\n"
+         "to the built-in ones, room targets and the never-drawn list (not campaign progress).\n"
+         "Keep one per play style, or share the file from the presets folder.", [&] {
+        const auto dir = overlay.pluginDir;
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const char* saveLabel = ICON_FA_FLOPPY_DISK "  Save";
+        ImGui::SetNextItemWidth(avail - ButtonWidth(saveLabel) - ImGui::GetStyle().ItemSpacing.x);
+        InputString("##presetName", "name, e.g. Mapping", ui.presetName);
+        ImGui::SameLine();
+        const bool exists = !RadarData::Presets::SafeName(ui.presetName).empty()
+                            && std::filesystem::exists(RadarData::Presets::PathFor(dir, ui.presetName));
+        ImGui::BeginDisabled(RadarData::Presets::SafeName(ui.presetName).empty());
+        if (exists ? ConfirmButton(saveLabel, "##presetOverwrite", "A preset of that name exists. Replace it?")
+                   : ImGui::Button(saveLabel)) {
+            std::string note;
+            RadarData::Presets::Save(dir, ui.presetName, AltRadar::kVersionLabel, note);
+            ui.presetNote = note;
+        }
+        ImGui::EndDisabled();
+        if (!ui.presetNote.empty()) Hint(ui.presetNote.c_str());
+
+        const auto names = RadarData::Presets::List(dir);
+        if (names.empty()) {
+            Hint("No presets yet.");
+        } else if (ImGui::BeginTable("presets", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthStretch, 1.f);
+            ImGui::TableSetupColumn("##load", ImGuiTableColumnFlags_WidthFixed, ButtonWidth(ICON_FA_UPLOAD "  Load"));
+            ImGui::TableSetupColumn("##del", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
+            for (const auto& name : names) {
+                ImGui::PushID(name.c_str());
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                if (name == RadarData::Presets::kBackupName) ImGui::TextDisabled("%s", name.c_str());
+                else ImGui::TextUnformatted(name.c_str());
+                if (name == RadarData::Presets::kBackupName) Tip("Your set-up as it was before the last load. Load it to undo that load.");
+                ImGui::TableNextColumn();
+                const std::string question = "Load \"" + name + "\"? It replaces your settings, marker rules and landmarks; "
+                                             "the current ones are kept as \"" + RadarData::Presets::kBackupName + "\".";
+                if (ConfirmButton(ICON_FA_UPLOAD "  Load", "##load", question.c_str())) ui.requestLoadPreset = name;
+                ImGui::TableNextColumn();
+                if (DrawTrashButton("##delete", ImVec2())) {
+                    RadarData::Presets::Remove(dir, name);
+                    ui.presetNote = "Deleted \"" + name + "\".";
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+#if defined(_WIN32)
+        if (SubtleButton(ICON_FA_FOLDER_OPEN "  Open the presets folder")) {
+            std::error_code ec;
+            std::filesystem::create_directories(RadarData::Presets::Dir(dir), ec);
+            ShellExecuteW(nullptr, L"open", RadarData::Presets::Dir(dir).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        Tip("To share a preset, send its file; to use one you were sent, put it in this folder.");
+#endif
+    });
+
+    Card("##gReset", ICON_FA_ROTATE_LEFT, "Reset", "Each asks before it resets.", [&] {
+        Flow flow;
+        flow.Next(ButtonWidth("All settings"));
+        if (ConfirmButton("All settings", "##resetSettings",
+                          "Put every setting back to its default? Marker rules, landmarks and campaign progress stay.",
+                          "Every option on every tab, but not the marker rules, landmarks or campaign progress."))
+            ui.requestResetSettings = true;
+        flow.Next(ButtonWidth("My landmarks"));
+        if (ConfirmButton("My landmarks", "##resetLandmarks",
+                          "Delete every landmark you picked from the map? The built-in landmarks stay.",
+                          "Deletes the landmarks you added (config/targets/user.json)."))
+            ui.requestResetCustomLandmarks = true;
+        flow.Next(ButtonWidth("Changes to built-in landmarks"));
+        if (ConfirmButton("Changes to built-in landmarks", "##resetOverrides",
+                          "Undo your changes to the built-in landmarks? Landmarks you added stay.",
+                          "Deletes config/targets/overrides.json."))
+            ui.requestResetLandmarkOverrides = true;
+    });
+
+    DrawDiagnostics(cfg, overlay, ctx, snap);
+}
+
+} // namespace RadarUi

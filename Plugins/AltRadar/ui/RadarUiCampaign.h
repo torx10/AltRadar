@@ -1,0 +1,199 @@
+#pragma once
+
+// Campaign tab and the campaign step window. Writes config/campaign.json (per-character progress).
+
+#include "ui/RadarUiCommon.h"
+
+namespace RadarUi {
+
+// The current campaign step in its own window while the guide is on. The host's gear menu
+// (PluginInfoWindow.h) locks it, takes it out of the game or resets its place; Close turns
+// "Step window" off. Returns true when it was closed (the caller saves the settings).
+inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx,
+                              const PluginSDK::Snapshot& snap) {
+    auto& cfg = overlay.cfg;
+    if (!ctx || !cfg.CampaignEnabled || !cfg.CampaignPanel) return false;
+    const auto& st = overlay.campaign;
+    const auto o = InfoWindowFor("campaign", "Campaign", cfg.CampaignPanelLocked, snap, 0.42f);
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    {
+        PluginSDK::InfoWindow window(ctx->Overlay, o, &cfg.CampaignPanel);
+        if (window) {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.f);
+            if (st.step < 0) {
+                ImGui::TextDisabled("Nothing left in the chapters switched on.");
+            } else {
+                const auto& step = RadarCampaign::kSteps[st.step];
+                const auto* area = RadarCampaign::FindArea(step.area);
+                ImGui::TextDisabled("%s  |  %s", RadarCampaign::kChapterNames[step.chapter], area ? area->name : step.area);
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority)),
+                                   "%s", step.text);
+                if (*step.rewards) ImGui::Text(ICON_FA_GEM "  %s", step.rewards);
+                if (*step.guidance) ImGui::TextDisabled("%s", step.guidance);
+                if (!st.hint.empty()) {
+                    ImGui::TextDisabled(ICON_FA_COMPASS "  %s", st.hint.c_str());
+                } else if (step.area != st.area && !st.area.empty()) {
+                    const auto* next = RadarCampaign::FindArea(RadarCampaign::NextArea(st.area, step.area));
+                    if (next) ImGui::TextDisabled(ICON_FA_COMPASS "  Head to %s", next->name);
+                }
+            }
+            ImGui::PopTextWrapPos();
+        }
+    }
+    return !cfg.CampaignPanel;
+}
+
+inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
+                            const std::filesystem::path& pluginDir) {
+    using namespace PluginUi;
+    const Palette pal = Colors();
+    Card("##cMain", ICON_FA_FLAG, "Campaign guide",
+         "Acts 1-4 and the Interludes, from domistae's 0.5.5 levelling route: the next step, its rewards\n"
+         "and a path to it. Progress is kept per character and only moves forward.", [&] {
+        Check("Guide me through the campaign", "campaign", &cfg.CampaignEnabled);
+        Hint("Red: main story. Yellow: worth a reward. Grey: skippable.");
+    });
+    ImGui::BeginDisabled(!cfg.CampaignEnabled);
+
+    Card("##cShow", ICON_FA_SLIDERS, "Show", nullptr, [&] {
+        Flow flow;
+        for (int c = 0; c < RadarCampaign::kChapterCount; ++c) {
+            bool on = (cfg.CampaignChapters >> c & 1) != 0;
+            flow.Next(Flow::CheckWidth(RadarCampaign::kChapterNames[c]));
+            char id[16];
+            std::snprintf(id, sizeof(id), "chapter%d", c);
+            if (Check(RadarCampaign::kChapterNames[c], id, &on))
+                cfg.CampaignChapters = on ? (cfg.CampaignChapters | 1 << c) : (cfg.CampaignChapters & ~(1 << c));
+        }
+        ImGui::Spacing();
+        Check("Step window", "campaignPanel", &cfg.CampaignPanel, "The current step in a small window over the game.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!cfg.CampaignPanel);
+        Check("Locked", "campaignPanelLocked", &cfg.CampaignPanelLocked,
+              "Unlocked: drag the window by its title bar to where you want it.\n"
+              "Locked: it stays put, has no title bar, and clicks go through it to the game.");
+        ImGui::EndDisabled();
+        Check("Path to the step", "campaignPath", &cfg.CampaignPath, "Drawn by the PathFinder, on the maps and the ground.");
+        Check("Skippable steps", "campaignSkippable", &cfg.CampaignShowSkippable,
+              "Also guide through optional steps with no reward.");
+    });
+
+    Card("##cFollow", ICON_FA_BOOK, "Follow the quest log",
+         "Reads which areas this character has entered, and which bosses and rewards are done, from the\n"
+         "game's quest flags (game memory, read-only). The guide then knows how far you are, even on a\n"
+         "new install. Off: only the area you are in and the steps you tick move it on.", [&] {
+        Check("Follow the quest log (experimental)", "campaignQuestLog", &cfg.CampaignUseQuestLog);
+        ImGui::SameLine();
+        const auto& st = overlay.campaign;
+        if (!cfg.CampaignEnabled || !cfg.CampaignUseQuestLog) StatusPill("Off", ToU32(pal.TextDisabled));
+        else if (st.usedQuestLog) StatusPill("Reading", ToU32(pal.Success));
+        else StatusPill("Not readable", ToU32(pal.Warning));
+        Tip("Not readable: the game changed where it keeps the flags. The guide then uses the area you are in.\n"
+            "Details: General > Diagnostics > Quest log reader.");
+    });
+    ImGui::EndDisabled();
+    if (!cfg.CampaignEnabled) return;
+
+    const auto& st = overlay.campaign;
+    auto progressIt = overlay.campaign.progress.find(st.character);
+    if (progressIt == overlay.campaign.progress.end()) {
+        Hint("Waiting for the game.");
+        return;
+    }
+    auto& p = progressIt->second;
+    bool changed = false;
+    PluginUi::BeginCard("##cProgress");
+    {
+        char title[160];
+        std::snprintf(title, sizeof(title), "Progress%s%s", st.character.empty() ? "" : "  |  ", st.character.c_str());
+        Heading(ICON_FA_LIST_CHECK, title, "Done: tick the current step. Back: undo the last tick.\n"
+                                           "Steps behind an area you have entered, or behind a step the game marks done, stay done.");
+    }
+    if (st.step >= 0) {
+        const auto& step = RadarCampaign::kSteps[st.step];
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority)), "%s",
+                           step.text);
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button(ICON_FA_CHECK "  Done")) changed |= RadarCampaign::Tick(p, step.id);
+        ImGui::SameLine();
+    } else {
+        Hint("Nothing left in the chapters switched on.");
+    }
+    ImGui::BeginDisabled(p.ticked.empty());
+    if (SubtleButton(ICON_FA_ARROW_LEFT "  Back")) changed |= RadarCampaign::Back(p);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ConfirmButton("Start over", "##resetCampaign",
+                      "Forget this character's progress? Areas already entered move it on again.")) {
+        p = {};
+        changed = true;
+    }
+
+    // The steps of the current step's chapter (or the first chapter).
+    const int chapter = st.step >= 0 ? RadarCampaign::kSteps[st.step].chapter : 0;
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", RadarCampaign::kChapterNames[chapter]);
+    if (ImGui::BeginTable("CampaignSteps", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY,
+                          ImVec2(0.f, ImGui::GetTextLineHeightWithSpacing() * 18.f))) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("##done", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
+        ImGui::TableSetupColumn("Step", ImGuiTableColumnFlags_WidthStretch, 3.f);
+        ImGui::TableSetupColumn("Area", ImGuiTableColumnFlags_WidthStretch, 1.f);
+        ImGui::TableHeadersRow();
+        for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
+            const auto& step = RadarCampaign::kSteps[i];
+            if (step.chapter != chapter || !RadarCampaign::Shown(i, 0x1F, cfg.CampaignShowSkippable)) continue;
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            const bool passed = RadarCampaign::PassedByArea(p, i);
+            bool done = RadarCampaign::Done(p, i);
+            ImGui::BeginDisabled(passed);
+            if (ImGui::Checkbox("##done", &done)) {
+                if (done) changed |= RadarCampaign::Tick(p, step.id);
+                else {
+                    p.ticked.erase(std::remove(p.ticked.begin(), p.ticked.end(), step.id), p.ticked.end());
+                    changed = true;
+                }
+            }
+            ImGui::EndDisabled();
+            if (passed) Tip("Done: you have entered an area further along the route, or the game marks a later step done.");
+            ImGui::TableNextColumn();
+            ImGui::PushTextWrapPos(0.f);
+            const ImVec4 color = ImGui::ColorConvertU32ToFloat4(RadarRender::RadarOverlay::CampaignColor(step.priority));
+            if (static_cast<int>(i) == st.step) {
+                ImGui::TextColored(color, ICON_FA_ARROW_POINTER " %s", step.text);
+                static int scrolledTo = -1;  // bring the current step into view once each time it changes
+                if (scrolledTo != st.step) {
+                    ImGui::SetScrollHereY(0.3f);
+                    scrolledTo = st.step;
+                }
+            }
+            else if (done) ImGui::TextDisabled("%s", step.text);
+            else ImGui::TextColored(color, "%s", step.text);
+            ImGui::PopTextWrapPos();
+            if (*step.rewards || *step.guidance) {
+                char tip[512];
+                std::snprintf(tip, sizeof(tip), "%s%s%s%s", *step.rewards ? "Rewards: " : "", step.rewards,
+                              *step.rewards && *step.guidance ? "\n" : "", step.guidance);
+                Tip(tip);
+            }
+            ImGui::TableNextColumn();
+            const auto* area = RadarCampaign::FindArea(step.area);
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextDisabled("%s", area ? area->name : step.area);
+            ImGui::PopTextWrapPos();
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    PluginUi::EndCard();
+    if (changed) {
+        RadarCampaign::Save(pluginDir, overlay.campaign.progress);
+        overlay.campaign.step =
+            RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignShowSkippable);
+    }
+}
+
+} // namespace RadarUi

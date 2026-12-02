@@ -115,6 +115,13 @@
     <ClInclude Include="render\WalkableBake.h" />
     <ClInclude Include="render\WalkableGridView.h" />
     <ClInclude Include="ui\RadarUi.h" />
+    <ClInclude Include="ui\RadarUiCampaign.h" />
+    <ClInclude Include="ui\RadarUiCommon.h" />
+    <ClInclude Include="ui\RadarUiGeneral.h" />
+    <ClInclude Include="ui\RadarUiLandmarks.h" />
+    <ClInclude Include="ui\RadarUiMarkers.h" />
+    <ClInclude Include="ui\RadarUiMechanics.h" />
+    <ClInclude Include="ui\RadarUiPathFinder.h" />
     <ClInclude Include="ui\UiBlockerDetector.h" />
     <ClInclude Include="data\UiPanels.h" />
     <ClInclude Include="data\ExitDestination.h" />
