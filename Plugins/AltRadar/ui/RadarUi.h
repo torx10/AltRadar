@@ -6,6 +6,7 @@
 // Each tab lives in its own ui/RadarUi<Tab>.h.
 
 #include "ui/RadarUiGeneral.h"
+#include "ui/RadarUiHotkeys.h"
 #include "ui/RadarUiMarkers.h"
 #include "ui/RadarUiLandmarks.h"
 #include "ui/RadarUiPathFinder.h"

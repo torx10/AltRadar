@@ -36,6 +36,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <iterator>
 #include <sstream>
 #include <string>
@@ -1297,6 +1298,80 @@ static void TestVersionAgrees() {
     assert(read(root / "README.md").find("Current version: **AltRadar v" + version + "**") != std::string::npos);
 }
 
+static void TestHotkeys(const fs::path& dir) {
+    using namespace RadarData::Hotkeys;
+    const std::string ini =
+        "[UI]\r\nshow_clock=true\r\n[ACTION_KEYS]\r\nmove_up=0\r\nuse_flask_in_slot1=49\r\nuse_bound_skill4=81\r\n"
+        "use_bound_skill9=81 2\r\nchat=13\r\ntake_screenshot=119\r\nperformance_overlay=112\r\nopen_atlas_passives_screen=85 2\r\n"
+        "[WASD_ACTION_KEYS]\r\nmove_up=87\r\nuse_dodge_roll=32 1\r\n[NOTIFICATIONS]\r\nx=5\r\n";
+    const auto game = ParseGameBindings(ini);
+    assert(game.size() == 9);  // unbound and other sections left out
+    assert(game[2].action == "use_bound_skill9" && game[2].chord == (Chord{81, kCtrl}) && !game[2].wasd);
+    assert(game[7].action == "move_up" && game[7].wasd && game[8].chord == (Chord{32, kShift}));
+    assert(GameActionLabel("use_bound_skill9") == "Skill 9" && GameActionLabel("use_flask_in_slot1") == "Flask 1");
+    assert(GameActionLabel("open_atlas_passives_screen") == "Open atlas passives screen");
+
+    // A key the game uses is refused whatever the modifiers; WASD keys count too.
+    assert(Conflicts({81, kCtrl | kShift}, game).size() == 2 && Conflicts({87, kAlt}, game).size() == 1);
+    assert(Conflicts({0x71, 0}, game).empty());
+    const std::vector<int> freeKeys = FreeFunctionKeys(game);  // F1 and F8 are the game's
+    assert(freeKeys.size() == 10 && freeKeys.front() == 0x71 && std::find(freeKeys.begin(), freeKeys.end(), 0x77) == freeKeys.end());
+
+    const auto name = [](int vk) { return "K" + std::to_string(vk); };
+    Chords chords{};
+    chords[kToggleRadar] = {0x71, kCtrl};
+    chords[kTogglePaths] = {81, kCtrl | kAlt};
+    chords[kCampaignDone] = {0x71, kCtrl};
+    chords[kCampaignBack] = {0x02, 0};
+    assert(Blocked(chords, kToggleRadar, game, name).empty());
+    assert(Blocked(chords, kTogglePaths, game, name).find("Skill 4, Skill 9") != std::string::npos);
+    assert(Blocked(chords, kCampaignDone, game, name).find("same keys") != std::string::npos);
+    assert(Blocked(chords, kCampaignBack, game, name).find("Not usable") != std::string::npos);
+
+    // Fires once per press, and only for the exact modifiers.
+    std::set<int> held;
+    const std::function<bool(int)> down = [&](int vk) { return held.count(vk) > 0; };
+    Trigger t;
+    const Chord ctrlF2{0x71, kCtrl};
+    assert(!t.Pressed(ctrlF2, down));
+    held = {0x71};
+    assert(!t.Pressed(ctrlF2, down));  // F2 without Ctrl
+    held = {0x11, 0x71};
+    assert(t.Pressed(ctrlF2, down) && !t.Pressed(ctrlF2, down));  // held: once
+    held = {};
+    assert(!t.Pressed(ctrlF2, down));
+    held = {0x11, 0x10, 0x71};
+    assert(!t.Pressed(ctrlF2, down));  // Ctrl+Shift+F2 is another chord
+    held = {};
+    assert(!t.Pressed(ctrlF2, down));
+    held = {0x11, 0x71};
+    assert(t.Pressed(ctrlF2, down));
+
+    ChatGuard chat;
+    held = {13};
+    chat.Update(13, down);
+    assert(chat.open);
+    chat.Update(13, down);  // still held: no change
+    held = {};
+    chat.Update(13, down);
+    held = {0x1B};
+    chat.Update(13, down);
+    assert(!chat.open);
+
+    RadarConfig cfg;
+    assert(!cfg.HotkeyChords[kToggleRadar].Bound());  // nothing bound out of the box
+    cfg.HotkeyChords[kTogglePaths] = {0x72, kCtrl | kShift};
+    cfg.Save(dir);
+    RadarConfig back;
+    back.Load(dir);
+    assert(back.HotkeyChords[kTogglePaths] == (Chord{0x72, kCtrl | kShift}) && !back.HotkeyChords[kToggleRadar].Bound());
+    WriteRaw(dir / "config" / "settings.json", R"({"Hotkeys": {"ToggleRadar": [1, 0], "TogglePaths": [113, 15], "CampaignDone": "x"}})");
+    RadarConfig odd;
+    odd.Load(dir);
+    assert(!odd.HotkeyChords[kToggleRadar].Bound());                             // left mouse refused
+    assert(odd.HotkeyChords[kTogglePaths] == (Chord{113, 7}) && !odd.HotkeyChords[kCampaignDone].Bound());
+}
+
 static void TestExitDestination() {
     FakeMemory m;
     const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
@@ -1552,6 +1627,7 @@ int main() {
     TestDebounce();
     TestLogRotation(dir);
     TestVersionAgrees();
+    TestHotkeys(dir / "plugin16");
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 

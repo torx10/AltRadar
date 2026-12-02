@@ -96,6 +96,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="data\IconTables.h" />
+    <ClInclude Include="data\Hotkeys.h" />
     <ClInclude Include="data\DefaultDisplayRules.h" />
     <ClInclude Include="data\EmbeddedTargets.h" />
     <ClInclude Include="data\RadarDefaults.h" />
@@ -118,6 +119,7 @@
     <ClInclude Include="ui\RadarUiCampaign.h" />
     <ClInclude Include="ui\RadarUiCommon.h" />
     <ClInclude Include="ui\RadarUiGeneral.h" />
+    <ClInclude Include="ui\RadarUiHotkeys.h" />
     <ClInclude Include="ui\RadarUiLandmarks.h" />
     <ClInclude Include="ui\RadarUiMarkers.h" />
     <ClInclude Include="ui\RadarUiMechanics.h" />

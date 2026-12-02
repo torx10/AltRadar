@@ -4,6 +4,7 @@
 // names are still read, so settings from earlier versions carry over.
 
 #include "FileIo.h"
+#include "Hotkeys.h"
 #include "RadarLog.h"
 #include "RadarTypes.h"
 
@@ -16,22 +17,15 @@
 
 namespace RadarData {
 
-
-
-
 enum class TerrainRenderStyle : int {
     Texture = 0,
     DotMatrix = 1,
     TextureAndDotMatrix = 2,
 };
 
-
-
-
 inline int SanitizeBoundaryEdgeThickness(int thickness) {
     return std::clamp(thickness, 1, 3);
 }
-
 
 enum class MapLayerProjectionMode : int {
     NativeSdk = 0,
@@ -110,6 +104,7 @@ struct RadarConfig {
     ImVec4 CampaignMainColor{235.f / 255.f, 105.f / 255.f, 25.f / 255.f, 1.f};
     ImVec4 CampaignRewardColor{220.f / 255.f, 130.f / 255.f, 190.f / 255.f, 1.f};
     ImVec4 CampaignSkippableColor{155.f / 255.f, 155.f / 255.f, 155.f / 255.f, 1.f};
+    Hotkeys::Chords HotkeyChords{};    // all unbound until the player picks keys (General > Hotkeys)
     bool  WispRoute = false;           // harvest route through the area's wisp deposits
     int   WispRouteStops = 16;
     std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip
@@ -208,6 +203,20 @@ struct RadarConfig {
         readColor("CampaignMainColor", CampaignMainColor);
         readColor("CampaignRewardColor", CampaignRewardColor);
         readColor("CampaignSkippableColor", CampaignSkippableColor);
+        if (j.contains("Hotkeys") && j["Hotkeys"].is_object()) {
+            const auto& keys = j["Hotkeys"];
+            for (int a = 0; a < Hotkeys::kActionCount; ++a) {
+                const char* id = Hotkeys::kActionIds[a];
+                if (!keys.contains(id) || !keys[id].is_array() || keys[id].size() != 2 || !keys[id][0].is_number_integer()
+                    || !keys[id][1].is_number_integer())
+                    continue;
+                const int vk = keys[id][0].get<int>();
+                const int mods = keys[id][1].get<int>();
+                HotkeyChords[static_cast<size_t>(a)] = vk > 0 && vk <= 255 && !Hotkeys::Reserved(vk)
+                                                           ? Hotkeys::Chord{vk, static_cast<uint8_t>(mods & 7)}
+                                                           : Hotkeys::Chord{};
+            }
+        }
         WispRoute = j.value("WispRoute", WispRoute);
         WispRouteStops = std::clamp(j.value("WispRouteStops", WispRouteStops), 2, 48);
         if (j.contains("WispRouteWeights") && j["WispRouteWeights"].is_array() && j["WispRouteWeights"].size() == 4)
@@ -307,6 +316,10 @@ struct RadarConfig {
                                      {"CampaignRewardColor", CampaignRewardColor},
                                      {"CampaignSkippableColor", CampaignSkippableColor}})
             j[key] = {c.x, c.y, c.z, c.w};
+        for (int a = 0; a < Hotkeys::kActionCount; ++a) {
+            const auto& c = HotkeyChords[static_cast<size_t>(a)];
+            j["Hotkeys"][Hotkeys::kActionIds[a]] = {c.vk, c.mods};
+        }
         j["WispRoute"] = WispRoute;
         j["WispRouteStops"] = WispRouteStops;
         j["WispRouteWeights"] = WispRouteWeights;

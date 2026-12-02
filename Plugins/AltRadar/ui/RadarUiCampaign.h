@@ -43,6 +43,21 @@ inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Con
     return !cfg.CampaignPanel;
 }
 
+// This character's campaign progress, or nullptr before the game has said who is playing.
+inline RadarCampaign::Progress* CurrentCampaignProgress(RadarRender::RadarOverlay& overlay) {
+    const auto it = overlay.campaign.progress.find(overlay.campaign.character);
+    return it == overlay.campaign.progress.end() ? nullptr : &it->second;
+}
+
+// Saves the progress and moves the guide to the step it now points at.
+inline void CampaignProgressChanged(RadarRender::RadarOverlay& overlay, const std::filesystem::path& pluginDir) {
+    auto* p = CurrentCampaignProgress(overlay);
+    if (!p) return;
+    RadarCampaign::Save(pluginDir, overlay.campaign.progress);
+    overlay.campaign.step = RadarCampaign::Current(*p, static_cast<unsigned>(overlay.cfg.CampaignChapters),
+                                                   overlay.cfg.CampaignShowSkippable);
+}
+
 // A swatch per step priority, for the step text and its path. The defaults suit colour-blind
 // players; Reset brings them back.
 inline void DrawCampaignColours(RadarData::RadarConfig& cfg) {
@@ -222,11 +237,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         ImGui::EndTable();
     }
     PluginUi::EndCard();
-    if (changed) {
-        RadarCampaign::Save(pluginDir, overlay.campaign.progress);
-        overlay.campaign.step =
-            RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignShowSkippable);
-    }
+    if (changed) CampaignProgressChanged(overlay, pluginDir);
 }
 
 } // namespace RadarUi

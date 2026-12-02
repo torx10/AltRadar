@@ -25,6 +25,8 @@
 #include "plugin_sdk/PluginUi.h"
 #include "ui/UiBlockerDetector.h"
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -70,6 +72,15 @@ struct UiState {
     RadarData::RoomTarget editRoom;
     size_t                editRoomIndex = SIZE_MAX;  // SIZE_MAX: a new room target
     bool                  editRoomGlobal = false;
+
+    // Hotkeys (ui/RadarUiHotkeys.h). The radar hidden by its hotkey stays hidden until pressed
+    // again or the plugin restarts; the setting itself is not touched, so DrawUI keeps running.
+    RadarData::Hotkeys::GameKeys gameKeys;
+    std::array<RadarData::Hotkeys::Trigger, RadarData::Hotkeys::kActionCount> hotkeyTriggers{};
+    RadarData::Hotkeys::ChatGuard chat;
+    bool        radarHidden = false;
+    std::string toast;
+    std::chrono::steady_clock::time_point toastAt{};
 };
 
 // ---------------------------------------------------------------------------

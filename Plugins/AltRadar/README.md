@@ -65,7 +65,12 @@ hidden, and every reset asks first. Six tabs:
 
 - **General** — the radar on or off, when it hides (towns, pause, alt-tab, large game panels), the
   terrain look, player names (character name or "Player", text size, optionally yourself),
-  performance limits, **Presets** and resets. A preset (`presets/<name>.json`) is your whole set-up
+  performance limits, **Hotkeys**, **Presets** and resets. Hotkeys (none bound until you pick keys):
+  radar on/off, paths on/off, campaign step done, campaign back one step; each a key plus
+  Ctrl/Shift/Alt. They are checked against the game's own bindings (both click-to-move and WASD,
+  read from `Documents\My Games\Path of Exile 2\poe2_production_Config.ini`): a key the game uses is
+  refused, and the keys the game leaves free are listed. They never fire while chat is open, a key
+  is being bound, the game is not in front, or POE2Fixer automation drives the game. A preset (`presets/<name>.json`) is your whole set-up
   in one file: settings, marker rules and icons, your landmarks and changes to the built-in ones,
   room targets and the never-drawn list (not campaign progress). Loading one first keeps the
   current set-up as "Before the last load", so a load can be undone; share a preset by sending its

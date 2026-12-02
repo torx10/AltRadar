@@ -221,6 +221,11 @@ public:
         }
         if (ctx()->ImGuiContext)
             ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
+        RadarUi::RunHotkeys(const_cast<PluginSDK::Context*>(ctx()), m_overlay, m_ui, DirectoryPath());
+        if (m_ui.radarHidden) {
+            SetSleepingScan(false);
+            return;
+        }
 
         const bool picking = m_ui.pickerPoiMode || m_ui.pickerEntityMode || m_ui.pickerRoomMode;
         const auto& snap = FrameSnapshot(picking);

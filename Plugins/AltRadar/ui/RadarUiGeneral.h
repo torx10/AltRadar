@@ -3,6 +3,7 @@
 // General tab: display, the radar's look, presets, Restore defaults and the Diagnostics card
 // (diagnostic report, frame times, quest log reader with its memory compare, game panels).
 
+#include "ui/RadarUiHotkeys.h"
 #include "ui/RadarUiMechanics.h"
 
 namespace RadarUi {
@@ -681,6 +682,8 @@ inline void DrawGeneralTab(RadarData::RadarConfig& cfg, UiState& ui, RadarRender
         SliderIntRow(col, "Refresh every", "##entityInterval", &cfg.EntityUpdateIntervalMs, 0, 250, "%d ms",
                      "How often markers are updated. Higher is cheaper; 33 ms is 30 times a second.");
     });
+
+    DrawHotkeysCard(cfg, ui);
 
     Card("##gPresets", ICON_FA_FLOPPY_DISK, "Presets",
          "Your whole set-up in one file: settings, marker rules and icons, your landmarks and changes\n"
