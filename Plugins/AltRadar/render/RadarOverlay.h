@@ -978,24 +978,26 @@ public:
                         std::chrono::steady_clock::now() - blockerStart)
                         .count(),
                     true);
-        perf.flags.uiBlocked = uiBlocked;
-        perf.flags.atlasBlocked = uiBlocked;
-        perf.flags.uiBlockerRule = uiBlocked ? uiBlocker.match.ruleName : std::string{};
-        perf.flags.uiBlockerReason = uiBlocked ? uiBlocker.match.reason : std::string{};
-        perf.flags.uiBlockerRectValid = uiBlocked && uiBlocker.match.hasRect;
-        perf.flags.uiBlockerRectX = uiBlocker.match.rectX;
-        perf.flags.uiBlockerRectY = uiBlocker.match.rectY;
-        perf.flags.uiBlockerRectW = uiBlocker.match.rectW;
-        perf.flags.uiBlockerRectH = uiBlocker.match.rectH;
-        perf.flags.uiBlockerOverlapValid = uiBlocked && uiBlocker.match.hasOverlap;
-        perf.flags.uiBlockerOverlapX = uiBlocker.match.overlapX;
-        perf.flags.uiBlockerOverlapY = uiBlocker.match.overlapY;
-        perf.flags.uiBlockerOverlapW = uiBlocker.match.overlapW;
-        perf.flags.uiBlockerOverlapH = uiBlocker.match.overlapH;
-        perf.flags.uiBlockerOverlapArea = uiBlocker.match.overlapArea;
-        perf.flags.uiBlockerMatchedRuleCount = uiBlocker.MatchedRuleCount();
-        perf.flags.uiBlockerEvaluatedRuleCount = uiBlocker.EvaluatedRuleCount();
-        perf.flags.uiBlockerRejectedRulesSummary = uiBlocker.RejectedRulesSummary();
+        if (perfCaptureEnabled) {  // only the frame-time report reads these
+            perf.flags.uiBlocked = uiBlocked;
+            perf.flags.atlasBlocked = uiBlocked;
+            perf.flags.uiBlockerRule = uiBlocked ? uiBlocker.match.ruleName : std::string{};
+            perf.flags.uiBlockerReason = uiBlocked ? uiBlocker.match.reason : std::string{};
+            perf.flags.uiBlockerRectValid = uiBlocked && uiBlocker.match.hasRect;
+            perf.flags.uiBlockerRectX = uiBlocker.match.rectX;
+            perf.flags.uiBlockerRectY = uiBlocker.match.rectY;
+            perf.flags.uiBlockerRectW = uiBlocker.match.rectW;
+            perf.flags.uiBlockerRectH = uiBlocker.match.rectH;
+            perf.flags.uiBlockerOverlapValid = uiBlocked && uiBlocker.match.hasOverlap;
+            perf.flags.uiBlockerOverlapX = uiBlocker.match.overlapX;
+            perf.flags.uiBlockerOverlapY = uiBlocker.match.overlapY;
+            perf.flags.uiBlockerOverlapW = uiBlocker.match.overlapW;
+            perf.flags.uiBlockerOverlapH = uiBlocker.match.overlapH;
+            perf.flags.uiBlockerOverlapArea = uiBlocker.match.overlapArea;
+            perf.flags.uiBlockerMatchedRuleCount = uiBlocker.MatchedRuleCount();
+            perf.flags.uiBlockerEvaluatedRuleCount = uiBlocker.EvaluatedRuleCount();
+            perf.flags.uiBlockerRejectedRulesSummary = uiBlocker.RejectedRulesSummary();
+        }
         if (uiBlocked) {
             perf.flags.heavyRebuildFrame = cache.frameSafety.heavyRebuildThisFrame;
             perf.flags.skippedOptionalDetail = cache.frameSafety.skipOptionalDetailThisFrame;

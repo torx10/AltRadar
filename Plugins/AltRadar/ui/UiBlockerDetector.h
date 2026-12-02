@@ -74,8 +74,6 @@ struct UiBlockerDetector {
     bool        active = false;
     bool        enabled = true;
     MatchState  match{};
-    NodeStatus  primary{"root/1/22"};
-    NodeStatus  optionalChild{"root/1/22/0/6"};
     std::vector<RuleDebugState> builtInRuleStates;
     std::vector<RuleDebugState> matchedRuleStates;
     // Patch tolerance (data/UiPanels.h): names learned per rule, kept in config/ui_panels.json under
@@ -145,13 +143,6 @@ struct UiBlockerDetector {
         return out;
     }
 
-    static NodeStatus ResolveNode(PluginSDK::Context* ctx, uintptr_t root, std::string_view path) {
-        if (!ctx || root == 0) return NodeStatus{std::string(path)};
-        const auto indices = RadarData::ParseUiPath(path);
-        const uintptr_t node = RadarData::WalkUiPath(root, indices, Children(ctx));
-        return node ? StatusAt(ctx, node, std::string(path)) : NodeStatus{std::string(path)};
-    }
-
     static RadarData::UiChildren Children(PluginSDK::Context* ctx) {
         return [ctx](uintptr_t a) { return ctx->Ui.GetChildren(a); };
     }
@@ -167,8 +158,6 @@ struct UiBlockerDetector {
     }
 
     void ForceRefresh(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
-        primary = NodeStatus{"root/1/22"};
-        optionalChild = NodeStatus{"root/1/22/0/6"};
         match = {};
         active = false;
         builtInRuleStates.clear();
@@ -182,17 +171,12 @@ struct UiBlockerDetector {
         }
 
         const uintptr_t topUiRoot = WalkUpToRoot(ctx, ctx->Ui.GetUiRoot());
-        if (topUiRoot != 0) {
-            primary = ResolveNode(ctx, topUiRoot, "root/1/22");
-            optionalChild = ResolveNode(ctx, topUiRoot, "root/1/22/0/6");
-        }
 
         bool learnedChanged = false;
         for (const RuleDef& rule : BuiltInRules()) {
             bool byName = false;
             std::string how = "no game UI";
             const NodeStatus node = topUiRoot ? FindPanel(ctx, topUiRoot, rule, how, byName) : NodeStatus{rule.path};
-            if (rule.isAtlasCompatibility) primary = node;
             RuleDebugState state = EvaluateRule(rule, node, ctx, snap, enabled, byName);
             state.how = how;
             state.label = rule.label;
@@ -272,13 +256,6 @@ struct UiBlockerDetector {
                                 || now - lastScanTime >= std::chrono::milliseconds(kScanIntervalMs);
         if (shouldScan) ForceRefresh(ctx, snap);
         return active;
-    }
-
-    long long LastScanAgeMs() const {
-        if (lastScanTime.time_since_epoch().count() == 0) return -1;
-        return std::chrono::duration_cast<std::chrono::milliseconds>(
-                   std::chrono::steady_clock::now() - lastScanTime)
-            .count();
     }
 
     int EvaluatedRuleCount() const {
