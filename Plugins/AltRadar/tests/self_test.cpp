@@ -1372,6 +1372,43 @@ static void TestHotkeys(const fs::path& dir) {
     assert(odd.HotkeyChords[kTogglePaths] == (Chord{113, 7}) && !odd.HotkeyChords[kCampaignDone].Bound());
 }
 
+static void TestValuableDrops(const fs::path& dir) {
+    using namespace RadarData::Drops;
+    Item divine{true, true, true, false, 400.f, 1.f, "Divine Orb"};
+    Item exalts{true, true, true, false, 30.f, 0.075f, "Exalted Orb"};  // a stack of 30
+    Item cheapUnique{true, true, true, true, 2.f, 0.005f, "Some Unique"};
+    Item unpricedUnique{true, true, false, true, 0.f, 0.f, "New Unique"};
+    Item junk{true, true, false, false, 0.f, 0.f, "Iron Ring"};
+
+    assert(TierOf(divine, 1.f, kDivine, false) == Tier::Valuable);
+    assert(TierOf(divine, 0.1f, kDivine, false) == Tier::Top);  // ten times the amount
+    assert(TierOf(divine, 0.2f, kDivine, false) == Tier::Valuable);  // five times is not enough
+    assert(TierOf(exalts, 1.f, kDivine, false) == Tier::None);
+    assert(TierOf(exalts, 20.f, kExalted, false) == Tier::Valuable && TierOf(exalts, 3.f, kExalted, false) == Tier::Top);
+    assert(TierOf(cheapUnique, 1.f, kDivine, true) == Tier::Unique && TierOf(cheapUnique, 1.f, kDivine, false) == Tier::None);
+    assert(TierOf(unpricedUnique, 1.f, kDivine, true) == Tier::Unique);
+    assert(TierOf(junk, 0.f, kExalted, true) == Tier::None);  // unpriced: never "worth at least 0"
+    Item unread;
+    assert(TierOf(unread, 0.f, kExalted, true) == Tier::None);
+
+    assert(ValueText(1.f, kDivine) == "1.0 div" && ValueText(30.f, kExalted) == "30 ex" && ValueText(2.5f, kExalted) == "2.5 ex");
+    assert(Label(divine, kDivine) == "Divine Orb  1.0 div" && Label(unpricedUnique, kDivine) == "New Unique");
+
+    RadarConfig cfg;
+    assert(cfg.ValuableDrops && cfg.DropUnit == kDivine && cfg.DropMinValue == 1.f && !cfg.DropPath);
+    cfg.DropMinValue = 25.f;
+    cfg.DropUnit = kExalted;
+    cfg.DropAllUniques = false;
+    cfg.Save(dir);
+    RadarConfig back;
+    back.Load(dir);
+    assert(back.DropMinValue == 25.f && back.DropUnit == kExalted && !back.DropAllUniques);
+    WriteRaw(dir / "config" / "settings.json", R"({"DropMinValue": -4, "DropUnit": 9})");
+    RadarConfig odd;
+    odd.Load(dir);
+    assert(odd.DropMinValue == 0.f && odd.DropUnit == kDivine);
+}
+
 static void TestExitDestination() {
     FakeMemory m;
     const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
@@ -1628,6 +1665,7 @@ int main() {
     TestLogRotation(dir);
     TestVersionAgrees();
     TestHotkeys(dir / "plugin16");
+    TestValuableDrops(dir / "plugin17");
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 

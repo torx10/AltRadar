@@ -516,6 +516,15 @@ inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, Plu
     }
     if (exits == 0) add("  none in the snapshot");
 
+    out += "\n[valuable drops]\n";
+    const auto& drops = overlay.drops;
+    const auto priceStatus = ctx ? ctx->Prices.GetStatus() : PluginSDK::PriceStatus{};
+    add("on %s, worth at least %g %s, prices loaded %s (%d items), by item %s, items read %zu, marked %zu",
+        yes(cfg.ValuableDrops), cfg.DropMinValue, RadarData::Drops::kUnitNames[cfg.DropUnit], yes(priceStatus.loaded),
+        priceStatus.totalItems, yes(drops.byItem), drops.items.size(), drops.markers.size());
+    for (auto it = drops.markers.rbegin(); it != drops.markers.rend() && it - drops.markers.rbegin() < 5; ++it)
+        add("  %s", it->label.c_str());
+
     out += "\n[campaign]\n";
     const auto& cs = overlay.campaign;
     add("on %s, area %s, step %s, follows the quest log %s", yes(cfg.CampaignEnabled), cs.area.empty() ? "?" : cs.area.c_str(),

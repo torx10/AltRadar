@@ -5,6 +5,7 @@
 // Owns the settings, rules and landmark data in memory; Radar.cpp drives it.
 
 #include "MapProjection.h"
+#include "DropMarkers.h"
 #include "PathOverlay.h"
 #include "data/QuestLog.h"
 #include "data/CampaignGuide.h"
@@ -574,6 +575,7 @@ public:
     RadarData::TargetDatabase     targets;
     RadarData::RoomTargetStore    roomTargets;
     PathOverlay                   paths;
+    DropMarkers                   drops;
     RadarQuest::QuestLogReader    questLog;  // debug, off by default
 
     // The campaign guide's state for the character in game (data/CampaignGuide.h).
@@ -840,6 +842,11 @@ public:
                                CampaignColor(s.priority), std::string("Campaign: ") + s.text});
             }
         }
+        if (cfg.DropPath && cfg.ValuableDrops) {
+            if (const auto* best = drops.Best())
+                out.push_back({0x5000000000000000ull | (best->key & 0x0FFFFFFFFFFFFFFFull), best->gridX, best->gridY,
+                               ImGui::ColorConvertFloat4ToU32(cfg.DropColor), "Drop: " + best->label});
+        }
         if (cfg.PathToExits && ctx) {  // every exit of the area, labelled with where it leads
             const ImU32 color = ImGui::ColorConvertFloat4ToU32(cfg.ExitPathColor);
             for (const auto& e : snap.Entities) {
@@ -1048,6 +1055,7 @@ public:
             return;
         }
 
+        drops.Update(ctx, snap, cfg);
         if (snap.LargeMap.IsVisible) {
             bool terrainReady = false;
             bool boundaryTextureRebuilt = false;
@@ -1130,6 +1138,7 @@ public:
             paths.Draw(dl, ctx, snap, cfg, &largeMapProj);  // under the markers
             const auto entityDrawStart = std::chrono::steady_clock::now();
             cache.entities.Draw(ctx, snap, dl, &largeMapProj);
+            drops.Draw(ctx, snap, dl, cfg, &largeMapProj);
             DrawRuneShapeSdkOverlay(dl, ctx, snap, cfg, icons, &runeIcons, &largeMapProj);
             perf.Record(RadarPerf::OverlayPerfTiming::Section::EntityDraw,
                         std::chrono::duration<double, std::milli>(
@@ -1175,6 +1184,7 @@ public:
             } else {
                 perf.MarkSkipped(RadarPerf::OverlayPerfTiming::Section::EntityDraw);
             }
+            drops.Draw(ctx, snap, dl, cfg);
             if (cfg.ShowImportantPOI) {
                 cache.pois.UpdateScreenPositions(ctx, snap);
                 const auto poiDrawStart = std::chrono::steady_clock::now();

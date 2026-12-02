@@ -1003,6 +1003,59 @@ inline void DrawIgnoreSection(RadarData::TargetDatabase& db, UiState& ui, const 
     ImGui::EndTable();
 }
 
+// Markers tab: ground items worth at least an amount, priced by POE2Fixer (render/DropMarkers.h).
+inline void DrawValuableDropsCard(RadarData::RadarConfig& cfg, PluginSDK::Context* ctx,
+                                  const RadarRender::RadarOverlay& overlay) {
+    using namespace PluginUi;
+    Card("##mkDrops", ICON_FA_GEM, "Valuable drops",
+         "Items on the ground worth at least the amount below, from POE2Fixer's prices (poe2scout, for\n"
+         "the league chosen in POE2Fixer's settings). Ten times the amount gets a star. Each item is\n"
+         "priced once, by what it is, so any game language works.", [&] {
+        const Palette pal = Colors();
+        Check("Mark valuable drops", "drops", &cfg.ValuableDrops);
+        if (ctx) {
+            ImGui::SameLine();
+            const PluginSDK::PriceStatus st = ctx->Prices.GetStatus();
+            if (st.loaded) {
+                char text[48];
+                std::snprintf(text, sizeof(text), "Prices: %d items", st.totalItems);
+                StatusPill(text, ToU32(pal.Success));
+                char rates[96];
+                std::snprintf(rates, sizeof(rates), "1 Divine = %.0f Exalted at the moment.",
+                              st.exaltedInChaos > 0.f ? st.divineInChaos / st.exaltedInChaos : 0.f);
+                Tip(rates);
+            } else {
+                StatusPill("Prices loading", ToU32(pal.Warning));
+                Tip("POE2Fixer loads prices once per session. Until then only uniques are marked.");
+            }
+        }
+        ImGui::BeginDisabled(!cfg.ValuableDrops);
+        const LabelColumn col({"Worth at least", "Colours"});
+        col.RowNoWidth("Worth at least");
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.f);
+        if (ImGui::InputFloat("##dropMin", &cfg.DropMinValue, 0.f, 0.f, "%g")) cfg.DropMinValue = std::clamp(cfg.DropMinValue, 0.f, 100000.f);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.f);
+        Combo("##dropUnit", cfg.DropUnit, RadarData::Drops::kUnitNames, 2);
+        Check("Every unique, whatever its price", "dropUniques", &cfg.DropAllUniques);
+        Check("Names and values on the large map", "dropLabels", &cfg.DropLabels,
+              "On the minimap only the starred ones are named.");
+        Check("Path to the most valuable", "dropPath", &cfg.DropPath, "Drawn by the PathFinder (PathFinder tab).");
+        col.RowNoWidth("Colours");
+        Swatch("##dropColour", cfg.DropColor);
+        ImGui::SameLine();
+        ImGui::TextUnformatted("Valuable");
+        ImGui::SameLine(0.f, ImGui::GetStyle().ItemSpacing.x * 3.f);
+        Swatch("##dropUniqueColour", cfg.DropUniqueColor);
+        ImGui::SameLine();
+        ImGui::TextUnformatted("Unique");
+        const auto& marked = overlay.drops.markers;
+        if (!marked.empty())
+            ImGui::TextDisabled("Here now: %zu marked, best: %s", marked.size(), marked.back().label.c_str());
+        ImGui::EndDisabled();
+    });
+}
+
 // Markers: the display rules (top-down, first match wins) and the entities never drawn.
 inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& icons,
                                 UiState& ui, PluginSDK::Context* ctx,
@@ -1051,6 +1104,8 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
             MarkDisplayRulesDirty(ui);
         }
     });
+
+    DrawValuableDropsCard(cfg, ctx, overlay);
 
     ImGui::SetNextItemWidth(-1.f);
     ImGui::InputTextWithHint("##ruleSearch", ICON_FA_MAGNIFYING_GLASS "  Find a rule by name or what it matches",

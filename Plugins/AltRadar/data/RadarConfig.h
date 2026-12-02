@@ -5,6 +5,7 @@
 
 #include "FileIo.h"
 #include "Hotkeys.h"
+#include "ValuableDrops.h"
 #include "RadarLog.h"
 #include "RadarTypes.h"
 
@@ -104,7 +105,16 @@ struct RadarConfig {
     ImVec4 CampaignMainColor{235.f / 255.f, 105.f / 255.f, 25.f / 255.f, 1.f};
     ImVec4 CampaignRewardColor{220.f / 255.f, 130.f / 255.f, 190.f / 255.f, 1.f};
     ImVec4 CampaignSkippableColor{155.f / 255.f, 155.f / 255.f, 155.f / 255.f, 1.f};
-    Hotkeys::Chords HotkeyChords{};    // all unbound until the player picks keys (General > Hotkeys)
+    Hotkeys::Chords HotkeyChords{};
+    // Valuable drops (render/DropMarkers.h): worth at least DropMinValue of DropUnit.
+    bool  ValuableDrops = true;
+    float DropMinValue = 1.f;
+    int   DropUnit = Drops::kDivine;
+    bool  DropAllUniques = true;        // every unique, whatever its price
+    bool  DropLabels = true;            // name and value on the large map (minimap: top tier only)
+    bool  DropPath = false;             // a path to the most valuable drop (needs the PathFinder)
+    ImVec4 DropColor{1.f, 1.f, 1.f, 1.f};
+    ImVec4 DropUniqueColor{175.f / 255.f, 96.f / 255.f, 37.f / 255.f, 1.f};  // the game's unique colour    // all unbound until the player picks keys (General > Hotkeys)
     bool  WispRoute = false;           // harvest route through the area's wisp deposits
     int   WispRouteStops = 16;
     std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip
@@ -203,6 +213,14 @@ struct RadarConfig {
         readColor("CampaignMainColor", CampaignMainColor);
         readColor("CampaignRewardColor", CampaignRewardColor);
         readColor("CampaignSkippableColor", CampaignSkippableColor);
+        ValuableDrops = j.value("ValuableDrops", ValuableDrops);
+        DropMinValue = std::clamp(j.value("DropMinValue", DropMinValue), 0.f, 100000.f);
+        DropUnit = std::clamp(j.value("DropUnit", DropUnit), 0, 1);
+        DropAllUniques = j.value("DropAllUniques", DropAllUniques);
+        DropLabels = j.value("DropLabels", DropLabels);
+        DropPath = j.value("DropPath", DropPath);
+        readColor("DropColor", DropColor);
+        readColor("DropUniqueColor", DropUniqueColor);
         if (j.contains("Hotkeys") && j["Hotkeys"].is_object()) {
             const auto& keys = j["Hotkeys"];
             for (int a = 0; a < Hotkeys::kActionCount; ++a) {
@@ -316,6 +334,14 @@ struct RadarConfig {
                                      {"CampaignRewardColor", CampaignRewardColor},
                                      {"CampaignSkippableColor", CampaignSkippableColor}})
             j[key] = {c.x, c.y, c.z, c.w};
+        j["ValuableDrops"] = ValuableDrops;
+        j["DropMinValue"] = DropMinValue;
+        j["DropUnit"] = DropUnit;
+        j["DropAllUniques"] = DropAllUniques;
+        j["DropLabels"] = DropLabels;
+        j["DropPath"] = DropPath;
+        j["DropColor"] = {DropColor.x, DropColor.y, DropColor.z, DropColor.w};
+        j["DropUniqueColor"] = {DropUniqueColor.x, DropUniqueColor.y, DropUniqueColor.z, DropUniqueColor.w};
         for (int a = 0; a < Hotkeys::kActionCount; ++a) {
             const auto& c = HotkeyChords[static_cast<size_t>(a)];
             j["Hotkeys"][Hotkeys::kActionIds[a]] = {c.vk, c.mods};

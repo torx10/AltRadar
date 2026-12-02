@@ -97,6 +97,7 @@
   <ItemGroup>
     <ClInclude Include="data\IconTables.h" />
     <ClInclude Include="data\Hotkeys.h" />
+    <ClInclude Include="data\ValuableDrops.h" />
     <ClInclude Include="data\DefaultDisplayRules.h" />
     <ClInclude Include="data\EmbeddedTargets.h" />
     <ClInclude Include="data\RadarDefaults.h" />
@@ -106,6 +107,7 @@
     <ClInclude Include="data\RadarTypes.h" />
     <ClInclude Include="data\TargetDatabase.h" />
     <ClInclude Include="perf\AreaCache.h" />
+    <ClInclude Include="render\DropMarkers.h" />
     <ClInclude Include="render\MapProjection.h" />
     <ClInclude Include="render\EntityClassifier.h" />
     <ClInclude Include="render\EntityDrawCache.h" />

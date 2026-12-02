@@ -104,6 +104,12 @@ hidden, and every reset asks first. Six tabs:
   recipe's weight, rune count and price; the per-rune weights themselves are set in POE2Fixer, Radar
   → RuneShape, which plugins can read the results of but not change) and the **Azmeri wisps**: deposits by kind (Vivid, Primal, Wild, Sacred) sized by deposit,
   far deposits in the Wildwood and Flotsam, and a counter window
+- **Valuable drops** (Markers tab) — ground items worth at least an amount you set, in Exalted or
+  Divine, priced by POE2Fixer (poe2scout, the league chosen in POE2Fixer) by what the item is, so
+  any game language works. A diamond on the minimap and large map, a star at ten times the amount,
+  uniques in the unique colour (optionally every unique, whatever its price), names and values on
+  the large map, and an optional path to the most valuable. Each item is read once, nearest first,
+  for at most 1 ms per entity update.
 - **Campaign** — off by default: a guide through Acts 1–4 and the Interludes (domistae's 0.5.5
   route, via FurkanCodes/POE2Radar): the next step in a small window with its rewards, and a path to
   it through the PathFinder — vermillion for the main story, pink for a step worth a reward, gray
