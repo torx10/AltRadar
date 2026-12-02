@@ -28,6 +28,7 @@
 #include "data/WalkableMask.h"
 #include "data/UiPanels.h"
 #include "data/Presets.h"
+#include "data/Debounce.h"
 
 #include <cassert>
 #include <cstdio>
@@ -1205,6 +1206,26 @@ static void TestPresets(const fs::path& pluginDir) {
     assert(P::Remove(pluginDir, "junk") && !fs::exists(P::Dir(pluginDir) / "junk.json"));
 }
 
+// A save held back until the edits stop: sixty changes in a second are one save, a held slider none.
+static void TestDebounce() {
+    using namespace std::chrono_literals;
+    RadarData::Debounce d;
+    const auto t0 = RadarData::Debounce::Clock::time_point{} + 100s;
+    assert(!d.Due(t0, false));
+    int saves = 0;
+    for (int f = 0; f < 60; ++f) {  // dragging a slider for a second at 60 fps
+        const auto now = t0 + f * 16ms;
+        d.Changed(now);
+        if (d.Due(now, false)) ++saves;
+    }
+    assert(saves == 0);
+    const auto last = t0 + 59 * 16ms;
+    assert(!d.Due(last + 999ms, false) && d.Due(last + 1s, false));
+    assert(!d.Due(last + 5s, true));  // still holding the slider
+    d.Done();
+    assert(!d.Due(last + 10s, false));
+}
+
 static void TestCampaignGuide(const fs::path& pluginDir) {
     using namespace RadarCampaign;
     using RadarCampaignData::Priority;
@@ -1424,6 +1445,7 @@ int main() {
     TestCampaignGuide(dir / "plugin12");
     TestUiPanels(dir / "plugin13");
     TestPresets(dir / "plugin14");
+    TestDebounce();
     TestWildwoodRoomTargets(dir / "plugin9");
 
     fs::remove_all(dir);

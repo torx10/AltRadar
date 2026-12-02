@@ -179,6 +179,8 @@ public:
             std::string note;
             if (RadarData::Presets::Load(pluginDir, name, AltRadar::kVersionLabel, note)) {
                 m_ui.displayRulesDirty = false;  // the preset's rules replace the ones in memory
+                m_ui.rulesSave.Done();
+                m_ui.rulesFingerprint.clear();
                 LoadSetup(pluginDir);
                 RadarData::RadarLog::Instance().Info(note);
             } else {
@@ -245,6 +247,7 @@ public:
             m_overlay.cfg.Save(DirectoryPath());
         RadarUi::RunPanelCapture(const_cast<PluginSDK::Context*>(ctx()), snap);
         RadarUi::RunMemDiffIdle(const_cast<PluginSDK::Context*>(ctx()), m_overlay);
+        RadarUi::SaveDisplayRulesIfDirty(m_ui, m_overlay.icons, DirectoryPath());
     }
 
     void SaveSettings() override {

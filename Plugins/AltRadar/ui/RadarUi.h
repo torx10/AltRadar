@@ -6,6 +6,7 @@
 #include "data/IconTables.h"
 #include "data/TargetDatabase.h"
 #include "data/TextUtil.h"
+#include "data/Debounce.h"
 #include "data/MemoryDiff.h"
 #include "data/Presets.h"
 #include "render/EntityMarkers.h"
@@ -46,7 +47,10 @@ struct UiState {
     std::string presetName;         // what Save calls the new preset
     std::string requestLoadPreset;  // loaded in Radar.cpp's DrawSettings (it reloads everything)
     std::string presetNote;         // what the last save or load said
-    bool        displayRulesDirty = false;
+    bool        displayRulesDirty = false;  // edited since the last save (Radar.cpp saves it on disable)
+    RadarData::Debounce rulesSave;          // when the edited rules are written
+    std::string rulesFingerprint;           // the rules as last seen, to spot an edit
+    std::chrono::steady_clock::time_point rulesCheckedAt{};
     char        landmarkSearch[128]{};
     char        ruleSearch[128]{};
     int         landmarkView = 0;  // LandmarkView
@@ -483,22 +487,40 @@ inline std::string DisplayRulesFingerprint(const std::vector<RadarData::DisplayR
     return j.dump();
 }
 
-inline void MarkDisplayRulesDirty(UiState& ui, const char* reason) {
-    if (!ui.displayRulesDirty)
-        RadarData::RadarLog::Instance().Info(std::string("display rules marked dirty: ") + reason);
+inline void MarkDisplayRulesDirty(UiState& ui) {
     ui.displayRulesDirty = true;
+    ui.rulesSave.Changed(std::chrono::steady_clock::now());
 }
 
+// Edits are spotted by comparing the rules' JSON a few times a second rather than every frame
+// (100+ rules), wherever the settings change them (Markers, the Expedition marker on Mechanics).
+inline void SpotDisplayRuleEdits(UiState& ui, const RadarData::IconTables& icons) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - ui.rulesCheckedAt < std::chrono::milliseconds(250)) return;
+    ui.rulesCheckedAt = now;
+    std::string fingerprint = DisplayRulesFingerprint(icons.displayRules);
+    if (ui.rulesFingerprint.empty()) {
+        ui.rulesFingerprint = std::move(fingerprint);
+    } else if (fingerprint != ui.rulesFingerprint) {
+        ui.rulesFingerprint = std::move(fingerprint);
+        MarkDisplayRulesDirty(ui);
+    }
+}
+
+// Writes the rules once the editing has stopped for a second. Called from the settings window and
+// from the game frame, so closing the menu straight after an edit still saves it.
 inline void SaveDisplayRulesIfDirty(UiState& ui, RadarData::IconTables& icons,
                                     const std::filesystem::path& pluginDir) {
-    if (!ui.displayRulesDirty) return;
+    if (!ui.displayRulesDirty || !ui.rulesSave.Due(std::chrono::steady_clock::now(), ImGui::IsAnyItemActive())) return;
     RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
     std::string note;
     if (RadarData::DisplayRulesStore::Save(pluginDir, icons.displayRules, note)) {
-        RadarData::RadarLog::Instance().Info(note);
         ui.displayRulesDirty = false;
+        ui.rulesSave.Done();
+        ui.rulesFingerprint = DisplayRulesFingerprint(icons.displayRules);
     } else {
         RadarData::RadarLog::Instance().Warn(note);
+        ui.rulesSave.Changed(std::chrono::steady_clock::now());  // try again in a second, not every frame
     }
 }
 
@@ -1002,7 +1024,7 @@ inline void DrawRulePicker(UiState& ui, PluginSDK::Context* ctx, const PluginSDK
                     SeedRuleFromMonsterMod(row.seedValue));
             }
             RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
-            MarkDisplayRulesDirty(ui, "add from game data");
+            MarkDisplayRulesDirty(ui);
             ui.rulePickerOpen = false;
             ImGui::PopID();
             break;
@@ -1053,7 +1075,6 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
                                 RadarData::TargetDatabase& db, RadarRender::RadarOverlay& overlay) {
     using namespace PluginUi;
     RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
-    const std::string beforeRules = DisplayRulesFingerprint(icons.displayRules);
     Card("##mkTop", ICON_FA_TAGS, "Markers",
          "How each monster, chest and object is drawn. Rules are checked top to bottom and the first\n"
          "that matches wins. A rule can match category, path, monster mods, rarity, reaction, life,\n"
@@ -1081,7 +1102,7 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
                                           + static_cast<std::ptrdiff_t>(UserRuleInsertIndex(icons.displayRules)),
                                       rule);
             RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
-            MarkDisplayRulesDirty(ui, "add blank rule");
+            MarkDisplayRulesDirty(ui);
         }
         buttons.Next(ButtonWidth(ICON_FA_ROTATE_LEFT "  Restore defaults"));
         if (ConfirmButton(ICON_FA_ROTATE_LEFT "  Restore defaults", "##restoreRules",
@@ -1091,7 +1112,7 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
                 RadarData::RadarLog::Instance().Info(note);
             else
                 RadarData::RadarLog::Instance().Warn(note);
-            MarkDisplayRulesDirty(ui, "restore defaults");
+            MarkDisplayRulesDirty(ui);
         }
     });
 
@@ -1106,8 +1127,6 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
     if (ImGui::CollapsingHeader("Never drawn")) DrawIgnoreSection(db, ui, pluginDir, overlay);
     ImGui::EndChild();
     RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
-    if (DisplayRulesFingerprint(icons.displayRules) != beforeRules)
-        MarkDisplayRulesDirty(ui, "edit/delete/reorder");
 }
 
 inline RadarData::DisplayRule BuildExpeditionRuleDefault() {
@@ -3335,6 +3354,7 @@ inline void DrawSettings(RadarRender::RadarOverlay& overlay, UiState& ui,
         ImGui::EndTabBar();
     }
     DrawRulePicker(ui, ctx, snap, overlay.icons);
+    SpotDisplayRuleEdits(ui, overlay.icons);
     SaveDisplayRulesIfDirty(ui, overlay.icons, pluginDir);
 }
 
