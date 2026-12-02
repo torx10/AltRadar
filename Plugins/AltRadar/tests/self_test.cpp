@@ -1287,7 +1287,9 @@ static void TestVersionAgrees() {
     const auto read = [](const fs::path& p) {
         std::ifstream in(p, std::ios::binary);
         assert(in && "run the self-test from the repository root");
-        return std::string(std::istreambuf_iterator<char>(in), {});
+        std::string text(std::istreambuf_iterator<char>(in), {});
+        text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());  // Windows checkouts use CRLF
+        return text;
     };
     const std::string version = AltRadar::kVersion;
     assert(std::string(AltRadar::kVersionLabel) == "AltRadar v" + version);
