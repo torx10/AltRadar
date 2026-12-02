@@ -4,7 +4,8 @@
 // from its config file, so a chord on a key the game uses is flagged and never fires. The game
 // writes a binding as "<virtual-key> [<modifiers>]" (1 Shift, 2 Ctrl, 4 Alt) under [ACTION_KEYS]
 // (click to move) and [WASD_ACTION_KEYS] (WASD). Both are checked: the game can switch between
-// them by itself. No SDK here; Radar.cpp polls the keys through KeyStateSource().
+// them by itself. No SDK and no Win32 here: Radar.cpp plugs in GetAsyncKeyState and the
+// Documents folder.
 
 #include <array>
 #include <chrono>
@@ -17,11 +18,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#if defined(_WIN32)
-#include <windows.h>
-#include <shlobj.h>  // SHGetFolderPathW: Documents, wherever the player moved it
-#endif
 
 namespace RadarData::Hotkeys {
 
@@ -110,13 +106,9 @@ inline std::vector<int> FreeFunctionKeys(const std::vector<GameBinding>& game) {
     return out;
 }
 
-/// Whether a key is down now. GetAsyncKeyState on Windows; the Linux test host sets its own.
+/// Whether a key is down now: Radar.cpp sets GetAsyncKeyState, the test host its own script.
 inline std::function<bool(int)>& KeyStateSource() {
-#if defined(_WIN32)
-    static std::function<bool(int)> source = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-#else
     static std::function<bool(int)> source = [](int) { return false; };
-#endif
     return source;
 }
 
@@ -149,23 +141,15 @@ struct ChatGuard {
     }
 };
 
-/// Documents\My Games\Path of Exile 2\poe2_production_Config.ini. The Linux test host points
-/// ALTRADAR_GAME_CONFIG at its own file.
-inline std::filesystem::path GameConfigPath() {
-#if defined(_WIN32)
-    wchar_t docs[MAX_PATH] = {};
-    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, 0, docs))) return {};
-    return std::filesystem::path(docs) / L"My Games" / L"Path of Exile 2" / L"poe2_production_Config.ini";
-#else
-    const char* path = std::getenv("ALTRADAR_GAME_CONFIG");
-    return path ? std::filesystem::path(path) : std::filesystem::path{};
-#endif
+/// The game's config file in a Documents folder.
+inline std::filesystem::path GameConfigIn(const std::filesystem::path& documents) {
+    return documents / "My Games" / "Path of Exile 2" / "poe2_production_Config.ini";
 }
 
 /// The game's bindings, re-read when the file changes (checked at most every 5 s), so a key
 /// rebound in game counts without a restart.
 struct GameKeys {
-    std::filesystem::path path;
+    std::filesystem::path path;  // set by Radar.cpp; else ALTRADAR_GAME_CONFIG (the test host)
     std::vector<GameBinding> bindings;
     bool found = false;
     std::filesystem::file_time_type stamp{};
@@ -174,7 +158,8 @@ struct GameKeys {
     void Refresh(std::chrono::steady_clock::time_point now) {
         if (checkedAt != std::chrono::steady_clock::time_point{} && now - checkedAt < std::chrono::seconds(5)) return;
         checkedAt = now;
-        if (path.empty()) path = GameConfigPath();
+        if (path.empty())
+            if (const char* env = std::getenv("ALTRADAR_GAME_CONFIG")) path = env;
         std::error_code ec;
         const auto t = std::filesystem::last_write_time(path, ec);
         if (ec) {

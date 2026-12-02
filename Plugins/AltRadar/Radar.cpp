@@ -20,6 +20,10 @@
 #include <string>
 #include <vector>
 
+#if defined(_WIN32)
+#include <shlobj.h>  // SHGetFolderPathW: Documents, wherever the player moved it
+#endif
+
 namespace {
 
 constexpr float kPickerRadiusPx = 14.f;
@@ -73,6 +77,12 @@ public:
     void OnEnable(bool /*isGameAttached*/) override {
         if (ctx()->ImGuiContext)
             ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
+#if defined(_WIN32)
+        RadarData::Hotkeys::KeyStateSource() = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+        wchar_t documents[MAX_PATH] = {};
+        if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, 0, documents)))
+            m_ui.gameKeys.path = RadarData::Hotkeys::GameConfigIn(documents);
+#endif
 
         const auto pluginDir = DirectoryPath();
         EnsureRuntimeDirectories(pluginDir);
