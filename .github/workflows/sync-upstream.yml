@@ -4,6 +4,8 @@ name: Build and sync upstream
 # schedule / manual:   merge POEFixer/Radar into main if it merges cleanly and still
 #                      builds, then push and replace "latest". Conflicts or a broken
 #                      build fail the run (GitHub emails you) and push nothing.
+#                      The plugin UI kit (PluginUi.h, PluginInfoWindow.h) is not in
+#                      Radar, so it is copied from POEFixer/ExamplePlugin the same way.
 # manual with a ref:   only build that commit/branch/tag; the DLL is attached to the
 #                      run as an artifact (no release, nothing pushed).
 on:
@@ -55,9 +57,28 @@ jobs:
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
+      - name: Update the plugin UI kit
+        id: kit
+        if: env.MODE == 'sync'
+        run: |
+          git fetch --depth 1 https://github.com/POEFixer/ExamplePlugin master
+          changed=false
+          for f in PluginUi.h PluginInfoWindow.h; do
+            git show "FETCH_HEAD:POEFixer/plugin_sdk/$f" > "POEFixer/plugin_sdk/$f.new" || { rm -f "POEFixer/plugin_sdk/$f.new"; continue; }
+            if cmp -s "POEFixer/plugin_sdk/$f.new" "POEFixer/plugin_sdk/$f"; then rm "POEFixer/plugin_sdk/$f.new"; continue; fi
+            mv "POEFixer/plugin_sdk/$f.new" "POEFixer/plugin_sdk/$f"
+            changed=true
+          done
+          if [ "$changed" = true ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "Update the plugin UI kit from POEFixer/ExamplePlugin"
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
       - name: Decide whether to build
         id: go
-        run: echo "build=${{ env.MODE != 'sync' || steps.merge.outputs.changed == 'true' }}" >> "$GITHUB_OUTPUT"
+        run: echo "build=${{ env.MODE != 'sync' || steps.merge.outputs.changed == 'true' || steps.kit.outputs.changed == 'true' }}" >> "$GITHUB_OUTPUT"
 
       - name: Self-test
         if: steps.go.outputs.build == 'true' && hashFiles('Plugins/AltRadar/tests/self_test.cpp') != ''
@@ -74,7 +95,7 @@ jobs:
         run: msbuild AltRadar.sln -p:Configuration=Release -p:Platform=x64 -m
 
       - name: Push merge
-        if: steps.merge.outputs.changed == 'true'
+        if: steps.merge.outputs.changed == 'true' || steps.kit.outputs.changed == 'true'
         run: git push origin HEAD:main
 
       # Older commits kept the project at the repo root, so look for the DLL anywhere.
