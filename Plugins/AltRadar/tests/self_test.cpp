@@ -162,6 +162,14 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     RadarConfig edgesOff;
     edgesOff.Load(pluginDir);
     assert(!edgesOff.ShowBoundaryEdges);
+
+    // keys of removed settings (the terrain height mode among them) still load, and change nothing
+    WriteRaw(pluginDir / "config" / "settings.json",
+             R"({"TerrainHeightMode": 2, "TerrainAlignment": 1, "TerrainProjection": 2, "MapLayerProjectionMode": 1,
+                 "LargeMapScaleMultiplier": 9, "POIColor": [1, 0, 0, 1], "DrawMiniMapTerrain": true, "DotSize": 3})");
+    RadarConfig retired;
+    retired.Load(pluginDir);
+    assert(retired.DotSize == 3.f);
 }
 
 static void TestBrokenIconsAreKept(const fs::path& pluginDir) {

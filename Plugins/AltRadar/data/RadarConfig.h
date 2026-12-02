@@ -13,76 +13,14 @@
 
 namespace RadarData {
 
-enum class TerrainTextureAlignmentMode : int {
-    Legacy = 0,
-    CellCentered = 1,
-    ZeroBased = 2,
-};
 
-inline const char* TerrainTextureAlignmentModeName(TerrainTextureAlignmentMode mode) {
-    switch (mode) {
-        case TerrainTextureAlignmentMode::CellCentered:
-            return "Cell-centred";
-        case TerrainTextureAlignmentMode::ZeroBased:
-            return "Zero-based";
-        default:
-            return "Current / Legacy";
-    }
-}
 
-enum class TerrainProjectionHeightMode : int {
-    Legacy = 0,
-    Flat = 1,
-    RelativeToPlayer = 2,
-    FlatPlayerAnchored = 3,
-};
-
-inline const char* TerrainProjectionHeightModeName(TerrainProjectionHeightMode mode) {
-    switch (mode) {
-        case TerrainProjectionHeightMode::Flat:
-            return "Flat / Ignore Z";
-        case TerrainProjectionHeightMode::RelativeToPlayer:
-            return "Relative to Player Z";
-        case TerrainProjectionHeightMode::FlatPlayerAnchored:
-            return "Flat / Player Anchored";
-        default:
-            return "Terrain Height / Legacy";
-    }
-}
-
-enum class TerrainProjectionMode : int {
-    Normal = 0,
-    SdkOnly = 1,
-    FallbackOnly = 2,
-};
-
-inline const char* TerrainProjectionModeName(TerrainProjectionMode mode) {
-    switch (mode) {
-        case TerrainProjectionMode::SdkOnly:
-            return "SDK Only";
-        case TerrainProjectionMode::FallbackOnly:
-            return "Fallback Only";
-        default:
-            return "Normal";
-    }
-}
 
 enum class TerrainRenderStyle : int {
     Texture = 0,
     DotMatrix = 1,
     TextureAndDotMatrix = 2,
 };
-
-inline const char* TerrainRenderStyleName(TerrainRenderStyle style) {
-    switch (style) {
-        case TerrainRenderStyle::DotMatrix:
-            return "Dot Matrix";
-        case TerrainRenderStyle::TextureAndDotMatrix:
-            return "Texture + Dot Matrix";
-        default:
-            return "Texture";
-    }
-}
 
 
 
@@ -96,15 +34,6 @@ enum class MapLayerProjectionMode : int {
     NativeSdk = 0,
     Unified2D = 1,
 };
-
-inline const char* MapLayerProjectionModeName(MapLayerProjectionMode mode) {
-    switch (mode) {
-        case MapLayerProjectionMode::Unified2D:
-            return "Unified 2D / POE2GPS-style";
-        default:
-            return "Native / SDK";
-    }
-}
 
 inline Rgba8 ParseRgbString(const std::string& s, Rgba8 fallback = {}) {
     int r = fallback.r, g = fallback.g, b = fallback.b;
@@ -129,10 +58,6 @@ struct RadarConfig {
     bool  ShowBoundaryEdges = false;
     int   WalkableMapBorderThickness = 1;
     TerrainRenderStyle TerrainStyle = TerrainRenderStyle::Texture;
-    TerrainTextureAlignmentMode TerrainAlignment = TerrainTextureAlignmentMode::CellCentered;
-    TerrainProjectionHeightMode TerrainHeightMode = TerrainProjectionHeightMode::Legacy;
-    TerrainProjectionMode TerrainProjection = TerrainProjectionMode::Normal;
-    MapLayerProjectionMode MapProjectionMode = MapLayerProjectionMode::Unified2D;
     int   DotCellStep = 2;
     float DotSize = 1.5f;
     bool  ShowPlayerNames = false;
@@ -188,11 +113,9 @@ struct RadarConfig {
     bool  EdgeIndicatorMinimap = true;
     bool  EdgeIndicatorLargemap = true;
     bool  UseLegacyClassifier = false;
-    float LargeMapScaleMultiplier = 0.1738f;
     ImVec4 TextureInteriorColor{0.46f, 0.46f, 0.46f, 0.7f};
     ImVec4 TextureWallEdgeColor{60.0f / 255.0f, 220.0f / 255.0f, 1.0f, 180.0f / 255.0f};
     ImVec4 DotMatrixFillColor{0.46f, 0.46f, 0.46f, 0.7f};
-    ImVec4 POIColor{1.f, 1.f, 0.5f, 1.f};
     int   MaxEntitiesDrawn = 512;
     ImVec2 MainMenuSize{900.f, 600.f};
 
@@ -229,9 +152,6 @@ struct RadarConfig {
         EnableUiBlockerDetection = j.value("EnableUiBlockerDetection", EnableUiBlockerDetection);
         HideOutsideNetworkBubble = j.value("HideOutsideNetworkBubble", HideOutsideNetworkBubble);
         DrawWalkableMap = j.value("DrawWalkableMap", DrawWalkableMap);
-        // Legacy minimap terrain experiments were removed from runtime, but keep the old
-        // key accepted so existing settings files continue to load cleanly.
-        (void)j.value("DrawMiniMapTerrain", false);
         DrawMiniMapEntities = j.value("DrawMiniMapEntities", DrawMiniMapEntities);
         const int loadedBoundaryThickness =
             j.value("WalkableMapBorderThickness", WalkableMapBorderThickness);
@@ -243,17 +163,6 @@ struct RadarConfig {
         WalkableMapBorderThickness = SanitizeBoundaryEdgeThickness(loadedBoundaryThickness);
         TerrainStyle = static_cast<TerrainRenderStyle>(
             std::clamp(j.value("TerrainStyle", static_cast<int>(TerrainStyle)), 0, 2));
-        // Terrain alignment experiments are retired; keep loading the old key but normalize
-        // runtime behavior to the working cell-centred mode.
-        (void)j.value("TerrainAlignment", static_cast<int>(TerrainAlignment));
-        TerrainAlignment = TerrainTextureAlignmentMode::CellCentered;
-        TerrainHeightMode = static_cast<TerrainProjectionHeightMode>(
-            std::clamp(j.value("TerrainHeightMode", static_cast<int>(TerrainHeightMode)), 0, 3));
-        TerrainProjection = static_cast<TerrainProjectionMode>(
-            std::clamp(j.value("TerrainProjection", static_cast<int>(TerrainProjection)), 0, 2));
-        // Unified 2D is the only supported large-map projection mode now.
-        (void)j.value("MapLayerProjectionMode", static_cast<int>(MapProjectionMode));
-        MapProjectionMode = MapLayerProjectionMode::Unified2D;
         DotCellStep = std::clamp(j.value("DotCellStep", j.value("WalkableDecimation", DotCellStep)), 1, 16);
         DotSize = std::clamp(j.value("DotSize", DotSize), 0.5f, 6.0f);
         ShowPlayerNames = j.value("ShowPlayerNames", ShowPlayerNames);
@@ -305,7 +214,6 @@ struct RadarConfig {
         EdgeIndicatorMinimap = j.value("EdgeIndicatorMinimap", EdgeIndicatorMinimap);
         EdgeIndicatorLargemap = j.value("EdgeIndicatorLargemap", EdgeIndicatorLargemap);
         UseLegacyClassifier = j.value("UseLegacyClassifier", UseLegacyClassifier);
-        LargeMapScaleMultiplier = j.value("LargeMapScaleMultiplier", LargeMapScaleMultiplier);
         MaxEntitiesDrawn = std::clamp(j.value("MaxEntitiesDrawn", MaxEntitiesDrawn), 64, 4096);
         const bool hasTextureInterior = readColor("TextureInteriorColor", TextureInteriorColor);
         if (!hasTextureInterior) {
@@ -317,7 +225,6 @@ struct RadarConfig {
             readColor("WalkableMapEdgeColor", TextureWallEdgeColor);
         if (!readColor("DotMatrixFillColor", DotMatrixFillColor))
             DotMatrixFillColor = TextureInteriorColor;
-        readColor("POIColor", POIColor);
         if (j.contains("MainMenuSize") && j["MainMenuSize"].is_array()
             && j["MainMenuSize"].size() >= 2) {
             MainMenuSize.x = j["MainMenuSize"][0].get<float>();
@@ -348,7 +255,6 @@ struct RadarConfig {
         j["ShowBoundaryEdges"] = ShowBoundaryEdges;
         j["WalkableMapBorderThickness"] = SanitizeBoundaryEdgeThickness(WalkableMapBorderThickness);
         j["TerrainStyle"] = static_cast<int>(TerrainStyle);
-        j["TerrainHeightMode"] = static_cast<int>(TerrainHeightMode);
         j["DotCellStep"] = DotCellStep;
         j["DotSize"] = DotSize;
         j["WalkableDecimation"] = DotCellStep;
@@ -409,7 +315,6 @@ struct RadarConfig {
                                       TextureWallEdgeColor.z, TextureWallEdgeColor.w};
         j["WalkableMapColor"] = {TextureInteriorColor.x, TextureInteriorColor.y,
                                   TextureInteriorColor.z, TextureInteriorColor.w};
-        j["POIColor"] = {POIColor.x, POIColor.y, POIColor.z, POIColor.w};
         if (!WriteFileAtomic(path, j.dump(4)))
             RadarLog::Instance().Warn("Failed to save settings: " + path.string());
     }

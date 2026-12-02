@@ -368,12 +368,7 @@ inline float ClampTerrainGrid(float value, int extent) {
     return std::clamp(value, 0.f, maxValue);
 }
 
-inline float ResolveTerrainProjectionZ(PluginSDK::Context* ctx,
-                                       const RadarData::RadarConfig& cfg,
-                                       int gridWidth, int gridHeight, float gx, float gy) {
-    if (cfg.TerrainHeightMode == RadarData::TerrainProjectionHeightMode::Flat
-        || cfg.TerrainHeightMode == RadarData::TerrainProjectionHeightMode::FlatPlayerAnchored)
-        return 0.f;
+inline float ResolveTerrainProjectionZ(PluginSDK::Context* ctx, int gridWidth, int gridHeight, float gx, float gy) {
     const float sampleX = ClampTerrainGrid(gx, gridWidth);
     const float sampleY = ClampTerrainGrid(gy, gridHeight);
     return TerrainHeightAtGrid(ctx, sampleX, sampleY);
@@ -414,7 +409,7 @@ inline bool ProjectTerrainGridCorner(PluginSDK::Context* ctx, const PluginSDK::S
         sx = projected.sx;
         sy = projected.sy;
     } else {
-        const float terrainZ = ResolveTerrainProjectionZ(ctx, cfg, gridWidth, gridHeight, gx, gy);
+        const float terrainZ = ResolveTerrainProjectionZ(ctx, gridWidth, gridHeight, gx, gy);
         if (!ProjectTerrainWithSdk(ctx, snap, useLargeMap, gx, gy, terrainZ, sx, sy)) return false;
     }
     if (!useLargeMap || !largeMapProj
