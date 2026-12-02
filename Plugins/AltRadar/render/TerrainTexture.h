@@ -288,7 +288,8 @@ private:
     };
 
     // shortcut: the job copies the walkable mask (and the wall segments when edges are drawn), ~3 ms
-    // of the starting frame on a 2600x2600 area; sharing the bake's buffers would avoid it.
+    // of the starting frame on a 2600x2600 area. Share the bake's buffers (a shared_ptr) if the
+    // Frame times card shows that frame near the host's 50 ms limit.
     void StartJob(const WalkableBake& bake, const Key& key) {
         auto job = std::make_unique<Job>();
         job->key = key;

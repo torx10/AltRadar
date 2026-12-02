@@ -97,7 +97,8 @@ public:
     // away from the route's start, at most every 2 s (WispRoute.h; ~100 ms on the worker).
     // shortcut: a change is spotted by the deposit count, so one deposit harvested while another
     // appears in the same 2 s keeps the old route until the player walks 40 cells; and the route
-    // ignores what was already collected (no "even out the kinds" mode).
+    // ignores what was already collected (no "even out the kinds" mode). Compare deposit ids
+    // instead of the count if players report a stale route; add the mode if they ask for it.
     void UpdateRoute(const PluginSDK::WalkableGridHandle& grid, const PluginSDK::Snapshot& snap,
                      std::vector<RadarPath::Deposit> deposits, int maxStops) {
         routeWanted = !deposits.empty();
