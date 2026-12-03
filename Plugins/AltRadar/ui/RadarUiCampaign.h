@@ -29,7 +29,7 @@ inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Con
                 ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(overlay.CampaignColor(step.priority)),
                                    "%s", step.text);
                 if (*step.rewards) ImGui::Text(ICON_FA_GEM "  %s", step.rewards);
-                if (*step.guidance) ImGui::TextDisabled("%s", step.guidance);
+                if (*step.guidance && std::strcmp(step.guidance, step.text) != 0) ImGui::TextDisabled("%s", step.guidance);
                 if (!st.hint.empty()) {
                     ImGui::TextDisabled(ICON_FA_COMPASS "  %s", st.hint.c_str());
                 } else if (step.area != st.area && !st.area.empty()) {
@@ -57,7 +57,7 @@ inline void CampaignProgressChanged(RadarRender::RadarOverlay& overlay, const st
     if (!p) return;
     RadarCampaign::Save(pluginDir, overlay.campaign.progress);
     overlay.campaign.step = RadarCampaign::Current(*p, static_cast<unsigned>(overlay.cfg.CampaignChapters),
-                                                   overlay.cfg.CampaignShowSkippable);
+                                                   overlay.cfg.CampaignShowSkippable, overlay.campaign.area);
 }
 
 // A swatch per step priority, for the step text and its path. The defaults suit colour-blind

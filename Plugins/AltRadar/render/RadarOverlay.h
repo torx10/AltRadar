@@ -658,7 +658,8 @@ public:
                 }
         }
         if (changed) RadarCampaign::Save(dir, campaign.progress);
-        campaign.step = RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignShowSkippable);
+        campaign.step =
+            RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignShowSkippable, campaign.area);
     }
 
     bool WaypointKnown(std::string_view code) const {

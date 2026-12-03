@@ -1617,6 +1617,27 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(matches(farrow.globs, "Metadata/NPC/Four_Act4/FarrowAct4"));
     }
 
+    // Interlude parts are done in any order: inside one, the guide follows it, then resumes the rest.
+    {
+        const auto firstOf = [](std::string_view part) {
+            for (size_t i = 0; i < std::size(kSteps); ++i)
+                if (kSteps[i].branch == part) return static_cast<int>(i);
+            return -1;
+        };
+        const int p53 = firstOf("interlude-5.3"), p52 = firstOf("interlude-5.2");
+        assert(p53 >= 0 && p52 > p53);
+        Progress inter52;
+        for (int i = 0; i < p53; ++i) inter52.ticked.push_back(kSteps[i].id);  // Acts 1-4 done
+        const char* in52 = kSteps[p52].area;
+        assert(PartOfArea(in52) == "interlude-5.2" && PartOfArea("G1_4").empty());
+        assert(Current(inter52, all, true) == p53);              // not in a part: route order (5.3 first)
+        assert(Current(inter52, all, true, in52) == p52);         // in 5.2: its first step
+        assert(Current(inter52, all, true, "G1_4") == p53);       // an area outside the Interludes
+        for (size_t i = 0; i < std::size(kSteps); ++i)
+            if (kSteps[i].branch == std::string_view("interlude-5.2")) inter52.ticked.push_back(kSteps[i].id);
+        assert(Current(inter52, all, true, in52) == p53);         // 5.2 finished: back to 5.3
+    }
+
     // The 0.5.5 route (domistae 66eb88d): Interlude entrances are main story again, their optional
     // halves are steps of their own inside the area entered, the Torn Maps are required, Runes of
     // Aldur's Act 1 and Act 3 Farrow steps are gone, and zones carry their visual cue.
