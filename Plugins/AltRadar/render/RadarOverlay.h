@@ -585,6 +585,9 @@ public:
         std::string character;
         std::string area;       // the current WorldAreas code
         int step = -1;          // the current step, -1 none
+        int level = 0;          // the character's level, 0 unknown
+        int areaLevel = 0;
+        bool town = false;      // the area is a town or hideout
         bool usedQuestLog = false;
         std::chrono::steady_clock::time_point at{};
         mutable std::string hint;  // "Head to X" / "Take the waypoint to X", set with the path
@@ -617,6 +620,9 @@ public:
         campaign.character = RadarData::NarrowPath(snap.Player.PlayerName);
         if (campaign.character.empty()) campaign.character = "(unnamed)";
         campaign.area = ctx ? ctx->Game.GetAreaId() : std::string{};
+        campaign.level = ctx && snap.Player.Components.Player ? ctx->Components.ReadPlayer(snap.Player.Components.Player).Level : 0;
+        campaign.areaLevel = snap.CurrentAreaLevel;
+        campaign.town = snap.IsTown || snap.IsHideout;
         auto& p = campaign.progress[campaign.character];
         const auto& log = questLog.Get();
         campaign.usedQuestLog = cfg.CampaignUseQuestLog && log.any && log.last.status == RadarQuest::ReadStatus::Ok;
@@ -659,7 +665,7 @@ public:
         }
         if (changed) RadarCampaign::Save(dir, campaign.progress);
         campaign.step =
-            RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignShowSkippable, campaign.area);
+            RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignDetail, campaign.area);
     }
 
     bool WaypointKnown(std::string_view code) const {

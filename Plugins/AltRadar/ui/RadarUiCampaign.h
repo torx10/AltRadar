@@ -2,9 +2,24 @@
 
 // Campaign tab and the campaign step window. Writes config/campaign.json (per-character progress).
 
+#include "data/CampaignRewards.h"
 #include "ui/RadarUiCommon.h"
 
 namespace RadarUi {
+
+// "Lvl 12, area 14: full XP" in green; yellow at the edge of the band, red outside it.
+inline void DrawXpLine(int level, int areaLevel) {
+    const PluginUi::Palette pal = PluginUi::Colors();
+    const int off = RadarCampaign::XpOffBy(level, areaLevel);
+    const bool edge = off == 0 && std::abs(level - areaLevel) == RadarCampaign::FullXpBand(level);
+    char text[96];
+    if (off == 0)
+        std::snprintf(text, sizeof(text), "Lvl %d, area %d: full XP%s", level, areaLevel, edge ? " (at the edge)" : "");
+    else
+        std::snprintf(text, sizeof(text), "Lvl %d, area %d: %d level%s %s the full-XP range", level, areaLevel, std::abs(off),
+                      std::abs(off) == 1 ? "" : "s", off > 0 ? "over" : "under");
+    ImGui::TextColored(off != 0 ? pal.Error : edge ? pal.Warning : pal.Success, ICON_FA_CHART_LINE "  %s", text);
+}
 
 // The current campaign step in its own window while the guide is on. The host's gear menu
 // (PluginInfoWindow.h) locks it, takes it out of the game or resets its place; Close turns
@@ -39,6 +54,7 @@ inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Con
                 if (const auto* here = RadarCampaign::FindArea(st.area); cfg.CampaignTips && here && *here->tip)
                     ImGui::TextDisabled(ICON_FA_EYE "  %s", here->tip);
             }
+            if (cfg.CampaignXp && st.level > 0 && st.areaLevel > 0 && !st.town) DrawXpLine(st.level, st.areaLevel);
             ImGui::PopTextWrapPos();
         }
     }
@@ -57,7 +73,7 @@ inline void CampaignProgressChanged(RadarRender::RadarOverlay& overlay, const st
     if (!p) return;
     RadarCampaign::Save(pluginDir, overlay.campaign.progress);
     overlay.campaign.step = RadarCampaign::Current(*p, static_cast<unsigned>(overlay.cfg.CampaignChapters),
-                                                   overlay.cfg.CampaignShowSkippable, overlay.campaign.area);
+                                                   overlay.cfg.CampaignDetail, overlay.campaign.area);
 }
 
 // A swatch per step priority, for the step text and its path. The defaults suit colour-blind
@@ -93,6 +109,58 @@ inline void DrawCampaignColours(RadarData::RadarConfig& cfg) {
     Tip("Back to the colour-blind-friendly defaults.");
 }
 
+// What this character has of the campaign's permanent rewards, and what is left in this chapter.
+inline void DrawRewardsCard(const RadarCampaign::Progress& p, int chapter) {
+    using namespace PluginUi;
+    RadarCampaign::RewardTotals got, all;
+    RadarCampaign::SumRewards(p, -1, got, all);
+    Card("##cRewards", ICON_FA_TROPHY, "Permanent rewards",
+         "Skill points, spirit, resistances and the rest the campaign gives for good, counted from the steps\n"
+         "done (in the chapters switched on or not).", [&] {
+        const Palette pal = Colors();
+        const auto row = [&](const char* name, int have, int total, const char* unit = "") {
+            if (total == 0) return;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(name);
+            ImGui::TableNextColumn();
+            ImGui::TextColored(have >= total ? pal.Success : pal.Text, "%d%s / %d%s", have, unit, total, unit);
+        };
+        if (ImGui::BeginTable("rewards", 2, ImGuiTableFlags_SizingFixedFit)) {
+            row("Quest skill points", got.QuestPoints(), all.QuestPoints());
+            Tip("The skill points quests give. The guides disagree on whether they are weapon set points\n"
+                "(the PoE2 wiki says all of them are), so both count here.");
+            row("Spirit", got.spirit, all.spirit);
+            row("Fire resistance", got.res[0], all.res[0], "%");
+            row("Cold resistance", got.res[1], all.res[1], "%");
+            row("Lightning resistance", got.res[2], all.res[2], "%");
+            row("Resistance of your choice", got.resChoice, all.resChoice, "%");
+            row("Maximum life", got.life, all.life);
+            row("Maximum life", got.lifePct, all.lifePct, "%");
+            row("Maximum mana", got.manaPct, all.manaPct, "%");
+            row("Charm slots", got.charmSlots, all.charmSlots);
+            row("Ascendancy trials", got.AscendancyCount(), all.AscendancyCount());
+            ImGui::EndTable();
+        }
+        bool header = false;
+        ImGui::PushTextWrapPos(0.f);
+        for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
+            const auto& s = RadarCampaign::kSteps[i];
+            RadarCampaign::RewardTotals one;
+            if (s.chapter != chapter || RadarCampaign::Done(p, i) || !RadarCampaign::AddPermanent(s.rewards, one)) continue;
+            if (!header) {
+                ImGui::Spacing();
+                ImGui::TextDisabled("Still to get in %s", RadarCampaign::kChapterNames[chapter]);
+                header = true;
+            }
+            const auto* area = RadarCampaign::FindArea(s.area);
+            ImGui::BulletText("%s  (%s, %s)", s.rewards, area ? area->name : s.area, s.text);
+        }
+        ImGui::PopTextWrapPos();
+        if (!header) Hint("Nothing permanent left in this chapter.");
+    });
+}
+
 inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
                             const std::filesystem::path& pluginDir) {
     using namespace PluginUi;
@@ -123,8 +191,19 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
               "Locked: it stays put, has no title bar, and clicks go through it to the game.");
         ImGui::EndDisabled();
         Check("Path to the step", "campaignPath", &cfg.CampaignPath, "Drawn by the PathFinder, on the maps and the ground.");
-        Check("Skippable steps", "campaignSkippable", &cfg.CampaignShowSkippable,
-              "Also guide through optional steps with no reward.");
+        {
+            static constexpr const char* kDetail[] = {"Main story", "+ reward steps", "Everything"};
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Steps");
+            ImGui::SameLine();
+            Segmented("campaignDetail", kDetail, 3, cfg.CampaignDetail);
+            Tip("Main story: only what the story needs (the bosses with permanent rewards are on it), for a fast run.\n"
+                "+ reward steps: also side steps worth a reward (gems, currency, items).\n"
+                "Everything: also the optional steps with no reward.");
+        }
+        Check("Level against the area", "campaignXp", &cfg.CampaignXp,
+              "In the step window: green with full experience, yellow at the edge, red outside it.\n"
+              "The band is Path of Exile 1's (3 levels plus 1 per 16 levels either side), reported for PoE2 too.");
         Check("Zone tips", "campaignTips", &cfg.CampaignTips,
               "How to find the way in zones that have a tell (glowing roots, a locust trail...), in the step window.");
         DrawCampaignColours(cfg);
@@ -153,6 +232,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         return;
     }
     auto& p = progressIt->second;
+    DrawRewardsCard(p, st.step >= 0 ? RadarCampaign::kSteps[st.step].chapter : 0);
     bool changed = false;
     PluginUi::BeginCard("##cProgress");
     {
@@ -195,7 +275,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
             const auto& step = RadarCampaign::kSteps[i];
-            if (step.chapter != chapter || !RadarCampaign::Shown(i, 0x1F, cfg.CampaignShowSkippable)) continue;
+            if (step.chapter != chapter || !RadarCampaign::Shown(i, 0x1F, cfg.CampaignDetail)) continue;
             ImGui::PushID(static_cast<int>(i));
             ImGui::TableNextRow();
             ImGui::TableNextColumn();

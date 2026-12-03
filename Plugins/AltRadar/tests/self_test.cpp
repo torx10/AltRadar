@@ -23,6 +23,7 @@
 #include "data/MemoryDiff.h"
 #include "data/ExitDestination.h"
 #include "data/CampaignGuide.h"
+#include "data/CampaignRewards.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
 #include "data/RoomTargets.h"
@@ -1468,31 +1469,31 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     // A new character on the Riverbank: nothing done, the first step is current.
     Progress p;
     Advance(p, in({"G1_1"}));
-    assert(Current(p, all, false) == 0 && !Done(p, 0));
+    assert(Current(p, all, 1) == 0 && !Done(p, 0));
     // In Clearfell Encampment: everything before its first main step is done, nothing after.
     const int town = firstMainIn("G1_town");
     assert(town > 0 && Advance(p, in({"G1_town"})));
-    assert(Done(p, town - 1) && !Done(p, town) && Current(p, all, false) == town);
+    assert(Done(p, town - 1) && !Done(p, town) && Current(p, all, 1) == town);
     // Forward only: back on the Riverbank changes nothing.
-    assert(!Advance(p, in({"G1_1"})) && Current(p, all, false) == town);
+    assert(!Advance(p, in({"G1_1"})) && Current(p, all, 1) == town);
 
     // A side area is not progress: entering the optional Mud Burrow does not finish Clearfell.
     Progress side;
     Advance(side, in({"G1_3"}));
-    assert(!Done(side, idx("act1.clearfell.defeat-beira")) && Current(side, all, false) == 0);
+    assert(!Done(side, idx("act1.clearfell.defeat-beira")) && Current(side, all, 1) == 0);
 
     // Ticks move the current step on; Back undoes the last tick only.
     assert(Tick(p, kSteps[town].id) && !Tick(p, kSteps[town].id));
-    assert(Current(p, all, true) > town);
-    assert(Back(p) && Current(p, all, false) == town && !Back(p));
+    assert(Current(p, all, 2) > town);
+    assert(Back(p) && Current(p, all, 1) == town && !Back(p));
 
     // Gray steps are skipped unless shown; chapters that are off are skipped.
     int gray = -1;
     for (size_t i = 0; i < n && gray < 0; ++i)
         if (kSteps[i].priority == Priority::Skippable) gray = static_cast<int>(i);
-    assert(gray >= 0 && !Shown(gray, all, false) && Shown(gray, all, true));
+    assert(gray >= 0 && !Shown(gray, all, 1) && Shown(gray, all, 2));
     Progress fresh;
-    assert(kSteps[Current(fresh, 1u << 4, false)].chapter == 4);  // Interludes only
+    assert(kSteps[Current(fresh, 1u << 4, 1)].chapter == 4);  // Interludes only
 
     // Interlude parts move on by themselves: entering a part's area finishes Acts 1-4 and that
     // part's earlier steps, not the other parts'.
@@ -1511,7 +1512,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     Advance(inter, [&](std::string_view a) { return a == bAnchor->area; });
     assert(Done(inter, idx("act1.riverbank.speak-wounded-man")));  // Acts 1-4 are behind
     assert(!Done(inter, lastOfA));                                  // another part is not
-    assert(Current(inter, all, false) >= 0 && kSteps[Current(inter, all, false)].chapter == 4);
+    assert(Current(inter, all, 1) >= 0 && kSteps[Current(inter, all, 1)].chapter == 4);
 
     // The way between areas: from the Riverbank to the Grelwood, first to Clearfell Encampment.
     assert(NextArea("G1_1", "G1_4") == "G1_town");
@@ -1545,9 +1546,9 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(has("G1_15") && has("G1_5") && has("G1_7"));  // towns are listed too; AdvancePast skips them
         Progress act1;
         Advance(act1, in({"G1_15"}));
-        assert(kSteps[Current(act1, all, false)].area == std::string_view("G1_15"));  // Candlemass, before
+        assert(kSteps[Current(act1, all, 1)].area == std::string_view("G1_15"));  // Candlemass, before
         assert(AdvancePast(act1, [&](std::string_view a) { return has(a); }));
-        const int now = Current(act1, all, false);
+        const int now = Current(act1, all, 1);
         assert(kSteps[now].chapter == 0 && kSteps[now].area == std::string_view("G1_town"));
         assert(Done(act1, idx("act1.ogham-manor.defeat-geonor")) || Done(act1, now - 1));
         // Mid-fight with the Mad Wolf ("Kill the Mad Wolf", pinned to Ogham Manor like the steps
@@ -1565,7 +1566,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(IsTicked(act1, "act1.clearfell-town.follow-beast-trail") && IsTicked(act1, "act1.ogham-manor.defeat-geonor"));
         assert(!IsTicked(act1, "act1.ogham-manor.defeat-candlemass"));  // no flag of its own...
         assert(Done(act1, idx("act1.ogham-manor.defeat-candlemass")));   // ...but Geonor's is after it
-        assert(kSteps[Current(act1, all, false)].chapter == 1);
+        assert(kSteps[Current(act1, all, 1)].chapter == 1);
 
         // Before and after: a later main-story flag proves the route before it done, an optional
         // step's flag only itself; Interlude parts move on by themselves.
@@ -1630,12 +1631,64 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         for (int i = 0; i < p53; ++i) inter52.ticked.push_back(kSteps[i].id);  // Acts 1-4 done
         const char* in52 = kSteps[p52].area;
         assert(PartOfArea(in52) == "interlude-5.2" && PartOfArea("G1_4").empty());
-        assert(Current(inter52, all, true) == p53);              // not in a part: route order (5.3 first)
-        assert(Current(inter52, all, true, in52) == p52);         // in 5.2: its first step
-        assert(Current(inter52, all, true, "G1_4") == p53);       // an area outside the Interludes
+        assert(Current(inter52, all, 2) == p53);              // not in a part: route order (5.3 first)
+        assert(Current(inter52, all, 2, in52) == p52);         // in 5.2: its first step
+        assert(Current(inter52, all, 2, "G1_4") == p53);       // an area outside the Interludes
         for (size_t i = 0; i < std::size(kSteps); ++i)
             if (kSteps[i].branch == std::string_view("interlude-5.2")) inter52.ticked.push_back(kSteps[i].id);
-        assert(Current(inter52, all, true, in52) == p53);         // 5.2 finished: back to 5.3
+        assert(Current(inter52, all, 2, in52) == p53);         // 5.2 finished: back to 5.3
+    }
+
+    // Detail levels: the main story only, also reward steps (the default), everything.
+    {
+        int useful = -1, gray2 = -1;
+        for (size_t i = 0; i < std::size(kSteps); ++i) {
+            if (useful < 0 && kSteps[i].priority == Priority::Useful) useful = static_cast<int>(i);
+            if (gray2 < 0 && kSteps[i].priority == Priority::Skippable) gray2 = static_cast<int>(i);
+        }
+        assert(!Shown(useful, all, kMainOnly) && Shown(useful, all, kWithRewards) && Shown(useful, all, kEverything));
+        assert(!Shown(gray2, all, kWithRewards) && Shown(gray2, all, kEverything) && Shown(town, all, kMainOnly));
+        Progress fresh2;
+        for (int i = 0, c = Current(fresh2, all, kMainOnly); c >= 0 && i < 40; ++i, c = Current(fresh2, all, kMainOnly)) {
+            assert(kSteps[c].priority == Priority::Main);
+            fresh2.ticked.push_back(kSteps[c].id);
+        }
+    }
+
+    // Permanent rewards are summed from the reward text; gems and items are not permanent.
+    {
+        RewardTotals t;
+        assert(AddPermanent("+2 Skill Points, Spirit Gem Lv4", t) && t.skillPoints == 2);
+        assert(AddPermanent("+30 Spirit, Uncut Spirit Gem Lv10", t) && t.spirit == 30);
+        assert(AddPermanent("+10% Cold Resistance", t) && t.res[1] == 10 && AddPermanent("+10% Fire Res", t) && t.res[0] == 10);
+        assert(AddPermanent("+5% Fire/Cold/Lightning Res (recommended)", t) && t.resChoice == 5 && t.res[2] == 0);
+        assert(AddPermanent("+20 Maximum Life", t) && t.life == 20 && AddPermanent("+5% Maximum Life", t) && t.lifePct == 5);
+        assert(AddPermanent("+2 Weapon Set Skill Points", t) && t.weaponSetPoints == 2 && t.skillPoints == 2);
+        assert(AddPermanent("2nd Ascendancy", t) && AddPermanent("2nd Ascendancy", t) && t.AscendancyCount() == 1);
+        assert(AddPermanent("+1 Charm Slot + choose buff", t) && t.charmSlots == 1);
+        assert(!AddPermanent("Support Gem Lv1, Artificer's Orb", t) && !AddPermanent("", t));
+        RewardTotals got, everything;
+        SumRewards(Progress{}, -1, got, everything);
+        assert(got.QuestPoints() == 0 && everything.QuestPoints() == 24);  // 4 per act, 8 in the Interludes
+        assert(everything.spirit == 100 && everything.AscendancyCount() == 2);
+        Progress act1Done;
+        for (size_t i = 0; i < std::size(kSteps); ++i)
+            if (kSteps[i].chapter == 0) act1Done.ticked.push_back(kSteps[i].id);
+        RewardTotals got1, all1;
+        SumRewards(act1Done, 0, got1, all1);
+        assert(got1.QuestPoints() == 4 && all1.QuestPoints() == 4 && got1.spirit == 30 && got1.life == 20 && got1.res[1] == 10);
+
+        // An old "show skippable steps" setting becomes Everything; the default is with rewards.
+        WriteRaw(pluginDir / "config" / "settings.json", R"({"CampaignShowSkippable": true})");
+        RadarConfig oldCfg;
+        oldCfg.Load(pluginDir);
+        assert(oldCfg.CampaignDetail == kEverything && RadarConfig{}.CampaignDetail == kWithRewards);
+        WriteRaw(pluginDir / "config" / "settings.json", R"({"CampaignDetail": 0, "CampaignShowSkippable": true})");
+        RadarConfig newCfg;
+        newCfg.Load(pluginDir);
+        assert(newCfg.CampaignDetail == kMainOnly);
+        assert(FullXpBand(1) == 3 && FullXpBand(16) == 4 && FullXpBand(60) == 6);
+        assert(XpOffBy(12, 14) == 0 && XpOffBy(20, 14) == 2 && XpOffBy(10, 15) == -2 && XpOffBy(17, 13) == 0);
     }
 
     // The 0.5.5 route (domistae 66eb88d): Interlude entrances are main story again, their optional

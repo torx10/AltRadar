@@ -97,7 +97,8 @@ struct RadarConfig {
     bool  CampaignEnabled = false;     // the campaign guide (data/CampaignGuide.h)
     int   CampaignChapters = 0x1F;     // bit per chapter: Acts 1-4, the Interludes
     bool  CampaignUseQuestLog = true;  // the areas entered, from the quest flags (game memory)
-    bool  CampaignShowSkippable = false;
+    int   CampaignDetail = 1;          // RadarCampaign::Detail: main story, + reward steps, everything
+    bool  CampaignXp = true;           // level against the area level in the step window
     bool  CampaignTips = true;         // the zone's way-finding tip in the step window
     bool  CampaignPanel = true;        // the current step on screen
     bool  CampaignPath = true;         // the path to the current step (needs the PathFinder)
@@ -206,7 +207,8 @@ struct RadarConfig {
         CampaignEnabled = j.value("CampaignEnabled", CampaignEnabled);
         CampaignChapters = j.value("CampaignChapters", CampaignChapters) & 0x1F;
         CampaignUseQuestLog = j.value("CampaignUseQuestLog", CampaignUseQuestLog);
-        CampaignShowSkippable = j.value("CampaignShowSkippable", CampaignShowSkippable);
+        CampaignDetail = std::clamp(j.value("CampaignDetail", j.value("CampaignShowSkippable", false) ? 2 : 1), 0, 2);
+        CampaignXp = j.value("CampaignXp", CampaignXp);
         CampaignTips = j.value("CampaignTips", CampaignTips);
         CampaignPanel = j.value("CampaignPanel", CampaignPanel);
         CampaignPath = j.value("CampaignPath", CampaignPath);
@@ -327,7 +329,8 @@ struct RadarConfig {
         j["CampaignEnabled"] = CampaignEnabled;
         j["CampaignChapters"] = CampaignChapters;
         j["CampaignUseQuestLog"] = CampaignUseQuestLog;
-        j["CampaignShowSkippable"] = CampaignShowSkippable;
+        j["CampaignDetail"] = CampaignDetail;
+        j["CampaignXp"] = CampaignXp;
         j["CampaignTips"] = CampaignTips;
         j["CampaignPanel"] = CampaignPanel;
         j["CampaignPath"] = CampaignPath;

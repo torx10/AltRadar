@@ -154,9 +154,14 @@ inline bool Done(const Progress& p, size_t i) {
     return PassedByArea(p, i) || IsTicked(p, kSteps[i].id) || WaypointReached(p, i);
 }
 
-inline bool Shown(size_t i, unsigned chapters, bool showSkippable) {
+// How many steps the guide walks through: the main story only, also side steps worth a reward,
+// or everything (also the skippable ones).
+enum Detail : int { kMainOnly = 0, kWithRewards = 1, kEverything = 2 };
+
+inline bool Shown(size_t i, unsigned chapters, int detail) {
     const Step& s = kSteps[i];
-    return (chapters >> s.chapter & 1u) && (showSkippable || s.priority != Priority::Skippable);
+    const int needs = s.priority == Priority::Main ? kMainOnly : s.priority == Priority::Useful ? kWithRewards : kEverything;
+    return (chapters >> s.chapter & 1u) && detail >= needs;
 }
 
 // The first step not done in the chapters switched on, or -1 (the campaign is finished there).
@@ -171,11 +176,11 @@ inline std::string_view PartOfArea(std::string_view area) {
 /// The step to do now: the first shown step not done, in route order. Inside an Interlude part
 /// that still has steps left (`here`, the area you are in), the first of that part: the parts
 /// are done in any order, so the guide follows the one you went into and then resumes the rest.
-inline int Current(const Progress& p, unsigned chapters, bool showSkippable, std::string_view here = {}) {
+inline int Current(const Progress& p, unsigned chapters, int detail, std::string_view here = {}) {
     const std::string_view part = PartOfArea(here);
     int first = -1;
     for (size_t i = 0; i < std::size(kSteps); ++i) {
-        if (!Shown(i, chapters, showSkippable) || Done(p, i)) continue;
+        if (!Shown(i, chapters, detail) || Done(p, i)) continue;
         if (part.empty() || kSteps[i].branch == part) return static_cast<int>(i);
         if (first < 0) first = static_cast<int>(i);
     }

@@ -96,6 +96,26 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="data\IconTables.h" />
+    <ClInclude Include="data\AltRadarVersion.h" />
+    <ClInclude Include="data\CampaignData.h" />
+    <ClInclude Include="data\CampaignGuide.h" />
+    <ClInclude Include="data\DisplayRulesStore.h" />
+    <ClInclude Include="data\FileIo.h" />
+    <ClInclude Include="data\MemoryDiff.h" />
+    <ClInclude Include="data\PathArrows.h" />
+    <ClInclude Include="data\PathField.h" />
+    <ClInclude Include="data\PathService.h" />
+    <ClInclude Include="data\Presets.h" />
+    <ClInclude Include="data\QuestData.h" />
+    <ClInclude Include="data\QuestLog.h" />
+    <ClInclude Include="data\RoomTargets.h" />
+    <ClInclude Include="data\TargetOverridesStore.h" />
+    <ClInclude Include="data\TextUtil.h" />
+    <ClInclude Include="data\WalkableMask.h" />
+    <ClInclude Include="data\WispRoute.h" />
+    <ClInclude Include="perf\PerfTiming.h" />
+    <ClInclude Include="render\PathOverlay.h" />
+    <ClInclude Include="data\CampaignRewards.h" />
     <ClInclude Include="data\Hotkeys.h" />
     <ClInclude Include="data\ValuableDrops.h" />
     <ClInclude Include="data\DefaultDisplayRules.h" />
