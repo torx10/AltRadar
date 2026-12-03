@@ -111,18 +111,19 @@ hidden, and every reset asks first. Six tabs:
   the large map, and an optional path to the most valuable. Each item is read once, nearest first,
   for at most 1 ms per entity update.
 - **Campaign** — off by default: a guide through Acts 1–4 and the Interludes (domistae's 0.5.5
-  route, via FurkanCodes/POE2Radar): the next step in a small window with its rewards, and a path to
-  it through the PathFinder — vermillion for the main story, pink for a step worth a reward, gray
-  for skippable ones (hidden by default; all three colours can be changed). It moves on by itself,
-  forward only: from the areas the character has entered and the areas the main story has moved on
-  from (both from the quest flags, so it knows how far you are even on a new install; or just the
-  current area), the quest flags that mark a step done (bosses and quest items in every act; a
-  main-story step done this way also marks the route before it done), waypoints the character has
-  been at, a boss seen dead, and steps you tick. In the step's area the path goes to what the step
-  names: the boss, the quest object, the exit, or for a "talk to" step the NPC (named from the
-  game's NPC table). Away from the step's area, the path goes to the exit that leads toward it (read
-  from the exit itself), or to this area's waypoint when a waypoint further along has been visited.
-  Chapters switch on and off; progress is kept per character
+  route, via FurkanCodes/POE2Radar and brought up to date with domistae's 0.5.5 changes; in zones
+  that have a tell, domistae's tip for finding the way): the next step in a small window with its
+  rewards, and a path to it through the PathFinder — vermillion for the main story, pink for a step
+  worth a reward, gray for skippable ones (hidden by default; all three colours can be changed). It
+  moves on by itself, forward only: from the areas the character has entered and the areas the main
+  story has moved on from (both from the quest flags, so it knows how far you are even on a new
+  install; or just the current area), the quest flags that mark a step done (bosses and quest items
+  in every act; a main-story step done this way also marks the route before it done), waypoints the
+  character has been at, a boss seen dead, and steps you tick. In the step's area the path goes to
+  what the step names: the boss, the quest object, the exit, or for a "talk to" step the NPC (named
+  from the game's NPC table). Away from the step's area, the path goes to the exit that leads toward
+  it (read from the exit itself), or to this area's waypoint when a waypoint further along has been
+  visited. Chapters switch on and off; progress is kept per character
 
 The radar hides under large game panels (atlas, passive and atlas skill trees, store, market,
 large centre panels). A game patch that adds UI elements moves panels around in the game's UI

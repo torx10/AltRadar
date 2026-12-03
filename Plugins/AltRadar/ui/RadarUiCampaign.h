@@ -36,6 +36,8 @@ inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Con
                     const auto* next = RadarCampaign::FindArea(RadarCampaign::NextArea(st.area, step.area));
                     if (next) ImGui::TextDisabled(ICON_FA_COMPASS "  Head to %s", next->name);
                 }
+                if (const auto* here = RadarCampaign::FindArea(st.area); cfg.CampaignTips && here && *here->tip)
+                    ImGui::TextDisabled(ICON_FA_EYE "  %s", here->tip);
             }
             ImGui::PopTextWrapPos();
         }
@@ -123,6 +125,8 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         Check("Path to the step", "campaignPath", &cfg.CampaignPath, "Drawn by the PathFinder, on the maps and the ground.");
         Check("Skippable steps", "campaignSkippable", &cfg.CampaignShowSkippable,
               "Also guide through optional steps with no reward.");
+        Check("Zone tips", "campaignTips", &cfg.CampaignTips,
+              "How to find the way in zones that have a tell (glowing roots, a locust trail...), in the step window.");
         DrawCampaignColours(cfg);
     });
 

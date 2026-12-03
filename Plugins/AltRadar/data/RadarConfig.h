@@ -98,6 +98,7 @@ struct RadarConfig {
     int   CampaignChapters = 0x1F;     // bit per chapter: Acts 1-4, the Interludes
     bool  CampaignUseQuestLog = true;  // the areas entered, from the quest flags (game memory)
     bool  CampaignShowSkippable = false;
+    bool  CampaignTips = true;         // the zone's way-finding tip in the step window
     bool  CampaignPanel = true;        // the current step on screen
     bool  CampaignPath = true;         // the path to the current step (needs the PathFinder)
     // Step colours (text and path), from the Okabe-Ito colour-blind-safe palette lightened for dark
@@ -206,6 +207,7 @@ struct RadarConfig {
         CampaignChapters = j.value("CampaignChapters", CampaignChapters) & 0x1F;
         CampaignUseQuestLog = j.value("CampaignUseQuestLog", CampaignUseQuestLog);
         CampaignShowSkippable = j.value("CampaignShowSkippable", CampaignShowSkippable);
+        CampaignTips = j.value("CampaignTips", CampaignTips);
         CampaignPanel = j.value("CampaignPanel", CampaignPanel);
         CampaignPath = j.value("CampaignPath", CampaignPath);
         readColor("WispRouteColor", WispRouteColor);
@@ -326,6 +328,7 @@ struct RadarConfig {
         j["CampaignChapters"] = CampaignChapters;
         j["CampaignUseQuestLog"] = CampaignUseQuestLog;
         j["CampaignShowSkippable"] = CampaignShowSkippable;
+        j["CampaignTips"] = CampaignTips;
         j["CampaignPanel"] = CampaignPanel;
         j["CampaignPath"] = CampaignPath;
         j["WispRouteColor"] = {WispRouteColor.x, WispRouteColor.y, WispRouteColor.z, WispRouteColor.w};

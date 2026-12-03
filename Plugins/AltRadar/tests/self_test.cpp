@@ -1479,7 +1479,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     // A side area is not progress: entering the optional Mud Burrow does not finish Clearfell.
     Progress side;
     Advance(side, in({"G1_3"}));
-    assert(!Done(side, idx("act1.clearfell.speak-farrow")) && Current(side, all, false) == 0);
+    assert(!Done(side, idx("act1.clearfell.defeat-beira")) && Current(side, all, false) == 0);
 
     // Ticks move the current step on; Back undoes the last tick only.
     assert(Tick(p, kSteps[town].id) && !Tick(p, kSteps[town].id));
@@ -1613,8 +1613,28 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         };
         assert(matches(zarka.globs, "Metadata/NPC/Four_Act2/MarakethMystic@60"));
         assert(!matches(zarka.globs, "Metadata/NPC/Four_Act2/MarakethTrader"));  // Shambrin
-        const auto& farrow = kSteps[idx("act3.jungle-ruins.talk-to-farrow-at-the-start")];
-        assert(matches(farrow.globs, "Metadata/Monsters/NPC/FarrowAct3Jungle"));
+        const auto& farrow = kSteps[idx("act4.kingsmarch-hub.talk-to-farrow")];
+        assert(matches(farrow.globs, "Metadata/NPC/Four_Act4/FarrowAct4"));
+    }
+
+    // The 0.5.5 route (domistae 66eb88d): Interlude entrances are main story again, their optional
+    // halves are steps of their own inside the area entered, the Torn Maps are required, Runes of
+    // Aldur's Act 1 and Act 3 Farrow steps are gone, and zones carry their visual cue.
+    {
+        const auto has = [&](std::string_view id) {
+            return std::any_of(std::begin(kSteps), std::end(kSteps), [&](const auto& st) { return id == st.id; });
+        };
+        assert(!has("act1.clearfell.speak-farrow") && !has("act3.azak-bog.runes-of-aldur-runeseeker"));
+        const auto& scorched = kSteps[idx("interludes.interlude-5-1-ogham-the-refuge.enter-scorched-farmlands-wp-the-blackwood-entrance-n-is-sealed-by-darkne")];
+        assert(scorched.priority == Priority::Main);
+        const auto& duo = kSteps[idx("interludes.interlude-5-1-ogham-the-refuge.opt-boss-duo-isolde-heldra")];
+        assert(duo.priority == Priority::Skippable && std::string_view(duo.area) == scorched.destination);
+        assert(kSteps[idx("interludes.interlude-5-3-mount-kriar-the-glad.opt-ancient-treasures")].priority == Priority::Useful);
+        assert(kSteps[idx("act4.kedge-bay-map.opt-dead-man-s-chest-smuggler-s-stash-torn-map-4-in-total")].priority == Priority::Main);
+        assert(kSteps[idx("act1.hunting-grounds.speak-delwyn")].priority == Priority::Skippable);
+        const auto* grelwood = FindArea("G1_4");
+        assert(grelwood && std::string_view(grelwood->tip).find("Tree of Souls") != std::string_view::npos);
+        assert(!*FindArea("G1_1")->tip);
     }
 
     // Per-character progress survives a save; a broken file loads as nothing, not a crash.

@@ -1,12 +1,15 @@
 """Generate data/CampaignData.h: the campaign route and the area graph.
 
-    python scripts/gen_campaign_data.py <objectives dir> <PoE2 csv dir> data/CampaignData.h
+    python scripts/gen_campaign_data.py <objectives dir> <PoE2 csv dir> data/CampaignData.h <domistae dir>
 
 <objectives dir>: Campaign/Data/Objectives of FurkanCodes/POE2Radar (MIT), itself built from
-domistae/poe2-leveling (MIT): act1..act4.json and interludes.json, in route order.
+domistae/poe2-leveling (MIT) at its patch-0.5 commit 90739c2: act1..act4.json and interludes.json,
+in route order. PATCH_055 brings those up to domistae's 0.5.5 route.
 <PoE2 csv dir>: repoe-fork/dat-export current/poe2/heuristics/csv (WorldAreas, QuestFlags, NPCs).
+<domistae dir>: a checkout of domistae/poe2-leveling; its act pages give each zone's visual cue.
 """
 import csv
+import html.parser
 import glob
 import json
 import re
@@ -77,13 +80,137 @@ DONE_FLAGS = {
     'interludes.interlude-5-3-mount-kriar-the-glad.slay-stormgore-the-guardian-lightning-reanimating-robots': ['P3_6BossDefeated'],
     'interludes.interlude-5-3-mount-kriar-the-glad.defeat-to-advance-the-fate-of-the-vaal-storyline': ['P3_7BossDefeated'],
 }
+# domistae/poe2-leveling commit 66eb88d ("reconcile guides to Forbidden Rites", 0.5.5) against the
+# 90739c2 rows POE2Radar was built from. Runes of Aldur went core, so Farrow's Runeseeker quest is
+# Act 4's alone; four rows that hid required progress behind one "(Opt)" are split; the Act 4 Torn
+# Maps are required (they gate Plunder's Point). Ids are kept so saved progress still matches.
+REMOVED_055 = {
+    'act1.clearfell.speak-farrow', 'act1.hunting-grounds.collect-farrow-runestone',
+    'act3.jungle-ruins.talk-to-farrow-at-the-start',
+    'act3.jungle-ruins.runes-of-aldur-runeseeker-unlocks-unique-verisium-runeforging',
+    'act3.jungle-ruins.opt-activate-the-jungle-ruins-runestone-runes-of-aldur',
+    'act3.the-venom-crypts-area.opt-activate-the-venom-crypts-runestone-runes-of-aldur',
+    'act3.azak-bog.talk-to-farrow-at-the-start', 'act3.azak-bog.runes-of-aldur-runeseeker',
+    'act3.azak-bog.opt-activate-the-azak-bog-runestone-runes-of-aldur-3rd-of-3',
+}
+TORN_MAPS = [
+    'act4.whakapanu-island-frag-matiki-map.opt-petrified-pirate-on-coast-torn-map-4-in-total',
+    'act4.shrike-island-frag-matiki-map.opt-corpse-nest-impaled-karui-torn-map-4-in-total',
+    'act4.isle-of-kin-matiki-map.opt-flayed-sailor-near-shore-torn-map-4-in-total',
+    'act4.kedge-bay-map.opt-dead-man-s-chest-smuggler-s-stash-torn-map-4-in-total',
+]
+CHANGED_055 = {
+    'act1.praetor-mausoleum.defeat-draven': dict(text="Kill Draven and take Draven's Memorial Key Piece."),
+    'act1.consort-tomb.defeat-asinia': dict(text="Kill Asinia and take Asinia's Memorial Key Piece."),
+    'act1.hunting-grounds.speak-delwyn': dict(text='(Opt) Talk to Delwyn: it only starts the wisp mechanic.', optional=True),
+    'act1.hunting-grounds.complete-small-ritual': dict(
+        text='Complete the small ritual away from the zone entrance: it spawns the locust trail to Freythorn.',
+        optional=False),
+    'act4.kingsmarch-hub.accept-quest-4-unlocks-13-ancient-runes-via-remnants': dict(
+        text='Accept the Runeseeker quest', rewards=['Unlocks Verisium Anvil']),
+    **{i: dict(optional=False) for i in TORN_MAPS},
+    'interludes.interlude-5-1-ogham-the-refuge.enter-scorched-farmlands-wp-the-blackwood-entrance-n-is-sealed-by-darkne': dict(
+        text='Enter Scorched Farmlands (WP). The Blackwood entrance (N) is sealed by Darkness: clear it via Stones of Serle first.',
+        optional=False, split=dict(suffix='opt-boss-duo-isolde-heldra', text='(Opt) Boss duo Isolde & Heldra (E)')),
+    'interludes.interlude-5-2-khari-bazaar.sel-khari-sanctuary-wp-opt-two-wishes-place-yoon-s-barya-and-rangeen-s-b': dict(
+        text='Enter Sel Khari Sanctuary and take the waypoint.', optional=False, rewards=[],
+        split=dict(suffix='opt-two-wishes', rewards=['2x Rare Ring/Amulet/Jewel'],
+                   text="(Opt) Two Wishes: place Yoon's Barya and Rangeen's Barya on their pedestals for 2 rare "
+                        'jewelry picks (each a ring, amulet or jewel; the 2nd wish excludes the 1st category)')),
+    'interludes.interlude-5-3-mount-kriar-the-glad.enter-the-cuachic-vault-maze-halls-opt-ancient-treasures-open-sealed-vau': dict(
+        text='Enter The Cuachic Vault (maze halls).', optional=False, rewards=[],
+        split=dict(suffix='opt-ancient-treasures', rewards=['Currency / loot'],
+                   text='(Opt) Ancient Treasures: open Sealed Vaults at Stone Altars using Small Soul Cores found in the area')),
+}
+
+
+def split_area(o):
+    """Where a split-off optional step is done: inside the area its row enters, else the row's own."""
+    t = o.get('target') or {}
+    return [t['destinationAreaCode']] if t.get('destinationAreaCode') else t.get('allowedAreaCodes')
+
+
+def apply_055(objectives):
+    """The objectives brought up to the 0.5.5 route (see CHANGED_055)."""
+    out = []
+    for o in objectives:
+        if o['id'] in REMOVED_055:
+            continue
+        change = CHANGED_055.get(o['id'])
+        if not change:
+            out.append(o)
+            continue
+        o = json.loads(json.dumps(o))
+        for key in ('text', 'optional', 'rewards'):
+            if key in change:
+                o[key] = change[key]
+        if 'text' in change:
+            o.setdefault('target', {})['guidance'] = change['text']
+        elif change.get('optional') is False:
+            o['text'] = re.sub(r'^\(Opt\)\s*', '', o['text'])
+        out.append(o)
+        if 'split' in change:  # the optional half of a row that also held a required step
+            sp = change['split']
+            out.append(dict(id=o['id'][:o['id'].rfind('.') + 1] + sp['suffix'], areaName=o['areaName'],
+                            branch=o.get('branch'), text=sp['text'], optional=True, rewards=sp.get('rewards', []),
+                            target=dict(kind='NonSpatial', allowedAreaCodes=split_area(o), guidance=sp['text'])))
+    missing = (REMOVED_055 | set(CHANGED_055)) - {o['id'] for o in objectives}
+    return out, missing
+
+
+class CuePage(html.parser.HTMLParser):
+    """The visual cues of a domistae act page, by the zone header above them."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.cues, self.zone, self.mode, self.depth, self.buf, self.skip = {}, '', None, 0, [], 0
+
+    def handle_starttag(self, tag, attrs):
+        cls = (dict(attrs).get('class') or '').split()
+        if self.mode:
+            self.depth += 1
+            self.skip += tag in ('button', 'svg') or 'lvl' in cls or 'wp' in cls
+        elif 'zone-header' in cls:
+            self.mode, self.depth, self.buf = 'zone', 1, []
+        elif 'note' in cls and 'cue' in cls:
+            self.mode, self.depth, self.buf = 'cue', 1, []
+
+    def handle_endtag(self, tag):
+        if not self.mode:
+            return
+        if self.skip and tag in ('button', 'svg', 'span'):
+            self.skip -= 1
+        self.depth -= 1
+        if self.depth == 0:
+            text = ' '.join(''.join(self.buf).split())
+            if self.mode == 'zone':
+                self.zone = text
+            else:
+                self.cues.setdefault(self.zone, []).append(re.sub(r'^Visual cue\s*', '', text))
+            self.mode = None
+
+    def handle_data(self, d):
+        if self.mode and not self.skip:
+            self.buf.append(d)
+
+
 KINDS = {None: 'None', 'Npc': 'Npc', 'QuestObject': 'QuestObject', 'Boss': 'Boss',
          'AreaTransition': 'AreaTransition', 'WaypointIcon': 'Waypoint', 'NonSpatial': 'NonSpatial'}
 
 
+# The game font draws Latin-1 only: typographic marks outside it become their plain forms.
+PLAIN = {'\u2014': ' - ', '\u2013': '-', '\u2248': '~', '\u2192': '->', '\u201c': '"', '\u201d': '"',
+         '\u2018': "'", '\u2019': "'", '\u2026': '...'}
+
+
+def plain(s):
+    for mark, text in PLAIN.items():
+        s = s.replace(mark, text)
+    return re.sub(r' {2,}', ' ', s)
+
+
 def cstr(s):
     out = []
-    for b in (s or '').encode('utf-8'):
+    for b in plain(s or '').encode('utf-8'):
         c = chr(b)
         if c == '\\':
             out.append('\\\\')
@@ -100,7 +227,7 @@ def fix(s):
     """The source text is UTF-8 read as cp1252 (â€” for an em dash), some of it twice: undo that."""
     s = s or ''
     for _ in range(3):
-        if '\u00e2' not in s and '\u00c3' not in s:
+        if not any(c in s for c in '\u00e2\u00c3\u00c2'):
             break
         try:  # bytes cp1252 leaves undefined (0x81, 0x8d, 0x8f, 0x90, 0x9d) went through as themselves
             raw = b''.join(c.encode('cp1252') if c not in '\x81\x8d\x8f\x90\x9d' else c.encode('latin-1') for c in s)
@@ -117,7 +244,7 @@ def norm(name):
     return ' '.join(name.split())
 
 
-def main(objdir, csvdir, dst):
+def main(objdir, csvdir, dst, domistae):
     areas = list(csv.DictReader(open(f'{csvdir}/WorldAreas.csv', encoding='utf-8')))
     flag_row = {r['Id']: int(r['rownum']) for r in csv.DictReader(open(f'{csvdir}/QuestFlags.csv', encoding='utf-8'))}
     for step, names in DONE_FLAGS.items():
@@ -167,10 +294,13 @@ def main(objdir, csvdir, dst):
         return [n for _, n in found]
 
     steps, unresolved, previous = [], 0, ''
+    stale = set()
     for chapter in CHAPTERS:
-        for o in json.load(open(f'{objdir}/{chapter}.json', encoding='utf-8-sig'))['objectives']:
+        objectives, missing = apply_055(json.load(open(f'{objdir}/{chapter}.json', encoding='utf-8-sig'))['objectives'])
+        stale |= {m for m in missing if m.startswith(chapter + '.')}
+        for o in objectives:
             t = o.get('target') or {}
-            area = (t.get('allowedAreaCodes') or [''])[0]
+            area = ((t.get('allowedAreaCodes') or ['']) or [''])[0]
             if not area:
                 key = norm(o['areaName'])
                 area = by_name.get(key) or next((c for n, c in by_name.items() if key and (key in n or n in key)), '')
@@ -200,13 +330,27 @@ def main(objdir, csvdir, dst):
                 boss=completion == 'BossDefeated', rewards=rewards, guidance=fix(t.get('guidance', '')),
                 priority=priority, flags=([flag_row[n] for n in DONE_FLAGS.get(o['id'], [])] + [-1, -1])[:2]))
 
+    assert not stale, f'0.5.5 changes for steps the objectives no longer have: {sorted(stale)}'
+
+    # Each zone's visual cue, by its name on the act page (a zone visited twice has it once).
+    tips = {}
+    for page in ('act1', 'act2', 'act3', 'act4', 'interludes'):
+        parser = CuePage()
+        parser.feed(open(f'{domistae}/poe2_{page}_guide.html', encoding='utf-8').read())
+        for zone, cues in parser.cues.items():
+            key = norm(zone)
+            code = by_name.get(key) or next((c for n, c in by_name.items() if key and (key in n or n in key)), '')
+            assert code, f'no area for the cue zone {zone!r}'
+            tips[code] = ' '.join(cues)
+
     used = {s['area'] for s in steps} | {s['destination'] for s in steps if s['destination']}
     campaign = [a for a in areas if a['Act'] in ('1', '2', '3', '4', '5', '6') or a['Id'] in used]
     out = [
         '#pragma once',
         '',
         '// Generated by scripts/gen_campaign_data.py from FurkanCodes/POE2Radar Campaign/Data (MIT, built from',
-        '// domistae/poe2-leveling, MIT) and the PoE2 data export (WorldAreas). Do not edit by hand.',
+        '// domistae/poe2-leveling, MIT), brought up to domistae\'s 0.5.5 route, with domistae\'s visual cues and',
+        '// the PoE2 data export (WorldAreas, QuestFlags, NPCs). Do not edit by hand.',
         '',
         '#include <cstdint>',
         '',
@@ -240,6 +384,7 @@ def main(objdir, csvdir, dst):
         '    const char* connections;  // area codes, \'|\'-separated',
         '    bool town;',
         '    bool waypoint;',
+        '    const char* tip;          // how to find the way in this zone (domistae\'s visual cue), or ""',
         '};',
         '',
         f'inline constexpr Step kSteps[{len(steps)}] = {{',
@@ -255,14 +400,15 @@ def main(objdir, csvdir, dst):
         conns = sorted({code_of[x] for x in nums(a['Connections']) if x in code_of})
         yes = lambda v: 'true' if v in ('1', 'True', 'true') else 'false'
         out.append(f'    {{{cstr(a["Id"])}, {cstr(a["Name"])}, {flag}, {cstr("|".join(conns))}, '
-                   f'{yes(a["IsTown"])}, {yes(a["HasWaypoint"])}}},')
+                   f'{yes(a["IsTown"])}, {yes(a["HasWaypoint"])}, {cstr(tips.get(a["Id"], ""))}}},')
     out += ['};', '', '} // namespace RadarCampaignData', '']
     open(dst, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
     missing = sorted(c for c in used if c and c not in by_code)
     unused = sorted(set(DONE_FLAGS) - {s['id'] for s in steps})
     assert not unused, unused
-    print(f'steps={len(steps)} areas={len(campaign)} area-by-name-or-inherited={unresolved} unknown-codes={missing}')
+    print(f'steps={len(steps)} areas={len(campaign)} area-by-name-or-inherited={unresolved} unknown-codes={missing} '
+          f'tips={len(tips)}')
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])
