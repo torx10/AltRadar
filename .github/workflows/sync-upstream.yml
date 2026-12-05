@@ -62,17 +62,20 @@ jobs:
         if: env.MODE == 'sync'
         run: |
           git fetch --depth 1 https://github.com/POEFixer/ExamplePlugin master
-          changed=false
+          # Compare git's blob hashes, not the files: the Windows checkout has CRLF line endings, so
+          # its bytes never match the repository's even when the content is the same.
           for f in PluginUi.h PluginInfoWindow.h; do
-            git show "FETCH_HEAD:POEFixer/plugin_sdk/$f" > "POEFixer/plugin_sdk/$f.new" || { rm -f "POEFixer/plugin_sdk/$f.new"; continue; }
-            if cmp -s "POEFixer/plugin_sdk/$f.new" "POEFixer/plugin_sdk/$f"; then rm "POEFixer/plugin_sdk/$f.new"; continue; fi
-            mv "POEFixer/plugin_sdk/$f.new" "POEFixer/plugin_sdk/$f"
-            changed=true
+            p="POEFixer/plugin_sdk/$f"
+            theirs=$(git rev-parse -q --verify "FETCH_HEAD:$p") || continue
+            [ "$theirs" = "$(git rev-parse -q --verify "HEAD:$p")" ] && continue
+            git checkout FETCH_HEAD -- "$p"
           done
-          if [ "$changed" = true ]; then
+          changed=false
+          if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -am "Update the plugin UI kit from POEFixer/ExamplePlugin"
+            git commit -m "Update the plugin UI kit from POEFixer/ExamplePlugin"
+            changed=true
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
