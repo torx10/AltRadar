@@ -8,6 +8,7 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -78,11 +79,19 @@ inline bool AddPermanent(std::string_view rewards, RewardTotals& t) {
     return any;
 }
 
-/// Sums the steps of `chapter` (-1: every chapter): the done ones into `got`, all into `all`.
-inline void SumRewards(const Progress& p, int chapter, RewardTotals& got, RewardTotals& all) {
+/// Whether a step's permanent reward has been taken: its reward flag when the quest flags are
+/// readable (`flagged`) and it has one, else whether the step is done.
+inline bool RewardTaken(const Progress& p, size_t i, const std::function<bool(int row)>& flagged) {
+    if (flagged && kSteps[i].rewardFlag >= 0) return flagged(kSteps[i].rewardFlag);
+    return Done(p, i);
+}
+
+/// Sums the steps of `chapter` (-1: every chapter): the taken rewards into `got`, all into `all`.
+inline void SumRewards(const Progress& p, int chapter, RewardTotals& got, RewardTotals& all,
+                       const std::function<bool(int row)>& flagged = {}) {
     for (size_t i = 0; i < std::size(kSteps); ++i) {
         if (chapter >= 0 && kSteps[i].chapter != chapter) continue;
-        if (AddPermanent(kSteps[i].rewards, all) && Done(p, i)) AddPermanent(kSteps[i].rewards, got);
+        if (AddPermanent(kSteps[i].rewards, all) && RewardTaken(p, i, flagged)) AddPermanent(kSteps[i].rewards, got);
     }
 }
 

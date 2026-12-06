@@ -28,6 +28,7 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | repoe-fork/dat-export `NPCs` | No licence file (game data © Grinding Gear Games) | NPC names to their game paths, so a "talk to" step leads to the NPC | `data/CampaignData.h` |
 | [guilhermesoaresdata-cpu/EasyExile](https://github.com/guilhermesoaresdata-cpu/EasyExile) | No licence file | Idea: read an exit's destination through its AreaTransition component (the offset is not used: AltRadar finds the slot by checking for a known area code) | `render/RadarOverlay.h` |
 | repoe-fork/dat-export `MapPins` | No licence file (game data © Grinding Gear Games) | Which area each quest step is pinned to | `data/QuestData.h` |
+| [syrairc/ExileCampaigns1](https://github.com/syrairc/ExileCampaigns1) | No licence file | Idea: count passive skill points from the quests' "reward book used" flags (it does so for PoE1; the PoE2 flags are our own, from QuestFlags) | `scripts/gen_campaign_data.py`, `data/CampaignRewards.h` |
 | [POEFixer/FixerWiki](https://github.com/POEFixer/FixerWiki) | No licence file | Feature reference for the official Radar | — |
 
 ## Other campaign and quest projects (not used)

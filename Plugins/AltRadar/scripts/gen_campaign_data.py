@@ -193,6 +193,24 @@ class CuePage(html.parser.HTMLParser):
             self.buf.append(d)
 
 
+# The QuestFlags row set when a step's permanent reward is taken (the book used, the trial's
+# points granted, the tattoo chosen). With the quest log readable, the Permanent rewards card counts
+# these instead of the steps passed. Only flags whose name and step match beyond doubt; the rest
+# stay counted by step.
+REWARD_FLAGS = {
+    'act1.hunting-grounds.defeat-crowbell': 'CrowbellSkillBookUsed',
+    'act1.ogham-farmlands.open-lute-box': 'UnaSkillBookUsed',
+    'act2.keth.kill-kabala-constrictor-queen-the-venom-pit-2-skill-points': 'G2_4_1KabalaSkillGemPickedUp',
+    'act2.deshar.find-loot-fallen-dekhara-near-tower-2-skill-points': 'FinalLetterSkillBookUsed',
+    'act2.trial-of-the-sekhemas.1st-ascendancy': 'AscendancyPoints1',
+    'act3.jungle-ruins.kill-mighty-silverfist-2-skill-points': 'QuadrillaBossSkillBookUsed',
+    'act3.chimeral-wetlands.return-2nd-ascendancy': 'AscendancyPoints2',
+    'act3.trial-of-chaos.2nd-ascendancy': 'AscendancyPoints2',
+    'act4.halls-of-the-dead.trial-of-ngakanu-3-tests-in-clover-leaf-loot-tattoos-choose-5-fire-cold': 'HallsOfDeadTattooChosen',
+    'interludes.interlude-5-3-mount-kriar-the-glad.book-of-specialization-2-skill-points': 'IceTusksSkillBookUsed',
+    'interludes.completion-2-sp-final.after-all-3-interludes-talk-to-the-hooded-one-in-kingsmarch-2-skill-poin': 'InterludeFinalSkillBookUsed',
+}
+
 KINDS = {None: 'None', 'Npc': 'Npc', 'QuestObject': 'QuestObject', 'Boss': 'Boss',
          'AreaTransition': 'AreaTransition', 'WaypointIcon': 'Waypoint', 'NonSpatial': 'NonSpatial'}
 
@@ -249,6 +267,8 @@ def main(objdir, csvdir, dst, domistae):
     flag_row = {r['Id']: int(r['rownum']) for r in csv.DictReader(open(f'{csvdir}/QuestFlags.csv', encoding='utf-8'))}
     for step, names in DONE_FLAGS.items():
         assert all(n in flag_row for n in names), (step, names)
+    for step, name in REWARD_FLAGS.items():
+        assert name in flag_row, (step, name)
     nums = lambda s: [int(x) for x in re.findall(r'\d+', s or '')]
     code_of = {int(a['rownum']): a['Id'] for a in areas}
     by_code = {a['Id']: a for a in areas}
@@ -328,7 +348,8 @@ def main(objdir, csvdir, dst, domistae):
                 text=fix(o['text']), kind=kind_name, label=label,
                 globs=globs, destination=t.get('destinationAreaCode') or '',
                 boss=completion == 'BossDefeated', rewards=rewards, guidance=fix(t.get('guidance', '')),
-                priority=priority, flags=([flag_row[n] for n in DONE_FLAGS.get(o['id'], [])] + [-1, -1])[:2]))
+                priority=priority, flags=([flag_row[n] for n in DONE_FLAGS.get(o['id'], [])] + [-1, -1])[:2],
+                reward_flag=flag_row[REWARD_FLAGS[o['id']]] if o['id'] in REWARD_FLAGS else -1))
 
     assert not stale, f'0.5.5 changes for steps the objectives no longer have: {sorted(stale)}'
 
@@ -375,6 +396,7 @@ def main(objdir, csvdir, dst, domistae):
         '    const char* guidance;',
         '    Priority priority;',
         '    int doneFlags[2];         // QuestFlags rows that mark it done (any), -1 none',
+        '    int rewardFlag;           // QuestFlags row set when its permanent reward is taken, -1 none',
         '};',
         '',
         'struct Area {',
@@ -393,7 +415,7 @@ def main(objdir, csvdir, dst, domistae):
         out.append(f'    {{{cstr(s["id"])}, {s["chapter"]}, {cstr(s["branch"])}, {cstr(s["area"])}, {cstr(s["text"])}, '
                    f'Kind::{s["kind"]}, {cstr(s["label"])}, {cstr(s["globs"])}, {cstr(s["destination"])}, '
                    f'{"true" if s["boss"] else "false"}, {cstr(s["rewards"])}, {cstr(s["guidance"])}, '
-                   f'Priority::{s["priority"]}, {{{s["flags"][0]}, {s["flags"][1]}}}}},')
+                   f'Priority::{s["priority"]}, {{{s["flags"][0]}, {s["flags"][1]}}}, {s["reward_flag"]}}},')
     out += ['};', '', f'inline constexpr Area kAreas[{len(campaign)}] = {{']
     for a in campaign:
         flag = (nums(a['FlagOnEntered']) or [-1])[0]
@@ -404,7 +426,7 @@ def main(objdir, csvdir, dst, domistae):
     out += ['};', '', '} // namespace RadarCampaignData', '']
     open(dst, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
     missing = sorted(c for c in used if c and c not in by_code)
-    unused = sorted(set(DONE_FLAGS) - {s['id'] for s in steps})
+    unused = sorted((set(DONE_FLAGS) | set(REWARD_FLAGS)) - {s['id'] for s in steps})
     assert not unused, unused
     print(f'steps={len(steps)} areas={len(campaign)} area-by-name-or-inherited={unresolved} unknown-codes={missing} '
           f'tips={len(tips)}')

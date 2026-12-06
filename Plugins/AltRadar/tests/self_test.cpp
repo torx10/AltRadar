@@ -1678,6 +1678,28 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         SumRewards(act1Done, 0, got1, all1);
         assert(got1.QuestPoints() == 4 && all1.QuestPoints() == 4 && got1.spirit == 30 && got1.life == 20 && got1.res[1] == 10);
 
+        // With the quest flags readable, a reward with a reward flag counts by its flag alone (taken
+        // whether or not the step is done; not taken just because the step is done); the rest by step.
+        {
+            const int crowbell = kSteps[idx("act1.hunting-grounds.defeat-crowbell")].rewardFlag;
+            const int trial1 = kSteps[idx("act2.trial-of-the-sekhemas.1st-ascendancy")].rewardFlag;
+            assert(crowbell >= 0 && trial1 >= 0 && kSteps[idx("act1.freythorn.defeat-king-in-mists")].rewardFlag < 0);
+            int mapped = 0;
+            for (const auto& st : kSteps) mapped += st.rewardFlag >= 0;
+            assert(mapped == 11);
+            const std::set<int> set = {crowbell, trial1};
+            const std::function<bool(int)> flagged = [&](int row) { return set.count(row) > 0; };
+            RewardTotals flagGot, flagAll;
+            SumRewards(Progress{}, -1, flagGot, flagAll, flagged);
+            assert(flagGot.QuestPoints() == 2 && flagGot.AscendancyCount() == 1 && flagGot.spirit == 0);
+            RewardTotals act1Got, act1All;
+            SumRewards(act1Done, 0, act1Got, act1All, [](int) { return false; });
+            assert(act1Got.QuestPoints() == 0 && act1Got.spirit == 30 && act1Got.life == 20);  // books unused; no flag for those
+            RewardTotals noLogGot, noLogAll;
+            SumRewards(act1Done, 0, noLogGot, noLogAll);  // no quest log: by step, as before
+            assert(noLogGot.QuestPoints() == 4);
+        }
+
         // An old "show skippable steps" setting becomes Everything; the default is with rewards.
         WriteRaw(pluginDir / "config" / "settings.json", R"({"CampaignShowSkippable": true})");
         RadarConfig oldCfg;

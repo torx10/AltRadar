@@ -126,9 +126,10 @@ hidden, and every reset asks first. Six tabs:
   visited. Chapters switch on and off, and the steps it walks through are the main story only, also
   side steps worth a reward (the default), or everything. A Permanent rewards card counts the quest
   skill points, spirit, resistances, life, mana, charm slots and ascendancy trials collected out of
-  what the campaign holds, and lists what is left in this act; the step window can show your level
-  against the area's (green with full experience, red outside the band, which is PoE1's and reported
-  for PoE2). Progress is kept per character
+  what the campaign holds (with the quest log readable, the skill books, ascendancy trials and the
+  Act 4 tattoo count from the game's own reward flags), and lists what is left in this act; the step
+  window can show your level against the area's (green with full experience, red outside the band,
+  which is PoE1's and reported for PoE2). Progress is kept per character
 
 The radar hides under large game panels (atlas, passive and atlas skill trees, store, market,
 large centre panels). A game patch that adds UI elements moves panels around in the game's UI
