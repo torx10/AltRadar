@@ -24,6 +24,7 @@
 #include "data/ExitDestination.h"
 #include "data/CampaignGuide.h"
 #include "data/CampaignRewards.h"
+#include "data/OffsetFinder.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
 #include "data/RoomTargets.h"
@@ -1410,6 +1411,81 @@ static void TestValuableDrops(const fs::path& dir) {
     assert(odd.DropMinValue == 0.f && odd.DropUnit == kDivine);
 }
 
+static void TestOffsetFinder(const fs::path& dir) {
+    using namespace RadarData::Offsets;
+    std::map<uintptr_t, std::vector<uint8_t>> mem;
+    const auto put = [&](uintptr_t base, uint32_t off, const void* v, size_t n) {
+        auto& m = mem[base];
+        if (m.size() < 0x1000) m.resize(0x1000);
+        std::memcpy(&m[off], v, n);
+    };
+    const RadarQuest::ReadFn read = [&](uintptr_t addr, void* out, size_t n) {
+        for (const auto& [base, bytes] : mem)
+            if (addr >= base && addr + n <= base + bytes.size()) { std::memcpy(out, &bytes[addr - base], n); return true; }
+        return false;
+    };
+    const Target& level = kTargets[0];
+    assert(std::string(level.id) == "player.level" && level.gameHelper2 == 0x204 && level.imkk000 == 0x204);
+
+    // Scan 1: level 5 at 0x204, and two decoy bytes that also hold 5.
+    const uintptr_t player = 0x10000;
+    uint8_t five = 5, six = 6;
+    put(player, 0x204, &five, 1);
+    put(player, 0x050, &five, 1);
+    put(player, 0x300, &five, 1);
+    Learned l;
+    Learn(l, Matches(read, level, {{player, 5}}));
+    assert(l.candidates.size() == 3 && Describe(l) == "3 candidates");
+    assert(Quorum(l, level.gameHelper2, level.imkk000) == std::make_pair(2, 2));  // ours not settled yet
+    // Scan 2, after a level up (the decoys still hold 5): only 0x204 is left.
+    put(player, 0x204, &six, 1);
+    Learn(l, Matches(read, level, {{player, 6}}));
+    assert(l.candidates == std::vector<uint32_t>{0x204} && l.scans == 2 && Describe(l) == "0x204");
+    assert(Quorum(l, level.gameHelper2, level.imkk000) == std::make_pair(3, 3));
+    assert(Quorum(l, 0x208, level.imkk000) == std::make_pair(2, 3));
+
+    // Entity ids: every entity must hold its own id at the offset, so one scan settles it.
+    const Target& id = kTargets[6];
+    for (uint32_t k = 0; k < 3; ++k) {
+        const uint32_t idv = 100 + k, decoy = 101;
+        put(0x20000 + k * 0x1000, 0x88, &idv, 4);
+        put(0x20000 + k * 0x1000, 0x40, &decoy, 4);  // the same number in every entity: only fits one
+    }
+    Learned ids;
+    Learn(ids, Matches(read, id, {{0x20000, 100}, {0x21000, 101}, {0x22000, 102}}));
+    assert(ids.candidates == std::vector<uint32_t>{0x88});
+    // An entity gone before the read is left out; the others still settle it.
+    assert(Matches(read, id, {{0x20000, 100}, {0x990000, 5}, {0x22000, 102}}) == std::vector<uint32_t>{0x88});
+    // A zero says nothing (it would match every empty field): no sample, no candidates.
+    assert(Matches(read, kTargets[4], {{player, 0}}).empty());
+
+    // A patch moves the value: no old candidate matches, so it starts again from this scan.
+    uint8_t seven = 7;
+    put(player, 0x204, &five, 1);
+    put(player, 0x20C, &seven, 1);
+    Learn(l, Matches(read, level, {{player, 7}}));
+    assert(l.restarted && l.candidates == std::vector<uint32_t>{0x20C} && l.scans == 1);
+    // An unreadable object leaves what was learned alone.
+    Learn(l, Matches(read, level, {{0x900000, 7}}));
+    assert(l.candidates == std::vector<uint32_t>{0x20C});
+
+    // Floats match within a unit (positions); pointers exactly.
+    float x = 1234.5f;
+    put(0x30000, 0x138, &x, 4);
+    assert(Matches(read, kTargets[7], {{0x30000, 1234.9}}) == std::vector<uint32_t>{0x138});
+    const uint64_t self = 0x20000;
+    put(0x40000, 0x5D0, &self, 8);
+    assert(Matches(read, kTargets[10], {{0x40000, static_cast<double>(self)}}) == std::vector<uint32_t>{0x5D0});
+
+    Store st;
+    st.byTarget["player.level"] = l;
+    st.byTarget["entity.id"] = ids;
+    assert(st.Save(dir));
+    Store back;
+    back.Load(dir);
+    assert(back.byTarget.at("player.level").candidates == l.candidates && back.byTarget.at("entity.id").candidates == ids.candidates);
+}
+
 static void TestExitDestination() {
     FakeMemory m;
     const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
@@ -1782,6 +1858,7 @@ int main() {
     TestVersionAgrees();
     TestHotkeys(dir / "plugin16");
     TestValuableDrops(dir / "plugin17");
+    TestOffsetFinder(dir / "plugin18");
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 

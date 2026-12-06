@@ -3,6 +3,7 @@
 // General tab: display, the radar's look, presets, Restore defaults and the Diagnostics card
 // (diagnostic report, frame times, quest log reader with its memory compare, game panels).
 
+#include "data/OffsetFinder.h"
 #include "ui/RadarUiHotkeys.h"
 #include "ui/RadarUiMechanics.h"
 
@@ -564,6 +565,143 @@ inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, Plu
     return out;
 }
 
+// The offset finder's state for the session (data/OffsetFinder.h); loaded on first use.
+struct OffsetFinderState {
+    RadarData::Offsets::Store store;
+    bool loaded = false;
+    std::string note;
+};
+inline OffsetFinderState& UiOffsetFinder() {
+    static OffsetFinderState state;
+    return state;
+}
+
+// One scan: the SDK's values and object addresses from a fresh full snapshot, each target's
+// matching offsets learned and saved. Returns what it did, for the note under the buttons.
+inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay, RadarData::Offsets::Store& store) {
+    using namespace RadarData::Offsets;
+    if (!ctx || !ctx->Game.IsInGame()) return "Not in game.";
+    const auto snap = ctx->Game.GetSnapshot();
+    if (!snap.Player.IsValid) return "No player in the snapshot.";
+    const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+    const auto& player = snap.Player;
+    const auto playerData = player.Components.Player ? ctx->Components.ReadPlayer(player.Components.Player) : PluginSDK::Player{};
+    const uintptr_t render = player.Components.Render ? player.Components.Render : player.RenderComponentAddress;
+    std::vector<uintptr_t> hops = overlay.questLog.Get().last.hops;
+    if (hops.size() < 4)
+        hops = RadarQuest::ReadFlags(read, ctx->Memory.GetPatternAddress("Game States"), RadarQuest::ChainOffsets{}, 0).hops;
+    const uintptr_t areaInstance = hops.size() >= 4 ? hops[3] : 0;
+
+    const auto samplesFor = [&](const Target& t) -> std::vector<Sample> {
+        const std::string id = t.id;
+        if (id == "player.level" && playerData.Valid && playerData.Level) return {{player.Components.Player, double(playerData.Level)}};
+        if (id == "player.xp" && playerData.Valid && playerData.Xp) return {{player.Components.Player, double(playerData.Xp)}};
+        if (snap.Vitals.IsValid && player.Components.Life) {
+            if (id == "life.current") return {{player.Components.Life, double(snap.Vitals.CurrentHP)}};
+            if (id == "life.max") return {{player.Components.Life, double(snap.Vitals.MaxHP)}};
+            if (id == "mana.current") return {{player.Components.Life, double(snap.Vitals.CurrentMP)}};
+            if (id == "mana.max") return {{player.Components.Life, double(snap.Vitals.MaxMP)}};
+        }
+        if (id == "entity.id") {
+            std::vector<Sample> out{{player.Address, double(player.Id)}};
+            for (const auto& e : snap.Entities)
+                if (e.IsValid && e.Address && e.Id && out.size() < 24) out.push_back({e.Address, double(e.Id)});
+            return out;
+        }
+        if (id == "render.x" && render) return {{render, double(player.WorldX)}};
+        if (id == "render.y" && render) return {{render, double(player.WorldY)}};
+        if (id == "area.level" && areaInstance && snap.CurrentAreaLevel > 0) return {{areaInstance, double(snap.CurrentAreaLevel)}};
+        if (id == "area.player" && areaInstance && player.Address) return {{areaInstance, double(player.Address)}};
+        return {};
+    };
+    int scanned = 0, settled = 0;
+    for (const Target& t : kTargets) {
+        const auto samples = samplesFor(t);
+        if (samples.empty()) continue;
+        auto& learned = store.byTarget[t.id];
+        Learn(learned, Matches(read, t, samples));
+        ++scanned;
+        settled += learned.candidates.size() == 1;
+    }
+    store.Save(overlay.pluginDir);
+    char note[96];
+    std::snprintf(note, sizeof(note), "Scanned %d values; %d settled on one offset.", scanned, settled);
+    return note;
+}
+
+// Debug: offsets found in game next to the published ones (data/OffsetFinder.h).
+inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay) {
+    using namespace PluginUi;
+    using namespace RadarData::Offsets;
+    auto& st = UiOffsetFinder();
+    if (!st.loaded) {
+        st.store.Load(overlay.pluginDir);
+        st.loaded = true;
+    }
+    Hint("Finds where values the SDK reports sit in the game's objects, and puts them next to the offsets\n"
+         "GameHelper2 and imkk000/poe2-offsets publish. Scan again after the values change (take damage, gain\n"
+         "XP, move, change area) until each settles on one offset. Read-only.");
+    if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS "  Scan now")) st.note = ScanOffsets(ctx, overlay, st.store);
+    ImGui::SameLine();
+    if (SubtleButton(ICON_FA_TRASH "  Forget")) {
+        st.store.byTarget.clear();
+        st.store.Save(overlay.pluginDir);
+        st.note = "Forgotten.";
+    }
+    if (!st.note.empty()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", st.note.c_str());
+    }
+    const Palette pal = Colors();
+    const auto offsetText = [](uint32_t v) {
+        char b[16];
+        if (v == kNone) return std::string("-");
+        std::snprintf(b, sizeof(b), "0x%X", v);
+        return std::string(b);
+    };
+    const auto row = [&](const char* label, const char* anchor, const Learned& ours, uint32_t gh2, uint32_t imkk) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(label);
+        Tip(anchor);
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(Describe(ours).c_str());
+        if (ours.candidates.size() > 1 && ours.candidates.size() <= 8) {
+            std::string list;
+            for (uint32_t c : ours.candidates) list += (list.empty() ? "" : ", ") + offsetText(c);
+            Tip(list.c_str());
+        }
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(offsetText(gh2).c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(offsetText(imkk).c_str());
+        ImGui::TableNextColumn();
+        const auto [agree, sources] = Quorum(ours, gh2, imkk);
+        if (sources == 0) ImGui::TextDisabled("-");
+        else if (sources == 1) ImGui::TextDisabled("1 source");
+        else ImGui::TextColored(agree == sources ? pal.Success : agree * 2 > sources ? pal.Warning : pal.Error, "%d of %d", agree, sources);
+    };
+    if (ImGui::BeginTable("offsetFinder", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("Value");
+        ImGui::TableSetupColumn("Found here");
+        ImGui::TableSetupColumn("GameHelper2");
+        ImGui::TableSetupColumn("imkk000");
+        ImGui::TableSetupColumn("Agree");
+        ImGui::TableHeadersRow();
+        static const Learned kEmpty;
+        for (const Target& t : kTargets) {
+            const auto it = st.store.byTarget.find(t.id);
+            row(t.label, t.anchor, it == st.store.byTarget.end() ? kEmpty : it->second, t.gameHelper2, t.imkk000);
+        }
+        // The quest log reader proves its server data offset by reading valid quest flags through it.
+        const auto& ql = overlay.questLog.Get();
+        Learned serverData;
+        if (ql.any) serverData.candidates = {ql.offsets.serverData};
+        row("Server data", "AreaInstance; ours is the offset the quest log reader proved", serverData, 0x5B8, 0x5B0);
+        ImGui::EndTable();
+    }
+}
+
 inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx,
                             const PluginSDK::Snapshot& snap) {
     using namespace PluginUi;
@@ -606,6 +744,11 @@ inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     if (Disclosure("Game panels", "diagPanels")) {
         ImGui::Indent(indent);
         DrawPanelDiagnostics(cfg, overlay);
+        ImGui::Unindent(indent);
+    }
+    if (Disclosure("Offsets", "diagOffsets")) {
+        ImGui::Indent(indent);
+        DrawOffsetFinder(ctx, overlay);
         ImGui::Unindent(indent);
     }
     EndDiagnostics();
