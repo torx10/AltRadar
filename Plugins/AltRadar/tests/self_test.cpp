@@ -1834,6 +1834,12 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
                                    "act4.heart-of-the-tribe.kill-tavakai-final-act-4-boss-talk-to-him"})
                 assert(Done(maps, idx(id)));
         }
+        // "TP back to start of zone" leads to Zarka, in the same area; a step that is not an
+        // instruction leads nowhere.
+        assert(InstructionLeadsTo(idx("act2.vastiri-outskirts.tp-back-to-start-of-zone"))
+               == static_cast<int>(idx("act2.vastiri-outskirts.talk-to-zarka-uncut-skill-gem-lv5")));
+        assert(InstructionLeadsTo(idx("act2.vastiri-outskirts.kill-rathbreaker")) == -1);
+        assert(InstructionLeadsTo(idx("act2.the-ardura-caravan.enter-halani-gates")) == -1);  // Asala is near before
         // A waypoint step is done once the character has been at that waypoint.
         {
             Progress wp;

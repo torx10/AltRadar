@@ -187,6 +187,29 @@ inline int Current(const Progress& p, unsigned chapters, int detail, std::string
     return first;
 }
 
+/// The NPC a going-back instruction ("TP back to start of zone", "Back to Caravan") leads to: the
+/// next main-story step, when it is talking to someone in the same area; -1 otherwise. Standing by
+/// that NPC shows the instruction was followed, which entering an area cannot (it is the same area).
+// shortcut: only instructions that start "TP" or "Back"; others ("Enter Halani Gates") can have
+// the NPC close by before they are followed. Widen with a per-step list if one is missed.
+inline int InstructionLeadsTo(size_t i) {
+    const Step& s = kSteps[i];
+    const std::string_view text = s.text;
+    const auto startsWith = [&](std::string_view w) {
+        return text.size() >= w.size() && std::equal(w.begin(), w.end(), text.begin(), [](char lower, char c) {
+            return std::tolower(static_cast<unsigned char>(c)) == lower;
+        });
+    };
+    if (s.kind != RadarCampaignData::Kind::NonSpatial || !(startsWith("tp ") || startsWith("back"))) return -1;
+    for (size_t j = i + 1; j < std::size(kSteps); ++j) {
+        if (kSteps[j].priority != Priority::Main) continue;
+        const Step& next = kSteps[j];
+        const bool npc = next.kind == RadarCampaignData::Kind::Npc && *next.globs;
+        return npc && std::string_view(next.area) == s.area && std::string_view(next.branch) == s.branch ? static_cast<int>(j) : -1;
+    }
+    return -1;
+}
+
 inline bool Tick(Progress& p, std::string_view id) {
     if (IsTicked(p, id)) return false;
     p.ticked.emplace_back(id);

@@ -603,6 +603,9 @@ public:
         return IM_COL32_WHITE;
     }
 
+    // Grid units: about a screen's half-height away, as close as walking up to someone gets.
+    static constexpr float kNearNpc = 40.f;
+
     // Once a second while the guide is on: the areas entered move the character on, a boss seen
     // dead finishes its step, and the progress is saved when it changes.
     void UpdateCampaign(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const std::filesystem::path& dir) {
@@ -663,9 +666,22 @@ public:
                     break;
                 }
         }
-        if (changed) RadarCampaign::Save(dir, campaign.progress);
         campaign.step =
             RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignDetail, campaign.area);
+        // The current step is an instruction ("TP back to start of zone") and the NPC it leads to is
+        // close by: it was followed. Only the current step, so passing that NPC earlier ticks nothing.
+        if (campaign.step >= 0 && campaign.area == RadarCampaign::kSteps[campaign.step].area) {
+            const int next = RadarCampaign::InstructionLeadsTo(static_cast<size_t>(campaign.step));
+            for (const auto& e : snap.Entities)
+                if (next >= 0 && e.IsValid && MatchesAnyGlob(RadarData::NarrowPath(e.Path), RadarCampaign::kSteps[next].globs)
+                    && std::hypot(e.GridPositionX - snap.Player.GridPositionX, e.GridPositionY - snap.Player.GridPositionY) < kNearNpc) {
+                    changed |= RadarCampaign::Tick(p, RadarCampaign::kSteps[campaign.step].id);
+                    campaign.step = RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignDetail,
+                                                           campaign.area);
+                    break;
+                }
+        }
+        if (changed) RadarCampaign::Save(dir, campaign.progress);
     }
 
     bool WaypointKnown(std::string_view code) const {
