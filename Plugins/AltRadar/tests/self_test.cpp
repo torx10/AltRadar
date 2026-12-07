@@ -1818,6 +1818,20 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             assert(TickFlagged(hooded, [&](int row) { return row == met; }));
             assert(Done(hooded, idx("act2.vastiri-outskirts.talk-to-the-hooded-one")));
             assert(!Done(hooded, idx("act2.vastiri-outskirts.kill-rathbreaker")));
+            // The added side steps sit after the step they follow, stay optional, and tick from
+            // their own flags without passing the main route.
+            const size_t passage = idx("act2.mastodon-badlands.opt-enter-lightless-passage");
+            const size_t well = idx("act2.lightless-passage.opt-use-well-of-souls");
+            const size_t kaimana = idx("act4.ngakanu.opt-give-shark-fin-to-kaimana");
+            assert(passage == idx("act2.mastodon-badlands.opt-shrine-of-bones-effigy-near-checkpoint-support-gem-lv2") + 1);
+            assert(well == passage + 1 && kaimana == idx("act4.ngakanu.opt-mad-butcher-in-the-large-hut-loot") + 1);
+            assert(kSteps[passage].priority == Priority::Skippable && kSteps[well].priority == Priority::Skippable);
+            assert(kSteps[kaimana].priority == Priority::Useful && kSteps[kaimana].kind == RadarCampaignData::Kind::Npc);
+            Progress side;
+            const int used = static_cast<int>(RadarQuest::FlagRow("WellOfSoulsUsed"));
+            const int fin = static_cast<int>(RadarQuest::FlagRow("Act4MedicineWomanSharkFinTurnedIn"));
+            assert(TickFlagged(side, [&](int row) { return row == used || row == fin; }));
+            assert(Done(side, well) && Done(side, kaimana) && side.reached == -1);
             // A character in maps: each part's town step and the steps after the Interludes are
             // done by their flags, though no area further on passes them.
             Progress maps;

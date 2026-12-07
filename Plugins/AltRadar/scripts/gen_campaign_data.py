@@ -58,6 +58,7 @@ DONE_FLAGS = {
     'act2.valley-of-the-titans.find-medallion-relic-altar-place-both-relics-1-charm-slot-choose-buff': ['MedallionCombinedUsed', 'OneMedallionUsed'],
     'act2.the-titan-grotto.kill-zalmarath-the-colossus': ['G2_7TitanBossKilled', 'TitanQuestBossKilled'],
     'act2.the-titan-grotto.loot-flame-ruby': ['FlameRubyHeld'],
+    'act2.lightless-passage.opt-use-well-of-souls': ['WellOfSoulsUsed'],
     'act2.the-spires-of-deshar.kill-tor-gul': ['G2_9_2SkeletonSnakeBossKilled'],
     'act2.the-dreadnought.kill-jamanra-the-abomination-act-boss': ['PerennialKingFinalDefeated', 'G2_12_2PerennialKingBossKilled'],
     'act3.jungle-ruins.kill-mighty-silverfist-2-skill-points': ['G3_3QuadrillaBossKilled', 'G3_3SilverfistSkillGemPickedUp'],
@@ -75,6 +76,8 @@ DONE_FLAGS = {
     'act4.solitary-confinement.kill-the-prisoner-fragment': ['G4_5_2PrisonerBossKilled'],
     'act4.volcanic-warrens.kill-krutog-lord-of-kin-the-tyrant-throne': ['G4_1_2GoblinGiantBossKilled'],
     'act4.journey-s-end.kill-captain-harlin-loot-verisium': ['G4_2_2CaptainRothBossKilled'],
+    'act4.whakapanu-island-frag-matiki-map.opt-shark-pit-great-white-one-shark-fin': ['Act4GreatWhiteOneDefeated', 'GreatWhiteOneDropHeld'],
+    'act4.ngakanu.opt-give-shark-fin-to-kaimana': ['Act4MedicineWomanSharkFinTurnedIn', 'Act4MedicineWomanSharkFinTurnedIn2'],
     'act4.the-excavation.kill-benedictus-precursor-forge-talk-to-hooded-one': ['G4_10TwilightOverseerBossKilled'],
     'act4.heart-of-the-tribe.kill-tavakai-final-act-4-boss-talk-to-him': ['G4_11_2TavakaiKilled'],
     'interludes.interlude-5-3-mount-kriar-the-glad.slay-lythara-the-wayward-spear-40-spirit-spirit-gem-order-dependent-gemc': ['P3_2BossDefeated'],
@@ -135,6 +138,31 @@ CHANGED_055 = {
 }
 
 
+# Side steps the route leaves out, each after the step it follows. The Well of Souls (WorldAreas
+# Abyss_Intro, Abyss_Hub; quest AbyssTutorial) is off the Act 2 path. Kaimana (quest
+# Act4RescueMedicineWoman) waits in Ngakanu once the Excavation is done and in Kingsmarch after
+# the act; her two-item reward is not named here because the export lacks BaseItemTypes.
+ADDED_055 = {
+    'act2.mastodon-badlands.opt-shrine-of-bones-effigy-near-checkpoint-support-gem-lv2': [
+        dict(id='act2.mastodon-badlands.opt-enter-lightless-passage', areaName='Mastodon Badlands',
+             text='(Opt) Follow the abyssal cracks in the ground into the Lightless Passage.', optional=True,
+             target=dict(kind='AreaTransition', label='Lightless Passage', allowedAreaCodes=['G2_5_1'],
+                         destinationAreaCode='Abyss_Intro')),
+        dict(id='act2.lightless-passage.opt-use-well-of-souls', areaName='The Well of Souls',
+             text='(Opt) Use the Well of Souls: it reveals Desecrated modifiers, the ones the bones abyssal '
+                  'monsters drop (a Jawbone, for one) add to gear. Then back to Mastodon Badlands.',
+             optional=True, target=dict(kind='NonSpatial', allowedAreaCodes=['Abyss_Hub'])),
+    ],
+    'act4.ngakanu.opt-mad-butcher-in-the-large-hut-loot': [
+        dict(id='act4.ngakanu.opt-give-shark-fin-to-kaimana', areaName='Ngakanu',
+             text="(Opt) Talk to Kaimana and give her the Great White One's Shark Fin (missed here, she is in "
+                  'Kingsmarch after the act).', optional=True, rewards=["Kaimana's reward"],
+             target=dict(kind='Npc', label='Kaimana', allowedAreaCodes=['G4_11_1a'],
+                         metadataGlobs=['Metadata/NPC/Four_Act4/KaruiMedicineWoman*'])),
+    ],
+}
+
+
 def split_area(o):
     """Where a split-off optional step is done: inside the area its row enters, else the row's own."""
     t = o.get('target') or {}
@@ -142,7 +170,7 @@ def split_area(o):
 
 
 def apply_055(objectives):
-    """The objectives brought up to the 0.5.5 route (see CHANGED_055)."""
+    """The objectives brought up to the 0.5.5 route (see CHANGED_055, ADDED_055)."""
     out = []
     for o in objectives:
         if o['id'] in REMOVED_055:
@@ -165,7 +193,8 @@ def apply_055(objectives):
             out.append(dict(id=o['id'][:o['id'].rfind('.') + 1] + sp['suffix'], areaName=o['areaName'],
                             branch=o.get('branch'), text=sp['text'], optional=True, rewards=sp.get('rewards', []),
                             target=dict(kind='NonSpatial', allowedAreaCodes=split_area(o), guidance=sp['text'])))
-    missing = (REMOVED_055 | set(CHANGED_055)) - {o['id'] for o in objectives}
+    out = [step for o in out for step in [o] + ADDED_055.get(o['id'], [])]
+    missing = (REMOVED_055 | set(CHANGED_055) | set(ADDED_055)) - {o['id'] for o in objectives}
     return out, missing
 
 
