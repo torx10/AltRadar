@@ -43,7 +43,8 @@ DONE_FLAGS = {
     'act1.clearfell-town.follow-beast-trail': ['HoodedOneEndOfActGossipSeen'],
     # Acts 2-4 and the Interludes: bosses by their area's kill flag, and quest items picked up or
     # used, matched by hand from QuestFlags (only where one flag clearly is that step).
-    'act2.vastiri-outskirts.kill-rathbreaker': ['G2_1RathbreakerBossKilled', 'RathbreakerDefeated'],
+    'act2.vastiri-outskirts.talk-to-the-hooded-one': ['Met-HoodedOneA2', 'HoodedOneDockA2Intro'],
+    'act2.vastiri-outskirts.kill-rathbreaker':['G2_1RathbreakerBossKilled', 'RathbreakerDefeated'],
     'act2.mawdun-mine.kill-rudja-uncut-skill-gem-lv6': ['G2_10_2RudjaBossKilled', 'RudjaFoundryDefeated'],
     'act2.traitor-s-passage.opt-kill-balbala-the-traitor-djinn-barya-uncut-skill-gem-lv6': ['G2_2BalbalaKilled'],
     'act2.the-halani-gates.kill-jamanra-first-encounter': ['G2_3PerennialKingHumanBossKilled'],
@@ -79,6 +80,16 @@ DONE_FLAGS = {
     'interludes.interlude-5-3-mount-kriar-the-glad.slay-lythara-the-wayward-spear-40-spirit-spirit-gem-order-dependent-gemc': ['P3_2BossDefeated'],
     'interludes.interlude-5-3-mount-kriar-the-glad.slay-stormgore-the-guardian-lightning-reanimating-robots': ['P3_6BossDefeated'],
     'interludes.interlude-5-3-mount-kriar-the-glad.defeat-to-advance-the-fate-of-the-vaal-storyline': ['P3_7BossDefeated'],
+    # The last step of each part and everything after the Interludes happen in town, so no area
+    # entered further on passes them: the end-of-part talk, then Kingsmarch, Oriath and the Atlas.
+    'interludes.interlude-5-1-ogham-the-refuge.complete-interlude-5-1-return-to-town': ['RenlyEndOfInterludePart1Seen'],
+    'interludes.interlude-5-2-khari-bazaar.complete-interlude-5-2-return-to-town': ['AsalaEndOfInterludePart2Seen'],
+    'interludes.completion-2-sp-final.after-all-3-interludes-talk-to-the-hooded-one-in-kingsmarch-2-skill-poin': ['Act4HoodedMentorOnInterludesCompleteSeen', 'Act4HoodedMentor_InterludeComplete'],
+    'interludes.maps-endgame.travel-to-oriath': ['TravelledToOriath'],
+    'interludes.maps-endgame.speak-to-farrow-then-the-hooded-one-found-lying-down-then-doryani': ['PlayerWokeUpEndGameHoodedOneCheckedOn', 'DoryaniEndgameOnWhatNow'],
+    # shortcut: EndGameEnabled is taken to be set when the Atlas opens, from its name; if it turns
+    # out to be set on reaching Oriath, use a first-map flag instead.
+    'interludes.maps-endgame.endgame-atlas-maps-unlock-start-your-first-map-lvl-58-60-endgame-begins': ['EndGameEnabled', 'EndgameMapRewardTaken'],
 }
 # domistae/poe2-leveling commit 66eb88d ("reconcile guides to Forbidden Rites", 0.5.5) against the
 # 90739c2 rows POE2Radar was built from. Runes of Aldur went core, so Farrow's Runeseeker quest is

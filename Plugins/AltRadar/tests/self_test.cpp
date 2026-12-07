@@ -1662,6 +1662,27 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             const int lythara = static_cast<int>(RadarQuest::FlagRow("P3_2BossDefeated"));
             assert(TickFlagged(part, [&](int row) { return row == lythara; }));
             assert(part.reached == -1 && part.parts.size() == 1);
+            // Talking to The Hooded One on arriving in Act 2 ticks that step.
+            Progress hooded;
+            const int met = static_cast<int>(RadarQuest::FlagRow("Met-HoodedOneA2"));
+            assert(TickFlagged(hooded, [&](int row) { return row == met; }));
+            assert(Done(hooded, idx("act2.vastiri-outskirts.talk-to-the-hooded-one")));
+            assert(!Done(hooded, idx("act2.vastiri-outskirts.kill-rathbreaker")));
+            // A character in maps: each part's town step and the steps after the Interludes are
+            // done by their flags, though no area further on passes them.
+            Progress maps;
+            std::vector<int> endgame;
+            for (const char* id : {"RenlyEndOfInterludePart1Seen", "AsalaEndOfInterludePart2Seen", "P3_7BossDefeated",
+                                   "Act4HoodedMentor_InterludeComplete", "TravelledToOriath",
+                                   "PlayerWokeUpEndGameHoodedOneCheckedOn", "EndGameEnabled"})
+                endgame.push_back(static_cast<int>(RadarQuest::FlagRow(id)));
+            assert(TickFlagged(maps, [&](int row) { return std::find(endgame.begin(), endgame.end(), row) != endgame.end(); }));
+            for (const char* id : {"interludes.interlude-5-1-ogham-the-refuge.complete-interlude-5-1-return-to-town",
+                                   "interludes.interlude-5-2-khari-bazaar.jado-asala",
+                                   "interludes.maps-endgame.travel-to-oriath",
+                                   "interludes.maps-endgame.endgame-atlas-maps-unlock-start-your-first-map-lvl-58-60-endgame-begins",
+                                   "act4.heart-of-the-tribe.kill-tavakai-final-act-4-boss-talk-to-him"})
+                assert(Done(maps, idx(id)));
         }
         // A waypoint step is done once the character has been at that waypoint.
         {

@@ -431,7 +431,8 @@ inline void DrawPanelDiagnostics(RadarData::RadarConfig& cfg, RadarRender::Radar
     col.Row("Hide the radar under");
     InputString("##radarHidePanels", "panel names, comma-separated", cfg.RadarHidePanels);
     Tip("More panels the radar hides under, by UI control name (as the capture below lists them), for a\n"
-        "panel a game patch added. It counts when it covers 40% or more of the screen over the map.");
+        "panel a game patch added. It counts when it covers 40% or more of the screen over the map.\n"
+        "map_control (the world map with the quest list) is always included.");
     col.Row("Hide ground paths under");
     InputString("##hidePanels", "panel names, comma-separated", cfg.PathHidePanels);
     Tip("Ground paths hide while one of these covers 40% or more of the screen.\n"

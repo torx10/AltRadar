@@ -86,10 +86,16 @@ struct UiBlockerDetector {
     std::vector<std::string> extraNames;
     std::string extraNamesSource;  // lets the per-frame SetExtraNames re-split only when the setting changes
 
+    // Panels the radar always steps aside for, by control name: the world map with the quest list
+    // (map_control, found in game) covers the minimap without being one of the built-in places.
+    static constexpr const char* kAlwaysHideUnder[] = {"map_control"};
+
     void SetExtraNames(const std::string& csv) {
-        if (csv == extraNamesSource) return;
+        if (csv == extraNamesSource && !extraNames.empty()) return;
         extraNamesSource = csv;
         extraNames = RadarData::SplitPanelNames(csv);
+        for (const char* name : kAlwaysHideUnder)
+            if (std::find(extraNames.begin(), extraNames.end(), name) == extraNames.end()) extraNames.emplace_back(name);
     }
     std::chrono::steady_clock::time_point lastScanTime = std::chrono::steady_clock::time_point{};
     uint64_t    lastAreaCounter = 0;
