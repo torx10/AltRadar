@@ -648,6 +648,12 @@ inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::Radar
         if (id == "mana.reservedPercent") return life([](const PluginSDK::Life& l) { return double(l.Mana.ReservedPercent); });
         if (id == "es.current") return life([](const PluginSDK::Life& l) { return double(l.EnergyShield.Current); });
         if (id == "es.max") return life([](const PluginSDK::Life& l) { return double(l.EnergyShield.Total); });
+        if (id == "entity.details") {
+            std::vector<Sample> out;
+            for (const PluginSDK::Entity* e : ents)
+                if (e->EntityDetailsAddress && out.size() < kMaxSamples) out.push_back({e->Address, double(e->EntityDetailsAddress)});
+            return out;
+        }
         if (id == "entity.id") {
             std::vector<Sample> out;
             for (const PluginSDK::Entity* e : ents)
@@ -670,15 +676,51 @@ inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::Radar
             return out;
         }
         if (id == "mods.rarity") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.Rarity; });
+        if (id == "mods.itemLevel") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.ItemLevel; });
+        if (id == "mods.requiredLevel") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.RequiredLevel; });
+        if (id == "mods.crafted") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.CraftedModCount; });
+        if (id == "mods.identified") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.IsIdentified; });
+        if (id == "mods.corrupted") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.IsCorrupted; });
+        if (id == "mods.split") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.IsSplit; });
+        if (id == "mods.mirrored") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.IsMirrored; });
+        if (id == "mods.relic") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.IsRelic; });
+        if (id == "mods.synthesised") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.IsSynthesised; });
         if (id == "chest.opened") return field(&CA::Chest, &CS::ReadChest, [](const auto& v) { return v.IsOpened; });
         if (id == "shrine.used") return field(&CA::Shrine, &CS::ReadShrine, [](const auto& v) { return v.IsUsed; });
         if (id == "targetable.targetable") return field(&CA::Targetable, &CS::ReadTargetable, [](const auto& v) { return v.IsTargetable; });
         if (id == "targetable.highlightable") return field(&CA::Targetable, &CS::ReadTargetable, [](const auto& v) { return v.IsHighlightable; });
+        if (id == "targetable.targeted") return field(&CA::Targetable, &CS::ReadTargetable, [](const auto& v) { return v.IsTargetedByPlayer; });
+        if (id == "targetable.hidden") return field(&CA::Targetable, &CS::ReadTargetable, [](const auto& v) { return v.HiddenFromPlayer; });
+        if (id == "targetable.questState") return field(&CA::Targetable, &CS::ReadTargetable, [](const auto& v) { return v.MeetsQuestState; });
+        if (id == "targetable.itemRequirements") return field(&CA::Targetable, &CS::ReadTargetable, [](const auto& v) { return v.MeetsItemRequirements; });
         if (id == "transitionable.state") return field(&CA::Transitionable, &CS::ReadTransitionable, [](const auto& v) { return v.CurrentState; });
         if (id == "blockage.blocked") return field(&CA::TriggerableBlockage, &CS::ReadTriggerableBlockage, [](const auto& v) { return v.IsBlocked; });
         if (id == "stack.count") return field(&CA::Stack, &CS::ReadStack, [](const auto& v) { return v.CurrentSize; });
         if (id == "charges.current") return field(&CA::Charges, &CS::ReadCharges, [](const auto& v) { return v.Current; });
         if (id == "actor.animation") return field(&CA::Actor, &CS::ReadActor, [](const auto& v) { return v.AnimationId; });
+        if (id == "actor.actionFlags") return field(&CA::Actor, &CS::ReadActorAction, [](const auto& v) { return v.Flags; });
+        if (id == "actor.destX") return field(&CA::Actor, &CS::ReadActorAction, [](const auto& v) { return v.DestX; });
+        if (id == "actor.destY") return field(&CA::Actor, &CS::ReadActorAction, [](const auto& v) { return v.DestY; });
+        if (id == "stats.weaponSet") return field(&CA::Stats, &CS::ReadStats, [](const auto& v) { return v.CurrentWeaponIndex; });
+        if (id == "animated.id") return field(&CA::Animated, &CS::ReadAnimated, [](const auto& v) { return v.Id; });
+        if (id == "stateMachine.states") return field(&CA::StateMachine, &CS::ReadStateMachine, [](const auto& v) { return v.StatesPtr; });
+        if (id == "minimapIcon.row") return field(&CA::MinimapIcon, &CS::ReadMinimapIcon, [](const auto& v) { return v.DatRowAddress; });
+        if (id == "npc.owner") return field(&CA::Npc, &CS::ReadNpc, [](const auto& v) { return v.EntityOwnerAddress; });
+        if (id == "diesAfterTime.owner") return field(&CA::DiesAfterTime, &CS::ReadDiesAfterTime, [](const auto& v) { return v.EntityOwnerAddress; });
+        if (id == "component.owner") {  // every kind of component, a few per entity: the header is shared
+            std::vector<Sample> out;
+            for (const PluginSDK::Entity* e : ents) {
+                int taken = 0;
+                for (const uintptr_t c : {e->Components.Render, e->Components.Positioned, e->Components.Life, e->Components.Targetable,
+                                          e->Components.Chest, e->Components.Actor, e->Components.Stats, e->Components.Base,
+                                          e->Components.Mods, e->Components.Animated, e->Components.OMP, e->Components.Player})
+                    if (c && taken < 4 && out.size() < kMaxSamples) {
+                        out.push_back({c, double(e->Address)});
+                        ++taken;
+                    }
+            }
+            return out;
+        }
         if (id == "area.level" && areaInstance && snap.CurrentAreaLevel > 0) return {{areaInstance, double(snap.CurrentAreaLevel)}};
         if (id == "area.player" && areaInstance && player.Address) return {{areaInstance, double(player.Address)}};
         return {};

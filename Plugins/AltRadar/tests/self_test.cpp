@@ -1424,6 +1424,13 @@ static void TestOffsetFinder(const fs::path& dir) {
             if (addr >= base && addr + n <= base + bytes.size()) { std::memcpy(out, &bytes[addr - base], n); return true; }
         return false;
     };
+    // Ids are unique, and each object's targets sit together (the table heads each group once).
+    std::set<std::string> seen, anchorsDone;
+    for (size_t i = 0; i < std::size(kTargets); ++i) {
+        assert(seen.insert(kTargets[i].id).second);
+        if (i > 0 && std::strcmp(kTargets[i].anchor, kTargets[i - 1].anchor) != 0)
+            assert(anchorsDone.insert(kTargets[i - 1].anchor).second && !anchorsDone.count(kTargets[i].anchor));
+    }
     const Target& level = *FindTarget("player.level");
     assert(std::string(level.id) == "player.level" && level.gameHelper2 == 0x204 && level.imkk000 == 0x204);
 
