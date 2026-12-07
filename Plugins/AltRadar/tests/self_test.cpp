@@ -1574,9 +1574,66 @@ static void TestOffsetFinder(const fs::path& dir) {
     assert(text.find("Stack component | stack.max | 0x10 -> 0x28 | 2 | 0x10 -> 0x28 | -\n") != std::string::npos);
     assert(text.find("life.current") == std::string::npos && text.find("area.serverData | 0x5B8 | quest log") != std::string::npos);
     assert(text.rfind("# AltRadar: offsets found in game, 3 of ", 0) == 0);
+    // Pointer paths. GameState -> InGameState (+0x90) -> AreaInstance (+0x290), the local player at
+    // +0x5D8; and a decoy holding the player too, through other objects.
+    const auto ptr = [&](uintptr_t base, uint32_t off, uint64_t to) { put(base, off, &to, 8); };
+    const uintptr_t gameState = 0x100000, igs = 0x110000, area = 0x120000, decoyA = 0x130000, decoyB = 0x140000;
+    const uint64_t playerEntity = 0x19000;
+    ptr(gameState, 0x90, igs);
+    ptr(gameState, 0x10, decoyA);
+    ptr(igs, 0x290, area);
+    ptr(area, 0x5D8, playerEntity);
+    ptr(decoyA, 0x40, decoyB);
+    ptr(decoyB, 0x08, playerEntity);
+    const PathTarget& local = kPathTargets[0];
+    assert(std::string(local.id) == "path.localPlayer");
+    PathGoal goal;
+    goal.pointer = playerEntity;
+    PathWalk walk;
+    walk.Start(local, gameState);
+    int slices = 0;
+    // Two objects a slice, as a frame's time budget would allow.
+    while (!walk.Step(read, goal, [&, n = 0]() mutable { return n++ >= 2; })) ++slices;
+    assert(slices > 1);
+    assert((walk.Found() == std::vector<std::string>{"0x10 -> 0x40 -> 0x8", "0x90 -> 0x290 -> 0x5D8"}));
+    LearnedPaths paths;
+    Learn(paths, walk.Found());
+    assert(DescribePath(paths) == "2 candidates");
+    // Next area: the decoy no longer holds the player; the chain still does.
+    ptr(decoyB, 0x08, 0);
+    walk.Start(local, gameState);
+    while (!walk.Step(read, goal, [] { return false; })) {}
+    Learn(paths, walk.Found());
+    assert(DescribePath(paths) == "0x90 -> 0x290 -> 0x5D8" && QuorumPath(paths, local.gameHelper2, local.imkk000) == std::make_pair(2, 3));
+    // The camera matrix, stored transposed, one hop from InGameState.
+    const uintptr_t camera = 0x150000;
+    ptr(igs, 0x368, camera);
+    float matrix[16];
+    for (int i = 0; i < 16; ++i) goal.matrix[i] = 0.5f + static_cast<float>(i);
+    for (int i = 0; i < 16; ++i) matrix[i] = goal.matrix[(i % 4) * 4 + i / 4];
+    put(camera, 0x1A0, matrix, sizeof(matrix));
+    walk.Start(*std::find_if(std::begin(kPathTargets), std::end(kPathTargets), [](const PathTarget& t) { return std::string(t.id) == "path.camera"; }), igs);
+    while (!walk.Step(read, goal, [] { return false; })) {}
+    assert((walk.Found() == std::vector<std::string>{"0x368 -> 0x1A0"}));
+    // The area id: AreaInstance -> its data row (+0x98), whose first field points at the characters.
+    const uintptr_t row = 0x160000, idChars = 0x170000;
+    ptr(area, 0x98, row);
+    ptr(row, 0x00, idChars);
+    putWide(idChars, 0, u"G1_1");
+    put(idChars, 8, &nul, 2);
+    goal.text = u"G1_1";
+    const PathTarget& areaId = *std::find_if(std::begin(kPathTargets), std::end(kPathTargets), [](const PathTarget& t) { return std::string(t.id) == "path.areaId"; });
+    walk.Start(areaId, area);
+    while (!walk.Step(read, goal, [] { return false; })) {}
+    assert((walk.Found() == std::vector<std::string>{"0x98 -> 0x0"}));
+    st.paths["path.localPlayer"] = paths;
+    st.autoScan = true;
+    assert(ExportSettled(st, kNone).find("path from GameState | path.localPlayer | 0x90 -> 0x290 -> 0x5D8 | 2 | ") != std::string::npos);
+    assert(st.Save(dir));
     Store back;
     back.Load(dir);
     assert(back.byTarget.at("player.level").candidates == l.candidates && back.byTarget.at("entity.id").candidates == ids.candidates);
+    assert(back.paths.at("path.localPlayer").candidates == paths.candidates && back.paths.at("path.localPlayer").scans == 2 && back.autoScan);
 }
 
 static void TestExitDestination() {

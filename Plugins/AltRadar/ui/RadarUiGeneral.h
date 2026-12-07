@@ -7,9 +7,14 @@
 #include "ui/RadarUiHotkeys.h"
 #include "ui/RadarUiMechanics.h"
 
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <optional>
+#include <string>
 
 namespace RadarUi {
 
@@ -575,6 +580,19 @@ struct OffsetFinderState {
     RadarData::Offsets::Store store;
     bool loaded = false;
     std::string note;
+    // The pointer path search, a slice each frame (RunOffsetFinderIdle); one target at a time.
+    RadarData::Offsets::PathWalk walk;
+    RadarData::Offsets::PathGoal goal;
+    size_t pathIndex = 0;
+    bool walking = false;
+    uintptr_t roots[3] = {};  // GameState, InGameState, AreaInstance
+    uint64_t areaCounter = 0;
+    uint64_t pointer[std::size(RadarData::Offsets::kPathTargets)] = {};
+    std::u16string text[std::size(RadarData::Offsets::kPathTargets)];
+    // Scanning by itself: a few seconds into each new area, once its entities have loaded.
+    uint64_t autoArea = 0;
+    std::chrono::steady_clock::time_point autoAt{};
+    bool autoPending = false;
 };
 inline OffsetFinderState& UiOffsetFinder() {
     static OffsetFinderState state;
@@ -591,10 +609,12 @@ inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::Radar
     const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
     const auto& player = snap.Player;
     const auto playerData = player.Components.Player ? ctx->Components.ReadPlayer(player.Components.Player) : PluginSDK::Player{};
+    auto& st = UiOffsetFinder();
     std::vector<uintptr_t> hops = overlay.questLog.Get().last.hops;
     if (hops.size() < 4)
         hops = RadarQuest::ReadFlags(read, ctx->Memory.GetPatternAddress("Game States"), RadarQuest::ChainOffsets{}, 0).hops;
     const uintptr_t areaInstance = hops.size() >= 4 ? hops[3] : 0;
+    for (size_t i = 0; i < 3; ++i) st.roots[i] = hops.size() > i + 1 ? hops[i + 1] : 0;
 
     // Up to this many objects per value: most settle in one scan, and the reads (all in the click's
     // frame) stay short.
@@ -753,6 +773,12 @@ inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::Radar
             return out;
         }
         if (id == "area.level" && areaInstance && snap.CurrentAreaLevel > 0) return {{areaInstance, double(snap.CurrentAreaLevel)}};
+        if (id == "area.hash" && areaInstance && !snap.CurrentAreaHash.empty()) {
+            // Digits only: decimal; otherwise hexadecimal.
+            const bool decimal = snap.CurrentAreaHash.find_first_not_of("0123456789") == std::string::npos;
+            const double hash = static_cast<double>(std::strtoull(snap.CurrentAreaHash.c_str(), nullptr, decimal ? 10 : 16));
+            return {{areaInstance, hash}};
+        }
         if (id == "area.player" && areaInstance && player.Address) return {{areaInstance, double(player.Address)}};
         return {};
     };
@@ -766,9 +792,76 @@ inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::Radar
         settled += learned.candidates.size() == 1;
     }
     store.Save(overlay.pluginDir);
+    // Then the pointer paths, over the next frames, each with what the SDK says it leads to.
+    for (size_t i = 0; i < std::size(kPathTargets); ++i) {
+        const std::string id = kPathTargets[i].id;
+        st.pointer[i] = id == "path.localPlayer" ? player.Address
+                        : id == "path.uiRoot"    ? ctx->Ui.GetUiRoot()
+                        : id == "path.gameUi"    ? ctx->Ui.GetGameUiRoot()
+                                                 : 0;
+        st.text[i] = id == "path.areaId" ? Utf16(ctx->Game.GetAreaId()) : id == "path.areaName" ? Utf16(snap.CurrentAreaName) : u"";
+    }
+    st.areaCounter = snap.AreaChangeCounter;
+    st.pathIndex = SIZE_MAX;
+    st.walking = true;
     char note[96];
     std::snprintf(note, sizeof(note), "Scanned %d values; %d settled on one offset.", scanned, settled);
     return note;
+}
+
+// Starts the next path target with a root and something to look for, or ends the search.
+inline void NextPathTarget(OffsetFinderState& st, const std::filesystem::path& pluginDir) {
+    using namespace RadarData::Offsets;
+    while (++st.pathIndex < std::size(kPathTargets)) {
+        const PathTarget& t = kPathTargets[st.pathIndex];
+        const uintptr_t root = st.roots[static_cast<int>(t.root)];
+        const bool known = t.goal == Goal::Matrix || (t.goal == Goal::Pointer ? st.pointer[st.pathIndex] != 0 : !st.text[st.pathIndex].empty());
+        if (!root || !known) continue;
+        st.goal.pointer = st.pointer[st.pathIndex];
+        st.goal.text = st.text[st.pathIndex];
+        st.walk.Start(t, root);
+        return;
+    }
+    st.walking = false;
+    st.store.Save(pluginDir);
+    int settled = 0;
+    for (const auto& [id, l] : st.store.paths) settled += l.candidates.size() == 1;
+    st.note = "Done; " + std::to_string(settled) + " pointer paths settled.";
+}
+
+// Each frame: the path search's slice (about 2 ms), and a scan by itself in a new area.
+inline void RunOffsetFinderIdle(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay, const PluginSDK::Snapshot& snap) {
+    using namespace RadarData::Offsets;
+    auto& st = UiOffsetFinder();
+    if (!st.loaded) {
+        st.store.Load(overlay.pluginDir);
+        st.loaded = true;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (st.store.autoScan && !st.walking) {
+        if (snap.AreaChangeCounter != st.autoArea) {
+            st.autoArea = snap.AreaChangeCounter;
+            st.autoAt = now + std::chrono::seconds(5);
+            st.autoPending = true;
+        } else if (st.autoPending && now >= st.autoAt) {
+            st.autoPending = false;
+            st.note = ScanOffsets(ctx, overlay, st.store);
+        }
+    }
+    if (!st.walking) return;
+    if (snap.AreaChangeCounter != st.areaCounter) {  // the objects are gone
+        st.walking = false;
+        st.note = "Pointer paths stopped: the area changed. Scan again.";
+        return;
+    }
+    if (st.pathIndex == SIZE_MAX) NextPathTarget(st, overlay.pluginDir);
+    if (!st.walking) return;
+    std::copy(std::begin(snap.WorldToScreenMatrix), std::end(snap.WorldToScreenMatrix), std::begin(st.goal.matrix));
+    const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+    const auto deadline = now + std::chrono::milliseconds(2);
+    if (!st.walk.Step(read, st.goal, [&] { return std::chrono::steady_clock::now() >= deadline; })) return;
+    if (!st.walk.Found().empty()) Learn(st.store.paths[kPathTargets[st.pathIndex].id], st.walk.Found());
+    NextPathTarget(st, overlay.pluginDir);
 }
 
 // Debug: offsets found in game next to the published ones (data/OffsetFinder.h).
@@ -784,7 +877,9 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
          "GameHelper2 and imkk000/poe2-offsets publish. Each scan reads you and up to 16 things nearby with that\n"
          "part (monsters, chests, shrines, doors, items), so scan near them. Scan again after the values change\n"
          "(take damage, gain XP, move, change area) until each settles on one offset. Read-only.");
+    ImGui::BeginDisabled(st.walking);
     if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS "  Scan now")) st.note = ScanOffsets(ctx, overlay, st.store);
+    ImGui::EndDisabled();
     ImGui::SameLine();
     if (SubtleButton(ICON_FA_COPY "  Copy confirmed")) {
         const auto& ql = overlay.questLog.Get();
@@ -799,10 +894,17 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
         st.store.Save(overlay.pluginDir);
         st.note = "Forgotten.";
     }
-    if (!st.note.empty()) {
+    if (st.walking && st.pathIndex < std::size(kPathTargets)) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("Following pointers: %s (%zu of %zu), %zu objects", kPathTargets[st.pathIndex].label,
+                            st.pathIndex + 1, std::size(kPathTargets), st.walk.Visited());
+    } else if (!st.note.empty()) {
         ImGui::SameLine();
         ImGui::TextDisabled("%s", st.note.c_str());
     }
+    if (ImGui::Checkbox("Scan by itself in each new area", &st.store.autoScan)) st.store.Save(overlay.pluginDir);
+    Tip("A scan five seconds into each area, the pointer paths over the next few seconds (about 2 ms a\n"
+        "frame). Results build up as you play.");
     const Palette pal = Colors();
     const auto row = [&](const Target* t, const char* label, const Learned& ours, uint32_t gh2, uint32_t imkk) {
         const auto offsetText = [t](uint32_t v) { return OffsetText(t, v); };
@@ -851,6 +953,40 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
         if (ql.any) serverData.candidates = {ql.offsets.serverData};
         row(nullptr, "Server data", serverData, 0x5B8, 0x5B0);
         Tip("Found here: the offset the quest log reader reads valid quest flags through.");
+        // Pointer paths, from the objects the quest log's chain reaches.
+        Root root = Root::AreaInstance;
+        bool firstPath = true;
+        static const LearnedPaths kNoPath;
+        for (const PathTarget& t : kPathTargets) {
+            if (firstPath || t.root != root) {
+                root = t.root;
+                firstPath = false;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("Pointer path from %s", kRootNames[static_cast<int>(root)]);
+            }
+            const auto it = st.store.paths.find(t.id);
+            const LearnedPaths& ours = it == st.store.paths.end() ? kNoPath : it->second;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(t.label);
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(DescribePath(ours).c_str());
+            if (ours.candidates.size() > 1 && ours.candidates.size() <= 8) {
+                std::string list;
+                for (const auto& c : ours.candidates) list += (list.empty() ? "" : "\n") + c;
+                Tip(list.c_str());
+            }
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(t.gameHelper2 ? t.gameHelper2 : "-");
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(t.imkk000 ? t.imkk000 : "-");
+            ImGui::TableNextColumn();
+            const auto [agree, sources] = QuorumPath(ours, t.gameHelper2, t.imkk000);
+            if (sources == 0) ImGui::TextDisabled("-");
+            else if (sources == 1) ImGui::TextDisabled("1 source");
+            else ImGui::TextColored(agree == sources ? pal.Success : agree * 2 > sources ? pal.Warning : pal.Error, "%d of %d", agree, sources);
+        }
         ImGui::EndTable();
     }
 }

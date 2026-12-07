@@ -18,11 +18,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <deque>
+#include <functional>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace RadarData::Offsets {
@@ -120,8 +123,9 @@ inline constexpr Target kTargets[] = {
     {"npc.owner", "Owner entity", "Npc component", Kind::Ptr, 0x100, kNone, kNone},
     {"diesAfterTime.owner", "Owner entity", "DiesAfterTime component", Kind::Ptr, 0x100, kNone, kNone},
     {"component.owner", "Owner entity", "Any component (the shared header)", Kind::Ptr, 0x100, 0x08, kNone},
-    {"area.level", "Area level", "AreaInstance", Kind::U8, 0x1000, kNone, 0xBC},
-    {"area.player", "Local player", "AreaInstance", Kind::Ptr, 0x1000, kNone, 0x5D0},
+    {"area.level", "Area level", "AreaInstance", Kind::U8, 0x1000, 0xC4, 0xBC},
+    {"area.hash", "Area hash", "AreaInstance", Kind::U32, 0x1000, 0x11C, 0x114},
+    {"area.player", "Local player", "AreaInstance", Kind::Ptr, 0x1000, 0x5D8, 0x5D0},
 };
 
 /// The target with this id, or nullptr.
@@ -188,7 +192,8 @@ inline bool TextAt(const RadarQuest::ReadFn& read, uint64_t chars, uint64_t size
 // The text at `p` (inside `len` bytes of an object): as a std::string / std::wstring (MSVC: the
 // characters inline when short, else a pointer; size at +0x10, capacity at +0x18), or a pointer to
 // a null-terminated string. 8-bit only when the text is ASCII.
-inline bool HoldsText(const RadarQuest::ReadFn& read, const uint8_t* p, size_t len, const std::u16string& want) {
+inline bool HoldsText(const RadarQuest::ReadFn& read, const uint8_t* p, size_t len, const std::u16string& want,
+                      bool pointerForm = true) {
     const bool ascii = std::all_of(want.begin(), want.end(), [](char16_t c) { return c < 0x80; });
     uint64_t first8;
     std::memcpy(&first8, p, 8);
@@ -212,7 +217,7 @@ inline bool HoldsText(const RadarQuest::ReadFn& read, const uint8_t* p, size_t l
             }
         }
     }
-    if (!HeapLike(first8)) return false;
+    if (!pointerForm || !HeapLike(first8)) return false;
     return TextAt(read, first8, want.size(), 2, want, true) || (ascii && TextAt(read, first8, want.size(), 1, want, true));
 }
 
@@ -286,17 +291,21 @@ inline std::vector<uint32_t> Matches(const RadarQuest::ReadFn& read, const Targe
     return out;
 }
 
-/// What scans have learned about one target.
-struct Learned {
-    std::vector<uint32_t> candidates;  // sorted
+/// What scans have learned about one target: offsets, or pointer paths as text.
+template <typename T>
+struct LearnedOf {
+    std::vector<T> candidates;  // sorted
     int scans = 0;
     bool restarted = false;  // the last scan matched none of the old candidates (a patch?)
 };
+using Learned = LearnedOf<uint32_t>;
+using LearnedPaths = LearnedOf<std::string>;
 
 /// Keeps the candidates this scan agrees with; when none are left, starts again from this scan.
-inline void Learn(Learned& l, const std::vector<uint32_t>& now) {
+template <typename T>
+void Learn(LearnedOf<T>& l, const std::vector<T>& now) {
     if (now.empty()) return;  // nothing read: keep what we have
-    std::vector<uint32_t> kept;
+    std::vector<T> kept;
     if (l.scans > 0) std::set_intersection(l.candidates.begin(), l.candidates.end(), now.begin(), now.end(), std::back_inserter(kept));
     l.restarted = l.scans > 0 && kept.empty();
     l.candidates = kept.empty() ? now : kept;
@@ -331,18 +340,203 @@ inline std::pair<int, int> Quorum(const Learned& ours, uint32_t gameHelper2, uin
     return {best, static_cast<int>(votes.size())};
 }
 
+// --- Pointer paths ---------------------------------------------------------------------------
+// From an object the quest log reader's chain reaches (proved by the quest flags it reads), follow
+// every pointer a few hops deep and look for something the SDK knows: the local player's address,
+// the camera matrix, a UI root, the area's id. A path is the pointer offsets followed, then the
+// field's offset: "0x90 -> 0x290 -> 0x5D8".
+
+enum class Root : uint8_t { GameState, InGameState, AreaInstance };
+inline constexpr const char* kRootNames[] = {"GameState", "InGameState", "AreaInstance"};
+enum class Goal : uint8_t { Pointer, Matrix, Text };
+
+struct PathTarget {
+    const char* id;
+    const char* label;
+    Root root;
+    Goal goal;
+    uint8_t depth;           // pointer hops from the root, at most 2
+    uint32_t window[3];      // bytes read at each depth
+    const char* gameHelper2; // published path, nullptr: none
+    const char* imkk000;
+};
+
+inline constexpr PathTarget kPathTargets[] = {
+    {"path.localPlayer", "Local player", Root::GameState, Goal::Pointer, 2, {0x200, 0x1000, 0x1000},
+     "0x90 -> 0x290 -> 0x5D8", "0x90 -> 0x290 -> 0x5D0"},
+    {"path.camera", "Camera matrix", Root::InGameState, Goal::Matrix, 1, {0x1000, 0x800, 0}, "0x368 -> 0x1A0", "0x368 -> 0x1A0"},
+    {"path.uiRoot", "UI root", Root::InGameState, Goal::Pointer, 1, {0x1000, 0x1000, 0}, "0x2F0 -> 0x340", nullptr},
+    {"path.gameUi", "Game UI root", Root::InGameState, Goal::Pointer, 1, {0x1000, 0x1000, 0}, "0x2F0 -> 0xBE0", nullptr},
+    {"path.areaId", "Area id", Root::AreaInstance, Goal::Text, 1, {0x1000, 0x40, 0}, nullptr, "0x98 -> 0x0"},
+    {"path.areaName", "Area name", Root::AreaInstance, Goal::Text, 1, {0x1000, 0x40, 0}, nullptr, nullptr},
+};
+
+/// What a path search looks for; the camera matrix is refreshed each frame (the camera moves).
+struct PathGoal {
+    uint64_t pointer = 0;
+    float matrix[16] = {};
+    std::u16string text;
+};
+
+inline std::string PathText(const std::vector<uint32_t>& offsets) {
+    std::string out;
+    char b[16];
+    for (uint32_t o : offsets) {
+        std::snprintf(b, sizeof(b), "0x%X", o);
+        out += (out.empty() ? "" : " -> ") + std::string(b);
+    }
+    return out;
+}
+
+// The 16 floats at `p` are the matrix, as stored or transposed (within rounding: the SDK copies it).
+inline bool MatrixAt(const uint8_t* p, const float (&want)[16]) {
+    float m[16];
+    std::memcpy(m, p, sizeof(m));
+    const auto closeTo = [](float a, float b) { return std::isfinite(a) && std::fabs(a - b) <= 1e-3f * std::max(1.f, std::fabs(b)); };
+    bool same = true, transposed = true;
+    for (int i = 0; i < 16 && (same || transposed); ++i) {
+        same = same && closeTo(m[i], want[i]);
+        transposed = transposed && closeTo(m[i], want[(i % 4) * 4 + i / 4]);
+    }
+    const bool blank = std::all_of(std::begin(want), std::end(want), [](float v) { return v == 0.f; });
+    return !blank && (same || transposed);
+}
+
+/// One path search, a few objects at a time: Step until it says it is done.
+class PathWalk {
+public:
+    static constexpr size_t kMaxObjects = 50000;
+
+    void Start(const PathTarget& t, uintptr_t root) {
+        *this = PathWalk{};
+        target_ = &t;
+        if (root) queue_.push_back({root, 0, {}});
+        seen_.insert(root);
+    }
+    /// Visits objects until `outOfTime` says stop. True once there is nothing left to visit.
+    bool Step(const RadarQuest::ReadFn& read, const PathGoal& goal, const std::function<bool()>& outOfTime) {
+        std::vector<uint8_t> buf;
+        while (!queue_.empty() && visited_ < kMaxObjects) {
+            if (outOfTime()) return false;
+            Node n = std::move(queue_.front());
+            queue_.pop_front();
+            ++visited_;
+            if (!ReadNode(read, n, buf)) continue;
+            Check(read, goal, n, buf);
+            if (n.depth < target_->depth) Expand(n, buf);
+        }
+        std::sort(found_.begin(), found_.end());
+        found_.erase(std::unique(found_.begin(), found_.end()), found_.end());
+        return true;
+    }
+    const std::vector<std::string>& Found() const { return found_; }
+    size_t Visited() const { return visited_; }
+
+private:
+    struct Node {
+        uintptr_t address;
+        uint8_t depth;
+        std::vector<uint32_t> path;
+    };
+
+    // An object near the end of its memory can fail a long read: try shorter ones.
+    bool ReadNode(const RadarQuest::ReadFn& read, const Node& n, std::vector<uint8_t>& buf) const {
+        for (uint32_t size = target_->window[n.depth]; size >= 0x40; size /= 4) {
+            buf.resize(size);
+            if (read(n.address, buf.data(), buf.size())) return true;
+        }
+        return false;
+    }
+    void Check(const RadarQuest::ReadFn& read, const PathGoal& goal, const Node& n, const std::vector<uint8_t>& buf) {
+        const auto hit = [&](uint32_t off) {
+            auto path = n.path;
+            path.push_back(off);
+            found_.push_back(PathText(path));
+        };
+        switch (target_->goal) {
+            case Goal::Pointer:
+                for (uint32_t off = 0; off + 8 <= buf.size(); off += 8) {
+                    uint64_t v;
+                    std::memcpy(&v, &buf[off], 8);
+                    if (v == goal.pointer && v) hit(off);
+                }
+                break;
+            case Goal::Matrix:
+                for (uint32_t off = 0; off + 64 <= buf.size(); off += 4)
+                    if (MatrixAt(&buf[off], goal.matrix)) hit(off);
+                break;
+            case Goal::Text:
+                // A pointer to characters costs a read per pointer: only in the last, small objects.
+                for (uint32_t off = 0; off + 8 <= buf.size(); off += 8)
+                    if (!goal.text.empty() && HoldsText(read, &buf[off], buf.size() - off, goal.text, n.depth == target_->depth))
+                        hit(off);
+                break;
+        }
+    }
+    void Expand(const Node& n, const std::vector<uint8_t>& buf) {
+        for (uint32_t off = 0; off + 8 <= buf.size(); off += 8) {
+            uint64_t p;
+            std::memcpy(&p, &buf[off], 8);
+            // Heap objects only: module addresses (code, vtables, static data) sit above this.
+            if (p < 0x10000 || p >= 0x7F0000000000ull || !seen_.insert(static_cast<uintptr_t>(p)).second) continue;
+            auto path = n.path;
+            path.push_back(off);
+            queue_.push_back({static_cast<uintptr_t>(p), static_cast<uint8_t>(n.depth + 1), std::move(path)});
+        }
+    }
+
+    const PathTarget* target_ = nullptr;
+    std::deque<Node> queue_;
+    std::unordered_set<uintptr_t> seen_;
+    std::vector<std::string> found_;
+    size_t visited_ = 0;
+};
+
+/// "0x90 -> 0x290 -> 0x5D8" once one path is left, "N candidates" before, "-" when never found.
+inline std::string DescribePath(const LearnedPaths& l) {
+    if (l.candidates.size() == 1) return l.candidates[0];
+    if (l.candidates.empty()) return "-";
+    return std::to_string(l.candidates.size()) + " candidates";
+}
+
+/// Quorum (above) for paths.
+inline std::pair<int, int> QuorumPath(const LearnedPaths& ours, const char* gameHelper2, const char* imkk000) {
+    std::vector<std::string> votes;
+    if (ours.candidates.size() == 1) votes.push_back(ours.candidates[0]);
+    if (gameHelper2) votes.emplace_back(gameHelper2);
+    if (imkk000) votes.emplace_back(imkk000);
+    int best = 0;
+    for (const auto& v : votes) best = std::max(best, static_cast<int>(std::count(votes.begin(), votes.end(), v)));
+    return {best, static_cast<int>(votes.size())};
+}
+
 struct Store {
     std::map<std::string, Learned> byTarget;
+    std::map<std::string, LearnedPaths> paths;
+    bool autoScan = false;  // scan by itself a few seconds into each new area
 
     static std::filesystem::path PathFor(const std::filesystem::path& pluginDir) {
         return pluginDir / "config" / "offsets_found.json";
     }
     void Load(const std::filesystem::path& pluginDir) {
         byTarget.clear();
+        paths.clear();
         std::ifstream in(PathFor(pluginDir), std::ios::binary);
         if (!in) return;
         const auto j = nlohmann::json::parse(in, nullptr, false);
-        if (!j.is_object() || !j.contains("Targets") || !j["Targets"].is_object()) return;
+        if (!j.is_object()) return;
+        autoScan = j.value("AutoScan", false);
+        if (j.contains("Paths") && j["Paths"].is_object())
+            for (const auto& [id, v] : j["Paths"].items()) {
+                if (!v.is_object() || !v.contains("Candidates") || !v["Candidates"].is_array()) continue;
+                LearnedPaths l;
+                for (const auto& c : v["Candidates"])
+                    if (c.is_string()) l.candidates.push_back(c.get<std::string>());
+                std::sort(l.candidates.begin(), l.candidates.end());
+                l.scans = v.value("Scans", l.candidates.empty() ? 0 : 1);
+                paths[id] = std::move(l);
+            }
+        if (!j.contains("Targets") || !j["Targets"].is_object()) return;
         for (const auto& [id, v] : j["Targets"].items()) {
             if (!v.is_object() || !v.contains("Candidates") || !v["Candidates"].is_array()) continue;
             Learned l;
@@ -357,6 +551,9 @@ struct Store {
         nlohmann::json j;
         j["Targets"] = nlohmann::json::object();
         for (const auto& [id, l] : byTarget) j["Targets"][id] = {{"Candidates", l.candidates}, {"Scans", l.scans}};
+        j["Paths"] = nlohmann::json::object();
+        for (const auto& [id, l] : paths) j["Paths"][id] = {{"Candidates", l.candidates}, {"Scans", l.scans}};
+        j["AutoScan"] = autoScan;
         std::error_code ec;
         std::filesystem::create_directories(PathFor(pluginDir).parent_path(), ec);
         return WriteFileAtomic(PathFor(pluginDir), j.dump(2));
@@ -377,7 +574,16 @@ inline std::string ExportSettled(const Store& store, uint32_t serverData) {
                  std::to_string(it->second.scans) + " | " + OffsetText(&t, t.gameHelper2) + " | " + OffsetText(&t, t.imkk000) + "\n";
     }
     if (serverData != kNone) lines += "AreaInstance | area.serverData | " + OffsetText(nullptr, serverData) + " | quest log | 0x5B8 | 0x5B0\n";
-    return "# AltRadar: offsets found in game, " + std::to_string(settled) + " of " + std::to_string(std::size(kTargets)) +
+    for (const PathTarget& t : kPathTargets) {
+        const auto it = store.paths.find(t.id);
+        if (it == store.paths.end() || it->second.candidates.size() != 1) continue;
+        ++settled;
+        lines += std::string("path from ") + kRootNames[static_cast<int>(t.root)] + " | " + t.id + " | " + it->second.candidates[0] +
+                 " | " + std::to_string(it->second.scans) + " | " + (t.gameHelper2 ? t.gameHelper2 : "-") + " | " +
+                 (t.imkk000 ? t.imkk000 : "-") + "\n";
+    }
+    return "# AltRadar: offsets found in game, " + std::to_string(settled) + " of " +
+           std::to_string(std::size(kTargets) + std::size(kPathTargets)) +
            " values settled\n# object | value | offset | scans | GameHelper2 | imkk000\n" + lines;
 }
 
