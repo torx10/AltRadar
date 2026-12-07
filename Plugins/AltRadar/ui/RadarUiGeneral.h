@@ -634,11 +634,28 @@ inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::Radar
         });
     };
     using CS = PluginSDK::ComponentsService;
+    // A component's text field (UTF-8 from the SDK), for the text matcher.
+    const auto text = [&](uintptr_t CA::*comp, auto reader, auto of) {
+        std::vector<Sample> out;
+        for (const PluginSDK::Entity* e : ents) {
+            if (out.size() >= kMaxSamples) break;
+            const uintptr_t c = e->Components.*comp;
+            if (!c) continue;
+            const auto v = (ctx->Components.*reader)(c);
+            if (v.Valid && !of(v).empty()) out.push_back({c, 0.0, RadarData::Offsets::Utf16(of(v))});
+        }
+        return out;
+    };
 
     const auto samplesFor = [&](const Target& t) -> std::vector<Sample> {
         const std::string id = t.id;
         if (id == "player.level" && playerData.Valid && playerData.Level) return {{player.Components.Player, double(playerData.Level)}};
         if (id == "player.xp" && playerData.Valid && playerData.Xp) return {{player.Components.Player, double(playerData.Xp)}};
+        if (id == "player.name" && player.Components.Player) {
+            const std::u16string name = !player.PlayerName.empty() ? std::u16string(player.PlayerName.begin(), player.PlayerName.end())
+                                                                   : Utf16(playerData.Name);
+            if (!name.empty()) return {{player.Components.Player, 0.0, name}};
+        }
         if (id == "life.current") return life([](const PluginSDK::Life& l) { return double(l.Health.Current); });
         if (id == "life.max") return life([](const PluginSDK::Life& l) { return double(l.Health.Total); });
         if (id == "life.regen") return life([](const PluginSDK::Life& l) { return double(l.Health.Regeneration); });
@@ -648,6 +665,12 @@ inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::Radar
         if (id == "mana.reservedPercent") return life([](const PluginSDK::Life& l) { return double(l.Mana.ReservedPercent); });
         if (id == "es.current") return life([](const PluginSDK::Life& l) { return double(l.EnergyShield.Current); });
         if (id == "es.max") return life([](const PluginSDK::Life& l) { return double(l.EnergyShield.Total); });
+        if (id == "entity.path") {
+            std::vector<Sample> out;
+            for (const PluginSDK::Entity* e : ents)
+                if (!e->Path.empty() && out.size() < kMaxSamples) out.push_back({e->Address, 0.0, std::u16string(e->Path.begin(), e->Path.end())});
+            return out;
+        }
         if (id == "entity.details") {
             std::vector<Sample> out;
             for (const PluginSDK::Entity* e : ents)
@@ -701,6 +724,14 @@ inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::Radar
         if (id == "actor.actionFlags") return field(&CA::Actor, &CS::ReadActorAction, [](const auto& v) { return v.Flags; });
         if (id == "actor.destX") return field(&CA::Actor, &CS::ReadActorAction, [](const auto& v) { return v.DestX; });
         if (id == "actor.destY") return field(&CA::Actor, &CS::ReadActorAction, [](const auto& v) { return v.DestY; });
+        if (id == "actor.animationName") return text(&CA::Actor, &CS::ReadActor, [](const auto& v) { return v.AnimationName; });
+        if (id == "base.width") return field(&CA::Base, &CS::ReadBase, [](const auto& v) { return v.Width; });
+        if (id == "base.height") return field(&CA::Base, &CS::ReadBase, [](const auto& v) { return v.Height; });
+        if (id == "base.name") return text(&CA::Base, &CS::ReadBase, [](const auto& v) { return v.BaseTypeName; });
+        if (id == "stack.max") return field(&CA::Stack, &CS::ReadStack, [](const auto& v) { return v.MaxSize; });
+        if (id == "charges.perUse") return field(&CA::Charges, &CS::ReadCharges, [](const auto& v) { return v.PerUseCharges; });
+        if (id == "chest.label" || id == "chest.labelData")
+            return field(&CA::Chest, &CS::ReadChest, [](const auto& v) { return v.IsLabelVisible; });
         if (id == "stats.weaponSet") return field(&CA::Stats, &CS::ReadStats, [](const auto& v) { return v.CurrentWeaponIndex; });
         if (id == "animated.id") return field(&CA::Animated, &CS::ReadAnimated, [](const auto& v) { return v.Id; });
         if (id == "stateMachine.states") return field(&CA::StateMachine, &CS::ReadStateMachine, [](const auto& v) { return v.StatesPtr; });
@@ -755,6 +786,14 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
          "(take damage, gain XP, move, change area) until each settles on one offset. Read-only.");
     if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS "  Scan now")) st.note = ScanOffsets(ctx, overlay, st.store);
     ImGui::SameLine();
+    if (SubtleButton(ICON_FA_COPY "  Copy confirmed")) {
+        const auto& ql = overlay.questLog.Get();
+        ImGui::SetClipboardText(ExportSettled(st.store, ql.any ? ql.offsets.serverData : kNone).c_str());
+        st.note = "Copied the settled offsets.";
+    }
+    Tip("Copies every value that has settled on one offset, with the published ones beside it, as\n"
+        "plain text. Offsets only: no names or values read from the game.");
+    ImGui::SameLine();
     if (SubtleButton(ICON_FA_TRASH "  Forget")) {
         st.store.byTarget.clear();
         st.store.Save(overlay.pluginDir);
@@ -765,18 +804,13 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
         ImGui::TextDisabled("%s", st.note.c_str());
     }
     const Palette pal = Colors();
-    const auto offsetText = [](uint32_t v) {
-        char b[16];
-        if (v == kNone) return std::string("-");
-        std::snprintf(b, sizeof(b), "0x%X", v);
-        return std::string(b);
-    };
-    const auto row = [&](const char* label, const Learned& ours, uint32_t gh2, uint32_t imkk) {
+    const auto row = [&](const Target* t, const char* label, const Learned& ours, uint32_t gh2, uint32_t imkk) {
+        const auto offsetText = [t](uint32_t v) { return OffsetText(t, v); };
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(label);
         ImGui::TableNextColumn();
-        ImGui::TextUnformatted(Describe(ours).c_str());
+        ImGui::TextUnformatted(Describe(ours, t).c_str());
         if (ours.candidates.size() > 1 && ours.candidates.size() <= 8) {
             std::string list;
             for (uint32_t c : ours.candidates) list += (list.empty() ? "" : ", ") + offsetText(c);
@@ -809,13 +843,13 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
                 ImGui::TextDisabled("%s", anchor);
             }
             const auto it = st.store.byTarget.find(t.id);
-            row(t.label, it == st.store.byTarget.end() ? kEmpty : it->second, t.gameHelper2, t.imkk000);
+            row(&t, t.label, it == st.store.byTarget.end() ? kEmpty : it->second, t.gameHelper2, t.imkk000);
         }
         // The quest log reader proves its server data offset by reading valid quest flags through it.
         const auto& ql = overlay.questLog.Get();
         Learned serverData;
         if (ql.any) serverData.candidates = {ql.offsets.serverData};
-        row("Server data", serverData, 0x5B8, 0x5B0);
+        row(nullptr, "Server data", serverData, 0x5B8, 0x5B0);
         Tip("Found here: the offset the quest log reader reads valid quest flags through.");
         ImGui::EndTable();
     }

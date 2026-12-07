@@ -1502,10 +1502,78 @@ static void TestOffsetFinder(const fs::path& dir) {
     put(0x40000, 0x5D0, &self, 8);
     assert(Matches(read, *FindTarget("area.player"), {{0x40000, static_cast<double>(self)}}) == std::vector<uint32_t>{0x5D0});
 
+    // Text, however the game keeps it. A std::wstring short enough to sit inline (capacity 7)...
+    const Target& name = *FindTarget("player.name");
+    const auto putWide = [&](uintptr_t base, uint32_t off, std::u16string_view t) {
+        for (size_t i = 0; i < t.size(); ++i) put(base, off + static_cast<uint32_t>(2 * i), &t[i], 2);
+    };
+    const auto putStd = [&](uintptr_t base, uint32_t off, uint64_t size, uint64_t cap) {
+        put(base, off + 0x10, &size, 8);
+        put(base, off + 0x18, &cap, 8);
+    };
+    putWide(0x80000, 0x1B0, u"Mia");
+    putStd(0x80000, 0x1B0, 3, 7);
+    putWide(0x80000, 0x300, u"Mia");  // the same characters, but not a string object: no size there
+    assert(Matches(read, name, {{0x80000, 0, u"Mia"}}) == std::vector<uint32_t>{0x1B0});
+    // ...one on the heap...
+    const uint64_t heap = 0x81000;
+    putWide(heap, 0, u"Wanderer");
+    put(0x82000, 0x1B0, &heap, 8);
+    putStd(0x82000, 0x1B0, 8, 15);
+    assert(Matches(read, name, {{0x82000, 0, u"Wanderer"}}) == std::vector<uint32_t>{0x1B0});
+    // ...a narrow std::string for ASCII, and a pointer to a null-terminated string.
+    put(0x83000, 0x1B0, "Mia", 3);
+    putStd(0x83000, 0x1B0, 3, 15);
+    assert(Matches(read, name, {{0x83000, 0, u"Mia"}}) == std::vector<uint32_t>{0x1B0});
+    put(0x84000, 0x1B0, &heap, 8);
+    const char16_t nul = 0;
+    put(heap, 16, &nul, 2);
+    assert(Matches(read, name, {{0x84000, 0, u"Wanderer"}}) == std::vector<uint32_t>{0x1B0});
+    assert(Matches(read, name, {{0x84000, 0, u"Wander"}}).empty());  // a prefix is not the text
+    assert(RadarData::Offsets::Utf16("Ké") == u"K\u00E9");
+
+    // Behind a pointer: the stack maximum sits in shared stack data the component points at.
+    // Two stacks with different data settle which pointer and which offset.
+    const Target& max = *FindTarget("stack.max");
+    for (uint32_t k = 0; k < 2; ++k) {
+        const uint64_t data = 0x90000 + k * 0x1000, other = 0x92000;
+        const int32_t cap = k ? 20 : 40, decoy = k ? 40 : 20;
+        put(0x94000 + k * 0x1000, 0x10, &data, 8);
+        put(0x94000 + k * 0x1000, 0x30, &other, 8);
+        put(data, 0x28, &cap, 4);
+        put(data, 0x40, &cap, 4);  // a second field equal to the cap in both: two candidates left
+        put(other, 0x28, &decoy, 4);
+    }
+    Learned stack;
+    Learn(stack, Matches(read, max, {{0x94000, 40}, {0x95000, 20}}));
+    assert((stack.candidates == std::vector<uint32_t>{Via(0x10, 0x28), Via(0x10, 0x40)}));
+    assert(Describe(stack, &max) == "2 candidates" && OffsetText(&max, Via(0x10, 0x28)) == "0x10 -> 0x28");
+    const int32_t other = 30;
+    put(0x90000, 0x40, &other, 4);
+    Learn(stack, Matches(read, max, {{0x94000, 40}}));
+    assert(Describe(stack, &max) == "0x10 -> 0x28" && Quorum(stack, max.gameHelper2, max.imkk000) == std::make_pair(2, 2));
+    // Text behind a pointer: an entity's path, in the details object it points at.
+    const Target& path = *FindTarget("entity.path");
+    const uint64_t details = 0x96000, chars = 0x97000;
+    put(0xA0000, 0x08, &details, 8);
+    put(details, 0x08, &chars, 8);
+    putStd(details, 0x08, 4, 7);  // capacity 7 but 4 long would be inline: matched as a pointer only
+    putWide(chars, 0, u"Path");
+    put(chars, 8, &nul, 2);
+    assert((Matches(read, path, {{0xA0000, 0, u"Path"}}) == std::vector<uint32_t>{Via(0x08, 0x08)}));
+
     Store st;
     st.byTarget["player.level"] = l;
     st.byTarget["entity.id"] = ids;
     assert(st.Save(dir));
+    // The export lists settled values only, offsets as the table shows them.
+    st.byTarget["stack.max"] = stack;
+    st.byTarget["life.current"] = Learned{{0x1DC, 0x1E0}, 1};
+    const std::string text = ExportSettled(st, 0x5B8);
+    assert(text.find("Player component | player.level | 0x20C | 1 | 0x204 | 0x204\n") != std::string::npos);
+    assert(text.find("Stack component | stack.max | 0x10 -> 0x28 | 2 | 0x10 -> 0x28 | -\n") != std::string::npos);
+    assert(text.find("life.current") == std::string::npos && text.find("area.serverData | 0x5B8 | quest log") != std::string::npos);
+    assert(text.rfind("# AltRadar: offsets found in game, 3 of ", 0) == 0);
     Store back;
     back.Load(dir);
     assert(back.byTarget.at("player.level").candidates == l.candidates && back.byTarget.at("entity.id").candidates == ids.candidates);

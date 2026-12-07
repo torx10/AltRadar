@@ -4,8 +4,10 @@
 // the area level...) sit inside the game objects the SDK points at, by reading those objects and
 // keeping the offsets that held the value at every scan. Values change between scans (damage
 // taken, XP gained, another area), so the candidates narrow to one. The result sits next to the
-// offsets GameHelper2 and imkk000/poe2-offsets publish, for a quorum. Read-only; saved to
-// config/offsets_found.json. No SDK here: the caller supplies the reads and the SDK's values.
+// offsets GameHelper2 and imkk000/poe2-offsets publish, for a quorum. Text is matched however the
+// game keeps it, and a value behind a pointer is found in two steps (the pointer, then the value
+// where it points). Read-only; saved to config/offsets_found.json. No SDK here: the caller supplies
+// the reads and the SDK's values.
 
 #include "FileIo.h"
 #include "QuestLog.h"
@@ -20,16 +22,21 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace RadarData::Offsets {
 
-enum class Kind : uint8_t { U8, I16, U32, I32, F32, F32Exact, Ptr };
+// Text: a std::string or std::wstring (MSVC x64 layout) or a pointer to a null-terminated string,
+// in 8- or 16-bit characters.
+enum class Kind : uint8_t { U8, I16, U32, I32, F32, F32Exact, Ptr, Text };
 inline constexpr uint32_t kNone = 0xFFFFFFFFu;
 
 /// A value to locate: inside which object, its type, how far to look, and where the public
 /// sources put it (kNone: they do not say). `zeroCounts`: a yes/no or a level that is often 0, so
-/// a 0 narrows the candidates too, once a sample that is not 0 has.
+/// a 0 narrows the candidates too, once a sample that is not 0 has. `inner`: the value is behind
+/// a pointer in the window, searched for `inner` bytes where it points; its offsets are pairs
+/// (Via).
 struct Target {
     const char* id;
     const char* label;
@@ -39,11 +46,17 @@ struct Target {
     uint32_t gameHelper2;
     uint32_t imkk000;
     bool zeroCounts = false;
+    uint32_t inner = 0;
 };
+
+/// The offset of a value behind a pointer: the pointer's offset in the object, the value's offset
+/// where it points. Both stay under 0x10000.
+constexpr uint32_t Via(uint32_t pointer, uint32_t value) { return pointer << 16 | value; }
 
 inline constexpr Target kTargets[] = {
     {"player.level", "Character level", "Player component", Kind::U8, 0x400, 0x204, 0x204},
     {"player.xp", "Experience", "Player component", Kind::U32, 0x400, 0x1D8, kNone},
+    {"player.name", "Character name", "Player component", Kind::Text, 0x400, 0x1B0, 0x1B0},
     {"life.current", "Life", "Life component", Kind::I32, 0x400, 0x1E0, 0x1E0},
     {"life.max", "Maximum life", "Life component", Kind::I32, 0x400, 0x1DC, 0x1DC},
     {"life.regen", "Life regeneration", "Life component", Kind::F32Exact, 0x400, 0x1D8, kNone},
@@ -55,6 +68,7 @@ inline constexpr Target kTargets[] = {
     {"es.max", "Maximum energy shield", "Life component", Kind::I32, 0x400, 0x274, 0x274},
     {"entity.id", "Entity id", "Entity", Kind::U32, 0x200, 0x88, kNone},
     {"entity.details", "Details pointer", "Entity", Kind::Ptr, 0x200, 0x08, 0x08},
+    {"entity.path", "Path", "Entity", Kind::Text, 0x40, Via(0x08, 0x08), Via(0x08, 0x08), false, 0x40},
     {"render.x", "World position X", "Render component", Kind::F32, 0x400, 0x138, 0x138},
     {"render.y", "World position Y", "Render component", Kind::F32, 0x400, 0x13C, 0x13C},
     {"render.z", "World position Z", "Render component", Kind::F32, 0x400, 0x140, kNone},
@@ -75,6 +89,9 @@ inline constexpr Target kTargets[] = {
     {"mods.relic", "Relic", "Mods component", Kind::U8, 0x400, kNone, kNone, true},
     {"mods.synthesised", "Synthesised", "Mods component", Kind::U8, 0x400, kNone, kNone, true},
     {"chest.opened", "Chest opened", "Chest component", Kind::U8, 0x400, 0x168, 0x168, true},
+    // The two sources disagree on where the label flag lives: on the component, or in the chest data.
+    {"chest.label", "Label visible", "Chest component", Kind::U8, 0x400, kNone, 0x21, true},
+    {"chest.labelData", "Label visible (chest data)", "Chest component", Kind::U8, 0x400, Via(0x160, 0x21), kNone, true, 0x100},
     {"shrine.used", "Shrine used", "Shrine component", Kind::U8, 0x100, 0x24, 0x24, true},
     {"targetable.targetable", "Targetable", "Targetable component", Kind::U8, 0x100, 0x51, 0x69, true},
     {"targetable.highlightable", "Highlightable", "Targetable component", Kind::U8, 0x100, 0x52, 0x6A, true},
@@ -85,11 +102,17 @@ inline constexpr Target kTargets[] = {
     {"transitionable.state", "Transition state", "Transitionable component", Kind::I16, 0x400, 0x120, 0x120, true},
     {"blockage.blocked", "Passage blocked", "TriggerableBlockage component", Kind::U8, 0x100, 0x30, 0x30, true},
     {"stack.count", "Stack size", "Stack component", Kind::I32, 0x100, 0x18, kNone},
+    {"stack.max", "Stack maximum", "Stack component", Kind::I32, 0x40, Via(0x10, 0x28), kNone, false, 0x100},
     {"charges.current", "Charges", "Charges component", Kind::I32, 0x100, 0x18, kNone},
+    {"charges.perUse", "Charges per use", "Charges component", Kind::I32, 0x40, Via(0x10, 0x18), kNone, false, 0x100},
     {"actor.animation", "Animation id", "Actor component", Kind::I32, 0x1000, 0x8B0, kNone},
+    {"actor.animationName", "Animation name", "Actor component", Kind::Text, 0x1000, kNone, kNone},
     {"actor.actionFlags", "Action flags", "Actor component", Kind::I32, 0x1000, kNone, 0x2A0},
     {"actor.destX", "Action target X", "Actor component", Kind::I32, 0x1000, kNone, kNone},
     {"actor.destY", "Action target Y", "Actor component", Kind::I32, 0x1000, kNone, kNone},
+    {"base.width", "Item width", "Base component", Kind::I32, 0x40, kNone, kNone, false, 0x100},
+    {"base.height", "Item height", "Base component", Kind::I32, 0x40, kNone, kNone, false, 0x100},
+    {"base.name", "Item name", "Base component", Kind::Text, 0x40, kNone, kNone, false, 0x100},
     {"stats.weaponSet", "Weapon set", "Stats component", Kind::I32, 0x400, 0x168, kNone, true},
     {"animated.id", "Animated id", "Animated component", Kind::U32, 0x400, kNone, kNone},
     {"stateMachine.states", "States pointer", "StateMachine component", Kind::Ptr, 0x400, 0x158, kNone},
@@ -114,15 +137,84 @@ inline size_t KindSize(Kind k) {
         case Kind::I16: return 2;
         case Kind::U32: case Kind::I32: case Kind::F32: case Kind::F32Exact: return 4;
         case Kind::Ptr: return 8;
+        case Kind::Text: return 8;  // the pointer form; the std::string form reads 32 where they fit
     }
     return 1;
+}
+
+// Where a value of this kind can start: its own size, pointers and strings on 8.
+inline uint32_t KindStep(Kind k) { return static_cast<uint32_t>(KindSize(k)); }
+
+inline bool HeapLike(uint64_t p) { return p >= 0x10000 && p <= 0x00007FFFFFFFFFFFull; }
+
+/// UTF-8 to UTF-16 (the SDK's names are UTF-8, the game's mostly UTF-16). Bad bytes become '?'.
+inline std::u16string Utf16(std::string_view s) {
+    std::u16string out;
+    for (size_t i = 0; i < s.size();) {
+        const auto c = static_cast<unsigned char>(s[i]);
+        const int extra = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : -1;
+        if (extra < 0 || (extra > 0 && i + extra >= s.size())) { out.push_back(u'?'); ++i; continue; }
+        uint32_t v = extra == 0 ? c : c & (extra == 1 ? 0x1F : 0x0F);
+        for (int k = 1; k <= extra; ++k) v = v << 6 | (static_cast<unsigned char>(s[i + k]) & 0x3F);
+        out.push_back(static_cast<char16_t>(v));
+        i += extra + 1;
+    }
+    return out;
 }
 
 /// One object and the value the SDK says it holds (an entity's id: one sample per entity).
 struct Sample {
     uintptr_t base = 0;
     double value = 0.0;
+    std::u16string text;  // for Kind::Text
 };
+
+inline bool IsZero(const Target& t, const Sample& s) { return t.kind == Kind::Text ? s.text.empty() : s.value == 0.0; }
+
+// Whether `want` is the text in a string of `size` characters of `width` bytes at `chars`.
+inline bool TextAt(const RadarQuest::ReadFn& read, uint64_t chars, uint64_t size, int width, const std::u16string& want,
+                   bool terminated) {
+    if (size != want.size() || !HeapLike(chars)) return false;
+    std::vector<uint8_t> b((size + terminated) * width);
+    if (!read(chars, b.data(), b.size())) return false;
+    for (size_t i = 0; i <= size; ++i) {
+        if (i == size && !terminated) break;
+        const uint32_t c = width == 1 ? b[i] : static_cast<uint32_t>(b[2 * i] | b[2 * i + 1] << 8);
+        if (c != (i < size ? static_cast<uint32_t>(want[i]) : 0u)) return false;
+    }
+    return true;
+}
+
+// The text at `p` (inside `len` bytes of an object): as a std::string / std::wstring (MSVC: the
+// characters inline when short, else a pointer; size at +0x10, capacity at +0x18), or a pointer to
+// a null-terminated string. 8-bit only when the text is ASCII.
+inline bool HoldsText(const RadarQuest::ReadFn& read, const uint8_t* p, size_t len, const std::u16string& want) {
+    const bool ascii = std::all_of(want.begin(), want.end(), [](char16_t c) { return c < 0x80; });
+    uint64_t first8;
+    std::memcpy(&first8, p, 8);
+    if (len >= 0x20) {
+        uint64_t size, cap;
+        std::memcpy(&size, p + 0x10, 8);
+        std::memcpy(&cap, p + 0x18, 8);
+        if (size == want.size() && cap >= size && cap < (1u << 20)) {
+            for (const int width : {2, 1}) {
+                if (width == 1 && !ascii) continue;
+                const uint64_t inlineCap = 16 / width - 1;
+                if (cap <= inlineCap) {
+                    if (cap != inlineCap) continue;  // inline strings always report the inline capacity
+                    bool same = true;
+                    for (size_t i = 0; i < size && same; ++i)
+                        same = (width == 1 ? p[i] : static_cast<uint32_t>(p[2 * i] | p[2 * i + 1] << 8)) == want[i];
+                    if (same) return true;
+                } else if (TextAt(read, first8, size, width, want, false)) {
+                    return true;
+                }
+            }
+        }
+    }
+    if (!HeapLike(first8)) return false;
+    return TextAt(read, first8, want.size(), 2, want, true) || (ascii && TextAt(read, first8, want.size(), 1, want, true));
+}
 
 inline bool ValueAt(const uint8_t* p, Kind k, double want) {
     switch (k) {
@@ -139,27 +231,53 @@ inline bool ValueAt(const uint8_t* p, Kind k, double want) {
             return std::isfinite(v) && std::fabs(static_cast<double>(v) - want) <= 1e-4 * std::max(1.0, std::fabs(want));
         }
         case Kind::Ptr: { uint64_t v; std::memcpy(&v, p, 8); return v == static_cast<uint64_t>(want); }
+        case Kind::Text: return false;  // HoldsText
     }
     return false;
+}
+
+// The offsets in `buf` (an object's first bytes) where the sample's value sits; only those in
+// `keep` unless `all`. Each is passed to `encode` before the `keep` check and the output.
+template <typename Encode>
+void OffsetsIn(const RadarQuest::ReadFn& read, const Target& t, const Sample& s, const std::vector<uint8_t>& buf, bool all,
+               const std::vector<uint32_t>& keep, Encode encode, std::vector<uint32_t>& out) {
+    const size_t size = KindSize(t.kind);
+    for (uint32_t off = 0; off + size <= buf.size(); off += KindStep(t.kind)) {
+        const uint32_t code = encode(off);
+        if (!all && !std::binary_search(keep.begin(), keep.end(), code)) continue;
+        const bool holds = t.kind == Kind::Text ? HoldsText(read, &buf[off], buf.size() - off, s.text)
+                                                : ValueAt(&buf[off], t.kind, s.value);
+        if (holds) out.push_back(code);
+    }
 }
 
 /// The offsets (aligned to the value's size, inside the target's window) where every readable
 /// sample holds its value. A sample that cannot be read is left out (an entity can go between the
 /// snapshot and the read), and so is a zero, which would match every empty field, unless the
 /// target's zeros count and a sample that is not zero came first. Empty when no sample counts.
+/// With `inner`, each pointer in the window is followed (after the first sample, only the
+/// pointers still in the running) and the value looked for where it points.
 inline std::vector<uint32_t> Matches(const RadarQuest::ReadFn& read, const Target& t, const std::vector<Sample>& samples) {
     std::vector<uint32_t> out;
-    const size_t size = KindSize(t.kind);
-    std::vector<uint8_t> buf(t.window);
+    std::vector<uint8_t> buf(t.window), inner(t.inner);
     bool first = true;
     for (const bool zeros : {false, true}) {
         if (zeros && (first || !t.zeroCounts)) break;
         for (const Sample& s : samples) {
-            if (!s.base || (s.value == 0.0) != zeros || !read(s.base, buf.data(), buf.size())) continue;
+            if (!s.base || IsZero(t, s) != zeros || !read(s.base, buf.data(), buf.size())) continue;
             std::vector<uint32_t> here;
-            for (uint32_t off = 0; off + size <= t.window; off += static_cast<uint32_t>(size))
-                if ((first || std::binary_search(out.begin(), out.end(), off)) && ValueAt(&buf[off], t.kind, s.value))
-                    here.push_back(off);
+            if (!t.inner) {
+                OffsetsIn(read, t, s, buf, first, out, [](uint32_t off) { return off; }, here);
+            } else {
+                for (uint32_t p = 0; p + 8 <= buf.size(); p += 8) {
+                    const auto from = std::lower_bound(out.begin(), out.end(), Via(p, 0));
+                    if (!first && (from == out.end() || *from >= Via(p + 8, 0))) continue;
+                    uint64_t ptr;
+                    std::memcpy(&ptr, &buf[p], 8);
+                    if (!HeapLike(ptr) || !read(ptr, inner.data(), inner.size())) continue;
+                    OffsetsIn(read, t, s, inner, first, out, [p](uint32_t off) { return Via(p, off); }, here);
+                }
+            }
             out.swap(here);
             first = false;
             if (out.empty()) return out;
@@ -185,13 +303,20 @@ inline void Learn(Learned& l, const std::vector<uint32_t>& now) {
     l.scans = kept.empty() ? 1 : l.scans + 1;
 }
 
-/// "0x204" once one offset is left, "N candidates" before, "-" when never scanned.
-inline std::string Describe(const Learned& l) {
+/// "0x204", or "0x10 -> 0x28" behind a pointer (`t` has `inner`); "-" for kNone.
+inline std::string OffsetText(const Target* t, uint32_t v) {
     char b[32];
-    if (l.candidates.size() == 1) std::snprintf(b, sizeof(b), "0x%X", l.candidates[0]);
-    else if (l.candidates.empty()) return "-";
-    else std::snprintf(b, sizeof(b), "%zu candidates", l.candidates.size());
+    if (v == kNone) return "-";
+    if (t && t->inner) std::snprintf(b, sizeof(b), "0x%X -> 0x%X", v >> 16, v & 0xFFFF);
+    else std::snprintf(b, sizeof(b), "0x%X", v);
     return b;
+}
+
+/// The offset once one is left, "N candidates" before, "-" when never scanned.
+inline std::string Describe(const Learned& l, const Target* t = nullptr) {
+    if (l.candidates.size() == 1) return OffsetText(t, l.candidates[0]);
+    if (l.candidates.empty()) return "-";
+    return std::to_string(l.candidates.size()) + " candidates";
 }
 
 /// How many of the sources that give an offset agree with the most common one: ours (once it is
@@ -237,5 +362,23 @@ struct Store {
         return WriteFileAtomic(PathFor(pluginDir), j.dump(2));
     }
 };
+
+/// The settled offsets as text to paste elsewhere: one line per value (object | value | offset |
+/// scans | GameHelper2 | imkk000), and the quest log's server data offset when it has one
+/// (`serverData`, kNone: not read). Offsets only, never the values read.
+inline std::string ExportSettled(const Store& store, uint32_t serverData) {
+    std::string lines;
+    int settled = 0;
+    for (const Target& t : kTargets) {
+        const auto it = store.byTarget.find(t.id);
+        if (it == store.byTarget.end() || it->second.candidates.size() != 1) continue;
+        ++settled;
+        lines += std::string(t.anchor) + " | " + t.id + " | " + OffsetText(&t, it->second.candidates[0]) + " | " +
+                 std::to_string(it->second.scans) + " | " + OffsetText(&t, t.gameHelper2) + " | " + OffsetText(&t, t.imkk000) + "\n";
+    }
+    if (serverData != kNone) lines += "AreaInstance | area.serverData | " + OffsetText(nullptr, serverData) + " | quest log | 0x5B8 | 0x5B0\n";
+    return "# AltRadar: offsets found in game, " + std::to_string(settled) + " of " + std::to_string(std::size(kTargets)) +
+           " values settled\n# object | value | offset | scans | GameHelper2 | imkk000\n" + lines;
+}
 
 } // namespace RadarData::Offsets
