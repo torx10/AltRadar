@@ -24,11 +24,12 @@
 
 namespace RadarData::Offsets {
 
-enum class Kind : uint8_t { U8, U32, I32, F32, Ptr };
+enum class Kind : uint8_t { U8, I16, U32, I32, F32, F32Exact, Ptr };
 inline constexpr uint32_t kNone = 0xFFFFFFFFu;
 
 /// A value to locate: inside which object, its type, how far to look, and where the public
-/// sources put it (kNone: they do not say).
+/// sources put it (kNone: they do not say). `zeroCounts`: a yes/no or a level that is often 0, so
+/// a 0 narrows the candidates too, once a sample that is not 0 has.
 struct Target {
     const char* id;
     const char* label;
@@ -37,26 +38,57 @@ struct Target {
     uint32_t window;     // bytes searched from the object's start
     uint32_t gameHelper2;
     uint32_t imkk000;
+    bool zeroCounts = false;
 };
 
 inline constexpr Target kTargets[] = {
     {"player.level", "Character level", "Player component", Kind::U8, 0x400, 0x204, 0x204},
     {"player.xp", "Experience", "Player component", Kind::U32, 0x400, 0x1D8, kNone},
-    {"life.current", "Life", "Life component", Kind::I32, 0x400, 0x1E0, kNone},
-    {"life.max", "Maximum life", "Life component", Kind::I32, 0x400, 0x1DC, kNone},
-    {"mana.current", "Mana", "Life component", Kind::I32, 0x400, 0x238, kNone},
-    {"mana.max", "Maximum mana", "Life component", Kind::I32, 0x400, 0x234, kNone},
+    {"life.current", "Life", "Life component", Kind::I32, 0x400, 0x1E0, 0x1E0},
+    {"life.max", "Maximum life", "Life component", Kind::I32, 0x400, 0x1DC, 0x1DC},
+    {"life.regen", "Life regeneration", "Life component", Kind::F32Exact, 0x400, 0x1D8, kNone},
+    {"mana.current", "Mana", "Life component", Kind::I32, 0x400, 0x238, 0x238},
+    {"mana.max", "Maximum mana", "Life component", Kind::I32, 0x400, 0x234, 0x234},
+    {"mana.reservedFlat", "Mana reserved", "Life component", Kind::I32, 0x400, 0x218, kNone},
+    {"mana.reservedPercent", "Mana reserved %", "Life component", Kind::I32, 0x400, 0x21C, kNone},
+    {"es.current", "Energy shield", "Life component", Kind::I32, 0x400, 0x278, 0x278},
+    {"es.max", "Maximum energy shield", "Life component", Kind::I32, 0x400, 0x274, 0x274},
     {"entity.id", "Entity id", "Entity", Kind::U32, 0x200, 0x88, kNone},
-    {"render.x", "World position X", "Render component", Kind::F32, 0x400, kNone, 0x138},
-    {"render.y", "World position Y", "Render component", Kind::F32, 0x400, kNone, 0x13C},
+    {"render.x", "World position X", "Render component", Kind::F32, 0x400, 0x138, 0x138},
+    {"render.y", "World position Y", "Render component", Kind::F32, 0x400, 0x13C, 0x13C},
+    {"render.z", "World position Z", "Render component", Kind::F32, 0x400, 0x140, kNone},
+    {"render.boundsX", "Model size X", "Render component", Kind::F32, 0x400, 0x144, kNone},
+    {"render.boundsY", "Model size Y", "Render component", Kind::F32, 0x400, 0x148, kNone},
+    {"render.boundsZ", "Model size Z", "Render component", Kind::F32, 0x400, 0x14C, kNone},
+    {"render.terrain", "Terrain height", "Render component", Kind::F32, 0x400, 0x1B0, kNone},
+    {"positioned.reaction", "Reaction", "Positioned component", Kind::U8, 0x400, 0x1E0, 0x1E0},
+    {"omp.rarity", "Monster rarity", "ObjectMagicProperties component", Kind::I32, 0x400, 0x144, 0x144, true},
+    {"mods.rarity", "Item rarity", "Mods component", Kind::I32, 0x400, 0x94, kNone, true},
+    {"chest.opened", "Chest opened", "Chest component", Kind::U8, 0x400, 0x168, 0x168, true},
+    {"shrine.used", "Shrine used", "Shrine component", Kind::U8, 0x100, 0x24, 0x24, true},
+    {"targetable.targetable", "Targetable", "Targetable component", Kind::U8, 0x100, 0x51, 0x69, true},
+    {"targetable.highlightable", "Highlightable", "Targetable component", Kind::U8, 0x100, 0x52, 0x6A, true},
+    {"transitionable.state", "Transition state", "Transitionable component", Kind::I16, 0x400, 0x120, 0x120, true},
+    {"blockage.blocked", "Passage blocked", "TriggerableBlockage component", Kind::U8, 0x100, 0x30, 0x30, true},
+    {"stack.count", "Stack size", "Stack component", Kind::I32, 0x100, 0x18, kNone},
+    {"charges.current", "Charges", "Charges component", Kind::I32, 0x100, 0x18, kNone},
+    {"actor.animation", "Animation id", "Actor component", Kind::I32, 0x1000, 0x8B0, kNone},
     {"area.level", "Area level", "AreaInstance", Kind::U8, 0x1000, kNone, 0xBC},
     {"area.player", "Local player", "AreaInstance", Kind::Ptr, 0x1000, kNone, 0x5D0},
 };
 
+/// The target with this id, or nullptr.
+inline const Target* FindTarget(const char* id) {
+    for (const Target& t : kTargets)
+        if (std::strcmp(t.id, id) == 0) return &t;
+    return nullptr;
+}
+
 inline size_t KindSize(Kind k) {
     switch (k) {
         case Kind::U8: return 1;
-        case Kind::U32: case Kind::I32: case Kind::F32: return 4;
+        case Kind::I16: return 2;
+        case Kind::U32: case Kind::I32: case Kind::F32: case Kind::F32Exact: return 4;
         case Kind::Ptr: return 8;
     }
     return 1;
@@ -71,11 +103,16 @@ struct Sample {
 inline bool ValueAt(const uint8_t* p, Kind k, double want) {
     switch (k) {
         case Kind::U8: return p[0] == static_cast<uint8_t>(want);
+        case Kind::I16: { int16_t v; std::memcpy(&v, p, 2); return v == static_cast<int16_t>(want); }
         case Kind::U32: { uint32_t v; std::memcpy(&v, p, 4); return v == static_cast<uint32_t>(want); }
         case Kind::I32: { int32_t v; std::memcpy(&v, p, 4); return v == static_cast<int32_t>(want); }
         case Kind::F32: {
             float v; std::memcpy(&v, p, 4);
             return std::isfinite(v) && std::fabs(static_cast<double>(v) - want) <= 1.0;  // positions are floats
+        }
+        case Kind::F32Exact: {
+            float v; std::memcpy(&v, p, 4);
+            return std::isfinite(v) && std::fabs(static_cast<double>(v) - want) <= 1e-4 * std::max(1.0, std::fabs(want));
         }
         case Kind::Ptr: { uint64_t v; std::memcpy(&v, p, 8); return v == static_cast<uint64_t>(want); }
     }
@@ -84,21 +121,25 @@ inline bool ValueAt(const uint8_t* p, Kind k, double want) {
 
 /// The offsets (aligned to the value's size, inside the target's window) where every readable
 /// sample holds its value. A sample that cannot be read is left out (an entity can go between the
-/// snapshot and the read), and so is a zero, which says nothing. Empty when no sample counts.
+/// snapshot and the read), and so is a zero, which would match every empty field, unless the
+/// target's zeros count and a sample that is not zero came first. Empty when no sample counts.
 inline std::vector<uint32_t> Matches(const RadarQuest::ReadFn& read, const Target& t, const std::vector<Sample>& samples) {
     std::vector<uint32_t> out;
     const size_t size = KindSize(t.kind);
     std::vector<uint8_t> buf(t.window);
     bool first = true;
-    for (const Sample& s : samples) {
-        if (!s.base || s.value == 0.0 || !read(s.base, buf.data(), buf.size())) continue;
-        std::vector<uint32_t> here;
-        for (uint32_t off = 0; off + size <= t.window; off += static_cast<uint32_t>(size))
-            if ((first || std::binary_search(out.begin(), out.end(), off)) && ValueAt(&buf[off], t.kind, s.value))
-                here.push_back(off);
-        out.swap(here);
-        first = false;
-        if (out.empty()) break;
+    for (const bool zeros : {false, true}) {
+        if (zeros && (first || !t.zeroCounts)) break;
+        for (const Sample& s : samples) {
+            if (!s.base || (s.value == 0.0) != zeros || !read(s.base, buf.data(), buf.size())) continue;
+            std::vector<uint32_t> here;
+            for (uint32_t off = 0; off + size <= t.window; off += static_cast<uint32_t>(size))
+                if ((first || std::binary_search(out.begin(), out.end(), off)) && ValueAt(&buf[off], t.kind, s.value))
+                    here.push_back(off);
+            out.swap(here);
+            first = false;
+            if (out.empty()) return out;
+        }
     }
     return out;
 }

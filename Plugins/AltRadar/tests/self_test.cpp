@@ -1424,7 +1424,7 @@ static void TestOffsetFinder(const fs::path& dir) {
             if (addr >= base && addr + n <= base + bytes.size()) { std::memcpy(out, &bytes[addr - base], n); return true; }
         return false;
     };
-    const Target& level = kTargets[0];
+    const Target& level = *FindTarget("player.level");
     assert(std::string(level.id) == "player.level" && level.gameHelper2 == 0x204 && level.imkk000 == 0x204);
 
     // Scan 1: level 5 at 0x204, and two decoy bytes that also hold 5.
@@ -1445,7 +1445,7 @@ static void TestOffsetFinder(const fs::path& dir) {
     assert(Quorum(l, 0x208, level.imkk000) == std::make_pair(2, 3));
 
     // Entity ids: every entity must hold its own id at the offset, so one scan settles it.
-    const Target& id = kTargets[6];
+    const Target& id = *FindTarget("entity.id");
     for (uint32_t k = 0; k < 3; ++k) {
         const uint32_t idv = 100 + k, decoy = 101;
         put(0x20000 + k * 0x1000, 0x88, &idv, 4);
@@ -1457,7 +1457,25 @@ static void TestOffsetFinder(const fs::path& dir) {
     // An entity gone before the read is left out; the others still settle it.
     assert(Matches(read, id, {{0x20000, 100}, {0x990000, 5}, {0x22000, 102}}) == std::vector<uint32_t>{0x88});
     // A zero says nothing (it would match every empty field): no sample, no candidates.
-    assert(Matches(read, kTargets[4], {{player, 0}}).empty());
+    assert(Matches(read, *FindTarget("mana.current"), {{player, 0}}).empty());
+    // For a yes/no a zero counts, once a sample that is not zero has narrowed the offsets: two open
+    // chests and a closed one settle it where open chests alone would leave a decoy.
+    const Target& opened = *FindTarget("chest.opened");
+    uint8_t yes = 1, no = 0;
+    for (uint32_t k = 0; k < 3; ++k) {
+        put(0x50000 + k * 0x1000, 0x10, &yes, 1);  // a decoy set in every chest
+        put(0x50000 + k * 0x1000, 0x168, k < 2 ? &yes : &no, 1);
+    }
+    assert(Matches(read, opened, {{0x52000, 0}, {0x50000, 1}, {0x51000, 1}}) == std::vector<uint32_t>{0x168});
+    assert(Matches(read, opened, {{0x52000, 0}}).empty());  // zeros alone say nothing
+    // A 16-bit state, and a float that must match closely (a regeneration rate).
+    const int16_t state = -3;
+    put(0x60000, 0x120, &state, 2);
+    assert(Matches(read, *FindTarget("transitionable.state"), {{0x60000, -3}}) == std::vector<uint32_t>{0x120});
+    const float regen = 12.5f, near = 12.9f;
+    put(0x70000, 0x1D8, &regen, 4);
+    put(0x70000, 0x100, &near, 4);
+    assert(Matches(read, *FindTarget("life.regen"), {{0x70000, 12.5}}) == std::vector<uint32_t>{0x1D8});
 
     // A patch moves the value: no old candidate matches, so it starts again from this scan.
     uint8_t seven = 7;
@@ -1472,10 +1490,10 @@ static void TestOffsetFinder(const fs::path& dir) {
     // Floats match within a unit (positions); pointers exactly.
     float x = 1234.5f;
     put(0x30000, 0x138, &x, 4);
-    assert(Matches(read, kTargets[7], {{0x30000, 1234.9}}) == std::vector<uint32_t>{0x138});
+    assert(Matches(read, *FindTarget("render.x"), {{0x30000, 1234.9}}) == std::vector<uint32_t>{0x138});
     const uint64_t self = 0x20000;
     put(0x40000, 0x5D0, &self, 8);
-    assert(Matches(read, kTargets[10], {{0x40000, static_cast<double>(self)}}) == std::vector<uint32_t>{0x5D0});
+    assert(Matches(read, *FindTarget("area.player"), {{0x40000, static_cast<double>(self)}}) == std::vector<uint32_t>{0x5D0});
 
     Store st;
     st.byTarget["player.level"] = l;

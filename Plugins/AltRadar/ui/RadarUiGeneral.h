@@ -7,6 +7,10 @@
 #include "ui/RadarUiHotkeys.h"
 #include "ui/RadarUiMechanics.h"
 
+#include <cstring>
+#include <functional>
+#include <optional>
+
 namespace RadarUi {
 
 // Which large game panels are open, by control name: to learn the name of a panel (the waypoint
@@ -587,40 +591,104 @@ inline std::string ScanOffsets(PluginSDK::Context* ctx, const RadarRender::Radar
     const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
     const auto& player = snap.Player;
     const auto playerData = player.Components.Player ? ctx->Components.ReadPlayer(player.Components.Player) : PluginSDK::Player{};
-    const uintptr_t render = player.Components.Render ? player.Components.Render : player.RenderComponentAddress;
     std::vector<uintptr_t> hops = overlay.questLog.Get().last.hops;
     if (hops.size() < 4)
         hops = RadarQuest::ReadFlags(read, ctx->Memory.GetPatternAddress("Game States"), RadarQuest::ChainOffsets{}, 0).hops;
     const uintptr_t areaInstance = hops.size() >= 4 ? hops[3] : 0;
 
+    // Up to this many objects per value: most settle in one scan, and the reads (all in the click's
+    // frame) stay short.
+    constexpr size_t kMaxSamples = 16;
+    std::vector<const PluginSDK::Entity*> ents{&player};
+    for (const auto& e : snap.Entities)
+        if (e.IsValid && e.Address) ents.push_back(&e);
+    using CA = PluginSDK::ComponentAddresses;
+    using Opt = std::optional<double>;
+    // One sample per entity with the component, its value read now through the SDK (nullopt: none).
+    const auto perEntity = [&](uintptr_t CA::*comp, const std::function<Opt(uintptr_t)>& of) {
+        std::vector<Sample> out;
+        for (const PluginSDK::Entity* e : ents) {
+            if (out.size() >= kMaxSamples) break;
+            if (const uintptr_t c = e->Components.*comp)
+                if (const Opt v = of(c)) out.push_back({c, *v});
+        }
+        return out;
+    };
+    const auto life = [&](const std::function<double(const PluginSDK::Life&)>& of) {
+        return perEntity(&CA::Life, [&](uintptr_t c) -> Opt {
+            const auto l = ctx->Components.ReadLife(c);
+            return l.Valid ? Opt(of(l)) : std::nullopt;
+        });
+    };
+    const auto rend = [&](const std::function<double(const PluginSDK::Render&)>& of) {
+        return perEntity(&CA::Render, [&](uintptr_t c) -> Opt {
+            const auto r = ctx->Components.ReadRender(c);
+            return r.Valid ? Opt(of(r)) : std::nullopt;
+        });
+    };
+    // A component's field through the SDK's reader for that component.
+    const auto field = [&](uintptr_t CA::*comp, auto reader, auto of) {
+        return perEntity(comp, [&](uintptr_t c) -> Opt {
+            const auto v = (ctx->Components.*reader)(c);
+            return v.Valid ? Opt(double(of(v))) : std::nullopt;
+        });
+    };
+    using CS = PluginSDK::ComponentsService;
+
     const auto samplesFor = [&](const Target& t) -> std::vector<Sample> {
         const std::string id = t.id;
         if (id == "player.level" && playerData.Valid && playerData.Level) return {{player.Components.Player, double(playerData.Level)}};
         if (id == "player.xp" && playerData.Valid && playerData.Xp) return {{player.Components.Player, double(playerData.Xp)}};
-        if (snap.Vitals.IsValid && player.Components.Life) {
-            if (id == "life.current") return {{player.Components.Life, double(snap.Vitals.CurrentHP)}};
-            if (id == "life.max") return {{player.Components.Life, double(snap.Vitals.MaxHP)}};
-            if (id == "mana.current") return {{player.Components.Life, double(snap.Vitals.CurrentMP)}};
-            if (id == "mana.max") return {{player.Components.Life, double(snap.Vitals.MaxMP)}};
-        }
+        if (id == "life.current") return life([](const PluginSDK::Life& l) { return double(l.Health.Current); });
+        if (id == "life.max") return life([](const PluginSDK::Life& l) { return double(l.Health.Total); });
+        if (id == "life.regen") return life([](const PluginSDK::Life& l) { return double(l.Health.Regeneration); });
+        if (id == "mana.current") return life([](const PluginSDK::Life& l) { return double(l.Mana.Current); });
+        if (id == "mana.max") return life([](const PluginSDK::Life& l) { return double(l.Mana.Total); });
+        if (id == "mana.reservedFlat") return life([](const PluginSDK::Life& l) { return double(l.Mana.ReservedFlat); });
+        if (id == "mana.reservedPercent") return life([](const PluginSDK::Life& l) { return double(l.Mana.ReservedPercent); });
+        if (id == "es.current") return life([](const PluginSDK::Life& l) { return double(l.EnergyShield.Current); });
+        if (id == "es.max") return life([](const PluginSDK::Life& l) { return double(l.EnergyShield.Total); });
         if (id == "entity.id") {
-            std::vector<Sample> out{{player.Address, double(player.Id)}};
-            for (const auto& e : snap.Entities)
-                if (e.IsValid && e.Address && e.Id && out.size() < 24) out.push_back({e.Address, double(e.Id)});
+            std::vector<Sample> out;
+            for (const PluginSDK::Entity* e : ents)
+                if (e->Id && out.size() < kMaxSamples) out.push_back({e->Address, double(e->Id)});
             return out;
         }
-        if (id == "render.x" && render) return {{render, double(player.WorldX)}};
-        if (id == "render.y" && render) return {{render, double(player.WorldY)}};
+        if (id == "render.x") return rend([](const PluginSDK::Render& r) { return double(r.WorldX); });
+        if (id == "render.y") return rend([](const PluginSDK::Render& r) { return double(r.WorldY); });
+        if (id == "render.z") return rend([](const PluginSDK::Render& r) { return double(r.WorldZ); });
+        if (id == "render.boundsX") return rend([](const PluginSDK::Render& r) { return double(r.ModelBoundsX); });
+        if (id == "render.boundsY") return rend([](const PluginSDK::Render& r) { return double(r.ModelBoundsY); });
+        if (id == "render.boundsZ") return rend([](const PluginSDK::Render& r) { return double(r.ModelBoundsZ); });
+        if (id == "render.terrain") return rend([](const PluginSDK::Render& r) { return double(r.TerrainHeight); });
+        if (id == "positioned.reaction") return field(&CA::Positioned, &CS::ReadPositioned, [](const auto& v) { return v.Reaction; });
+        if (id == "omp.rarity") {
+            std::vector<Sample> out;
+            for (const PluginSDK::Entity* e : ents)
+                if (e->Components.OMP && e->EntityType == PluginSDK::EntityType::Monster && out.size() < kMaxSamples)
+                    out.push_back({e->Components.OMP, double(e->Rarity)});
+            return out;
+        }
+        if (id == "mods.rarity") return field(&CA::Mods, &CS::ReadMods, [](const auto& v) { return v.Rarity; });
+        if (id == "chest.opened") return field(&CA::Chest, &CS::ReadChest, [](const auto& v) { return v.IsOpened; });
+        if (id == "shrine.used") return field(&CA::Shrine, &CS::ReadShrine, [](const auto& v) { return v.IsUsed; });
+        if (id == "targetable.targetable") return field(&CA::Targetable, &CS::ReadTargetable, [](const auto& v) { return v.IsTargetable; });
+        if (id == "targetable.highlightable") return field(&CA::Targetable, &CS::ReadTargetable, [](const auto& v) { return v.IsHighlightable; });
+        if (id == "transitionable.state") return field(&CA::Transitionable, &CS::ReadTransitionable, [](const auto& v) { return v.CurrentState; });
+        if (id == "blockage.blocked") return field(&CA::TriggerableBlockage, &CS::ReadTriggerableBlockage, [](const auto& v) { return v.IsBlocked; });
+        if (id == "stack.count") return field(&CA::Stack, &CS::ReadStack, [](const auto& v) { return v.CurrentSize; });
+        if (id == "charges.current") return field(&CA::Charges, &CS::ReadCharges, [](const auto& v) { return v.Current; });
+        if (id == "actor.animation") return field(&CA::Actor, &CS::ReadActor, [](const auto& v) { return v.AnimationId; });
         if (id == "area.level" && areaInstance && snap.CurrentAreaLevel > 0) return {{areaInstance, double(snap.CurrentAreaLevel)}};
         if (id == "area.player" && areaInstance && player.Address) return {{areaInstance, double(player.Address)}};
         return {};
     };
     int scanned = 0, settled = 0;
     for (const Target& t : kTargets) {
-        const auto samples = samplesFor(t);
-        if (samples.empty()) continue;
+        const auto now = Matches(read, t, samplesFor(t));
+        if (now.empty()) continue;  // nothing read (or only zeros): nothing to learn
         auto& learned = store.byTarget[t.id];
-        Learn(learned, Matches(read, t, samples));
+        Learn(learned, now);
         ++scanned;
         settled += learned.candidates.size() == 1;
     }
@@ -640,8 +708,9 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
         st.loaded = true;
     }
     Hint("Finds where values the SDK reports sit in the game's objects, and puts them next to the offsets\n"
-         "GameHelper2 and imkk000/poe2-offsets publish. Scan again after the values change (take damage, gain\n"
-         "XP, move, change area) until each settles on one offset. Read-only.");
+         "GameHelper2 and imkk000/poe2-offsets publish. Each scan reads you and up to 16 things nearby with that\n"
+         "part (monsters, chests, shrines, doors, items), so scan near them. Scan again after the values change\n"
+         "(take damage, gain XP, move, change area) until each settles on one offset. Read-only.");
     if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS "  Scan now")) st.note = ScanOffsets(ctx, overlay, st.store);
     ImGui::SameLine();
     if (SubtleButton(ICON_FA_TRASH "  Forget")) {
@@ -660,11 +729,10 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
         std::snprintf(b, sizeof(b), "0x%X", v);
         return std::string(b);
     };
-    const auto row = [&](const char* label, const char* anchor, const Learned& ours, uint32_t gh2, uint32_t imkk) {
+    const auto row = [&](const char* label, const Learned& ours, uint32_t gh2, uint32_t imkk) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(label);
-        Tip(anchor);
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(Describe(ours).c_str());
         if (ours.candidates.size() > 1 && ours.candidates.size() <= 8) {
@@ -690,15 +758,23 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
         ImGui::TableSetupColumn("Agree");
         ImGui::TableHeadersRow();
         static const Learned kEmpty;
+        const char* anchor = "";
         for (const Target& t : kTargets) {
+            if (std::strcmp(anchor, t.anchor) != 0) {  // a heading row per object the offsets are in
+                anchor = t.anchor;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%s", anchor);
+            }
             const auto it = st.store.byTarget.find(t.id);
-            row(t.label, t.anchor, it == st.store.byTarget.end() ? kEmpty : it->second, t.gameHelper2, t.imkk000);
+            row(t.label, it == st.store.byTarget.end() ? kEmpty : it->second, t.gameHelper2, t.imkk000);
         }
         // The quest log reader proves its server data offset by reading valid quest flags through it.
         const auto& ql = overlay.questLog.Get();
         Learned serverData;
         if (ql.any) serverData.candidates = {ql.offsets.serverData};
-        row("Server data", "AreaInstance; ours is the offset the quest log reader proved", serverData, 0x5B8, 0x5B0);
+        row("Server data", serverData, 0x5B8, 0x5B0);
+        Tip("Found here: the offset the quest log reader reads valid quest flags through.");
         ImGui::EndTable();
     }
 }
