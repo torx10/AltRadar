@@ -84,11 +84,18 @@ inline bool RewardTaken(const Progress& p, size_t i, const std::function<bool(in
     return Done(p, i);
 }
 
-/// Sums the steps of `chapter` (-1: every chapter): the taken rewards into `got`, all into `all`.
+/// Whether a step's permanent reward was given up for the other choice it is one of (the attribute
+/// tattoo used instead of the resistance one). Known only from the quest flags.
+inline bool RewardMissed(size_t i, const std::function<bool(int row)>& flagged) {
+    return flagged && kSteps[i].missedFlag >= 0 && flagged(kSteps[i].missedFlag);
+}
+
+/// Sums the steps of `chapter` (-1: every chapter): the taken rewards into `got`, all still to be
+/// had or taken into `all`.
 inline void SumRewards(const Progress& p, int chapter, RewardTotals& got, RewardTotals& all,
                        const std::function<bool(int row)>& flagged = {}) {
     for (size_t i = 0; i < std::size(kSteps); ++i) {
-        if (chapter >= 0 && kSteps[i].chapter != chapter) continue;
+        if ((chapter >= 0 && kSteps[i].chapter != chapter) || RewardMissed(i, flagged)) continue;
         if (AddPermanent(kSteps[i].rewards, all) && RewardTaken(p, i, flagged)) AddPermanent(kSteps[i].rewards, got);
     }
 }

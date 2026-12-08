@@ -1975,6 +1975,14 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             SumRewards(Progress{}, 3, act4Got, act4All, [&](int row) { return row == coldTattoo; });
             assert(act4All.res[0] == 5 && act4All.res[1] == 5 && act4All.res[2] == 5);
             assert(act4Got.res[0] == 0 && act4Got.res[1] == 5 && act4Got.res[2] == 0);
+            // The Strength tattoo used instead: the fire resistance is no longer there to get.
+            const int strengthTattoo = static_cast<int>(RadarQuest::FlagRow("Tattoo3Used"));
+            const size_t ngamahu = idx("act4.halls-of-the-dead.ngamahu-s-test-tattoo");
+            assert(kSteps[ngamahu].missedFlag == strengthTattoo && !RewardMissed(ngamahu, {}));
+            RewardTotals strGot, strAll;
+            SumRewards(Progress{}, 3, strGot, strAll, [&](int row) { return row == coldTattoo || row == strengthTattoo; });
+            assert(RewardMissed(ngamahu, [&](int row) { return row == strengthTattoo; }));
+            assert(strAll.res[0] == 0 && strAll.res[1] == 5 && strGot.res[1] == 5 && strAll.res[2] == 5);
         }
 
         // An old "show skippable steps" setting becomes Everything; the default is with rewards.

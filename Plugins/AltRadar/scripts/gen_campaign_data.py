@@ -273,6 +273,15 @@ REWARD_FLAGS = {
     'interludes.completion-2-sp-final.after-all-3-interludes-talk-to-the-hooded-one-in-kingsmarch-2-skill-poin': 'InterludeFinalSkillBookUsed',
 }
 
+# The QuestFlags row set when a step's permanent reward is given up for the other choice (the
+# attribute tattoo used instead of the resistance one, BaseItemTypes Tattoo<n>). The reward then
+# no longer counts as one to get.
+MISSED_FLAGS = {
+    'act4.halls-of-the-dead.tawhoa-s-test-tattoo': 'Tattoo1Used',
+    'act4.halls-of-the-dead.tasalio-s-test-tattoo': 'Tattoo2Used',
+    'act4.halls-of-the-dead.ngamahu-s-test-tattoo': 'Tattoo3Used',
+}
+
 KINDS = {None: 'None', 'Npc': 'Npc', 'QuestObject': 'QuestObject', 'Boss': 'Boss',
          'AreaTransition': 'AreaTransition', 'WaypointIcon': 'Waypoint', 'NonSpatial': 'NonSpatial'}
 
@@ -329,7 +338,7 @@ def main(objdir, csvdir, dst, domistae):
     flag_row = {r['Id']: int(r['rownum']) for r in csv.DictReader(open(f'{csvdir}/QuestFlags.csv', encoding='utf-8'))}
     for step, names in DONE_FLAGS.items():
         assert all(n in flag_row for n in names), (step, names)
-    for step, name in REWARD_FLAGS.items():
+    for step, name in [*REWARD_FLAGS.items(), *MISSED_FLAGS.items()]:
         assert name in flag_row, (step, name)
     nums = lambda s: [int(x) for x in re.findall(r'\d+', s or '')]
     code_of = {int(a['rownum']): a['Id'] for a in areas}
@@ -411,7 +420,8 @@ def main(objdir, csvdir, dst, domistae):
                 globs=globs, destination=t.get('destinationAreaCode') or '',
                 boss=completion == 'BossDefeated', rewards=rewards, guidance=fix(t.get('guidance', '')),
                 priority=priority, flags=([flag_row[n] for n in DONE_FLAGS.get(o['id'], [])] + [-1, -1])[:2],
-                reward_flag=flag_row[REWARD_FLAGS[o['id']]] if o['id'] in REWARD_FLAGS else -1))
+                reward_flag=flag_row[REWARD_FLAGS[o['id']]] if o['id'] in REWARD_FLAGS else -1,
+                missed_flag=flag_row[MISSED_FLAGS[o['id']]] if o['id'] in MISSED_FLAGS else -1))
 
     assert not stale, f'0.5.5 changes for steps the objectives no longer have: {sorted(stale)}'
 
@@ -459,6 +469,7 @@ def main(objdir, csvdir, dst, domistae):
         '    Priority priority;',
         '    int doneFlags[2];         // QuestFlags rows that mark it done (any), -1 none',
         '    int rewardFlag;           // QuestFlags row set when its permanent reward is taken, -1 none',
+        '    int missedFlag;           // QuestFlags row set when that reward is given up for another, -1 none',
         '};',
         '',
         'struct Area {',
@@ -477,7 +488,7 @@ def main(objdir, csvdir, dst, domistae):
         out.append(f'    {{{cstr(s["id"])}, {s["chapter"]}, {cstr(s["branch"])}, {cstr(s["area"])}, {cstr(s["text"])}, '
                    f'Kind::{s["kind"]}, {cstr(s["label"])}, {cstr(s["globs"])}, {cstr(s["destination"])}, '
                    f'{"true" if s["boss"] else "false"}, {cstr(s["rewards"])}, {cstr(s["guidance"])}, '
-                   f'Priority::{s["priority"]}, {{{s["flags"][0]}, {s["flags"][1]}}}, {s["reward_flag"]}}},')
+                   f'Priority::{s["priority"]}, {{{s["flags"][0]}, {s["flags"][1]}}}, {s["reward_flag"]}, {s["missed_flag"]}}},')
     out += ['};', '', f'inline constexpr Area kAreas[{len(campaign)}] = {{']
     for a in campaign:
         flag = (nums(a['FlagOnEntered']) or [-1])[0]

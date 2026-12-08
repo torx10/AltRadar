@@ -120,7 +120,8 @@ inline void DrawRewardsCard(const RadarCampaign::Progress& p, int chapter, const
     Card("##cRewards", ICON_FA_TROPHY, "Permanent rewards",
          "Skill points, spirit, resistances and the rest the campaign gives for good. With the quest log readable,\n"
          "the skill books, ascendancy trials and the Act 4 resistance tattoos count from the game's own quest flags\n"
-         "(the reward taken, not just the step passed); everything else counts from the steps done.", [&] {
+         "(the reward taken, not just the step passed), and a resistance given up for the attribute tattoo drops out;\n"
+         "everything else counts from the steps done.", [&] {
         const Palette pal = Colors();
         if (flagged) StatusPill("From the game's quest flags", ToU32(pal.Success));
         else StatusPill("From the steps done", ToU32(pal.TextSecondary));
@@ -152,7 +153,9 @@ inline void DrawRewardsCard(const RadarCampaign::Progress& p, int chapter, const
         for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
             const auto& s = RadarCampaign::kSteps[i];
             RadarCampaign::RewardTotals one;
-            if (s.chapter != chapter || RadarCampaign::RewardTaken(p, i, flagged) || !RadarCampaign::AddPermanent(s.rewards, one)) continue;
+            if (s.chapter != chapter || RadarCampaign::RewardTaken(p, i, flagged) || RadarCampaign::RewardMissed(i, flagged)
+                || !RadarCampaign::AddPermanent(s.rewards, one))
+                continue;
             if (!header) {
                 ImGui::Spacing();
                 ImGui::TextDisabled("Still to get in %s", RadarCampaign::kChapterNames[chapter]);
