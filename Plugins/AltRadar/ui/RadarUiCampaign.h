@@ -182,7 +182,8 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
 
     Card("##cShow", ICON_FA_SLIDERS, "Show", nullptr, [&] {
         Flow flow;
-        for (int c = 0; c < RadarCampaign::kChapterCount; ++c) {
+        for (const int c : RadarCampaign::kChapterOrder) {
+            if (!RadarCampaign::ChapterHasSteps(c)) continue;
             bool on = (cfg.CampaignChapters >> c & 1) != 0;
             flow.Next(Flow::CheckWidth(RadarCampaign::kChapterNames[c]));
             char id[16];
@@ -286,7 +287,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
             const auto& step = RadarCampaign::kSteps[i];
-            if (step.chapter != chapter || !RadarCampaign::Shown(i, 0x1F, cfg.CampaignDetail)) continue;
+            if (step.chapter != chapter || !RadarCampaign::Shown(i, RadarCampaign::kAllChapters, cfg.CampaignDetail)) continue;
             ImGui::PushID(static_cast<int>(i));
             ImGui::TableNextRow();
             ImGui::TableNextColumn();

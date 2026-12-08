@@ -41,8 +41,19 @@ using RadarCampaignData::kSteps;
 using RadarCampaignData::Priority;
 using RadarCampaignData::Step;
 
-inline constexpr int kChapterCount = 5;  // Acts 1-4, the Interludes
-inline constexpr const char* kChapterNames[kChapterCount] = {"Act 1", "Act 2", "Act 3", "Act 4", "Interludes"};
+// The Interludes keep chapter 4 (saved settings and data use it); 1.0 drops them for Acts 5 and 6.
+inline constexpr int kChapterCount = 7;
+inline constexpr const char* kChapterNames[kChapterCount] = {"Act 1", "Act 2", "Act 3", "Act 4",
+                                                             "Interludes", "Act 5", "Act 6"};
+inline constexpr int kChapterOrder[kChapterCount] = {0, 1, 2, 3, 5, 6, 4};  // as played
+inline constexpr unsigned kAllChapters = (1u << kChapterCount) - 1;
+
+/// Whether the route has any step in `chapter` (none for an act the data does not cover yet).
+inline bool ChapterHasSteps(int chapter) {
+    for (const auto& s : kSteps)
+        if (s.chapter == chapter) return true;
+    return false;
+}
 
 struct Progress {
     int reached = -1;                    // the furthest main-story area entered, as a step index

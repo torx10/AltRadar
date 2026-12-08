@@ -95,7 +95,7 @@ struct RadarConfig {
     ImVec4 ExitPathColor{90.f / 255.f, 200.f / 255.f, 255.f / 255.f, 1.f};
     bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
     bool  CampaignEnabled = false;     // the campaign guide (data/CampaignGuide.h)
-    int   CampaignChapters = 0x1F;     // bit per chapter: Acts 1-4, the Interludes
+    int   CampaignChapters = 0x7F;     // bit per chapter (RadarCampaign::kChapterNames)
     bool  CampaignUseQuestLog = true;  // the areas entered, from the quest flags (game memory)
     int   CampaignDetail = 1;          // RadarCampaign::Detail: main story, + reward steps, everything
     bool  CampaignXp = true;           // level against the area level in the step window
@@ -205,7 +205,9 @@ struct RadarConfig {
         WispCounterLocked = j.value("WispCounterLocked", WispCounterLocked);
         QuestLogDebug = j.value("QuestLogDebug", QuestLogDebug);
         CampaignEnabled = j.value("CampaignEnabled", CampaignEnabled);
-        CampaignChapters = j.value("CampaignChapters", CampaignChapters) & 0x1F;
+        // "CampaignChapters" held Acts 1-4 and the Interludes: Acts 5 and 6 start shown.
+        CampaignChapters = j.contains("CampaignActs") ? j.value("CampaignActs", CampaignChapters) & 0x7F
+                                                      : (j.value("CampaignChapters", 0x1F) & 0x1F) | 0x60;
         CampaignUseQuestLog = j.value("CampaignUseQuestLog", CampaignUseQuestLog);
         CampaignDetail = std::clamp(j.value("CampaignDetail", j.value("CampaignShowSkippable", false) ? 2 : 1), 0, 2);
         CampaignXp = j.value("CampaignXp", CampaignXp);
@@ -327,7 +329,7 @@ struct RadarConfig {
         j["WispCounterLocked"] = WispCounterLocked;
         j["QuestLogDebug"] = QuestLogDebug;
         j["CampaignEnabled"] = CampaignEnabled;
-        j["CampaignChapters"] = CampaignChapters;
+        j["CampaignActs"] = CampaignChapters;
         j["CampaignUseQuestLog"] = CampaignUseQuestLog;
         j["CampaignDetail"] = CampaignDetail;
         j["CampaignXp"] = CampaignXp;

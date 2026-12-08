@@ -1713,7 +1713,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     auto in = [](std::initializer_list<std::string_view> areas) {
         return [areas](std::string_view a) { return std::find(areas.begin(), areas.end(), a) != areas.end(); };
     };
-    const unsigned all = 0x1F;
+    const unsigned all = kAllChapters;
 
     // The data: every step has an area the graph knows, and the route starts on the Riverbank.
     for (const auto& s : kSteps) assert(*s.area && FindArea(s.area));
@@ -2017,6 +2017,16 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         RadarConfig oldCfg;
         oldCfg.Load(pluginDir);
         assert(oldCfg.CampaignDetail == kEverything && RadarConfig{}.CampaignDetail == kWithRewards);
+        // Old settings chose among Acts 1-4 and the Interludes: Acts 5 and 6 start shown; saved
+        // again, the choice of all seven stays as made.
+        WriteRaw(pluginDir / "config" / "settings.json", R"({"CampaignChapters": 15})");
+        RadarConfig acts;
+        acts.Load(pluginDir);
+        assert(acts.CampaignChapters == (15 | 1 << 5 | 1 << 6) && RadarConfig{}.CampaignChapters == static_cast<int>(kAllChapters));
+        WriteRaw(pluginDir / "config" / "settings.json", R"({"CampaignActs": 15, "CampaignChapters": 31})");
+        acts.Load(pluginDir);
+        assert(acts.CampaignChapters == 15);
+        assert(std::string_view(kChapterNames[kChapterOrder[4]]) == "Act 5" && ChapterHasSteps(4));
         WriteRaw(pluginDir / "config" / "settings.json", R"({"CampaignDetail": 0, "CampaignShowSkippable": true})");
         RadarConfig newCfg;
         newCfg.Load(pluginDir);
