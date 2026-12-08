@@ -45,6 +45,7 @@ using RadarCampaignData::Step;
 inline constexpr int kChapterCount = 7;
 inline constexpr const char* kChapterNames[kChapterCount] = {"Act 1", "Act 2", "Act 3", "Act 4",
                                                              "Interludes", "Act 5", "Act 6"};
+inline constexpr int kInterludes = 4;  // the chapter whose steps are in parts (branch)
 inline constexpr int kChapterOrder[kChapterCount] = {0, 1, 2, 3, 5, 6, 4};  // as played
 inline constexpr unsigned kAllChapters = (1u << kChapterCount) - 1;
 
@@ -189,9 +190,18 @@ inline std::string_view PartOfArea(std::string_view area) {
 /// are done in any order, so the guide follows the one you went into and then resumes the rest.
 inline int Current(const Progress& p, unsigned chapters, int detail, std::string_view here = {}) {
     const std::string_view part = PartOfArea(here);
+    // A character in an act after the Interludes (Act 5 in 1.0, which drops them) is not sent back
+    // to them, though their steps stay undone. Being only at that act's first step is not enough:
+    // leaving the last Interlude area moves progress there too.
+    const auto laterAct = [](size_t i) { return !*kSteps[i].branch && kSteps[i].chapter > kInterludes; };
+    bool pastParts = p.reached > 0 && p.reached < static_cast<int>(std::size(kSteps)) && laterAct(p.reached) &&
+                     laterAct(p.reached - 1);
+    for (size_t i = 0; i < std::size(kSteps) && !here.empty() && !pastParts; ++i)
+        pastParts = laterAct(i) && kSteps[i].area == here;
     int first = -1;
     for (size_t i = 0; i < std::size(kSteps); ++i) {
         if (!Shown(i, chapters, detail) || Done(p, i)) continue;
+        if (pastParts && *kSteps[i].branch && static_cast<int>(i) < p.reached && kSteps[i].branch != part) continue;
         if (part.empty() || kSteps[i].branch == part) return static_cast<int>(i);
         if (first < 0) first = static_cast<int>(i);
     }

@@ -333,6 +333,82 @@ def norm(name):
     return ' '.join(name.split())
 
 
+# Acts the route data does not cover yet, built from the game's own quest objectives: chapter ->
+# Quest.Act. Before 1.0 the export's act 6 is the Interludes, which have a route of their own.
+QUEST_ROUTE_ACTS = {5: '5', 6: '6'}
+
+
+def slug(text):
+    return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')[:80]
+
+
+def quest_objectives(csvdir, act, flag_names):
+    """One act's steps from QuestStates, in the route's objective format: each state's objective in
+    order, done when the flags of the state after it are set. Main quests in Quest order; a side
+    quest follows the last main step in the area it starts in. Also the names the objectives give
+    areas the export has no WorldAreas row for yet ("Explore the Plaza of Patrons" in G5_5).
+
+    shortcut: the order of side quests and the areas without a "Visited-" flag are guessed; replace
+    with a hand-made route (domistae's) once one covers the act."""
+    rows = lambda name: list(csv.DictReader(open(f'{csvdir}/{name}.csv', encoding='utf-8')))
+    nums = lambda v: [int(x) for x in re.findall(r'\d+', v or '')]
+    quests = [q for q in rows('Quest') if q['Act'] == act and q['Type'] in ('0', '1')
+              and not q['Id'].startswith('Interlude') and 'League' not in q['Id']]
+    by_quest = {}
+    for st in rows('QuestStates'):
+        by_quest.setdefault(st['Quest'], []).append(st)
+    names, main, side, seen = {}, [], [], set()
+    # Before its first "Visited-" flag a quest is where the act starts: Act 5 opens on the Harbour.
+    first = f'G{act}_1' if f'Visited-G{act}_1' in flag_names.values() else ''
+    for q in quests:
+        states = sorted(by_quest.get(q['rownum'], []), key=lambda st: -int(st['Order']))
+        out, here = [], first if q['Type'] == '0' else ''
+        for st, after in zip(states, states[1:]):
+            present = [flag_names[i] for i in nums(st['FlagsPresent'])]
+            done = [flag_names[i] for i in nums(after['FlagsPresent'])]
+            done = [f for f in done if f not in present] or done
+            text = ' '.join((st['Message'] or st['Text']).split())
+            if not text:
+                continue
+            visited = [f[len('Visited-'):] for f in present if f.startswith('Visited-')]
+            reached = [f[len('Visited-'):] for f in done if f.startswith('Visited-')]
+            here = visited[0] if visited else here
+            m = re.match(r'(Explore|Enter|Locate|Travel to)\s+(the\s+)?(.+?)\.?$', text)
+            if m and (visited or reached or here) and int(st['Order']) > 0:
+                names.setdefault((visited or [here])[0] if m.group(1) == 'Explore' else (reached or visited or [here])[0],
+                                 (m.group(2) or '').title() + m.group(3))
+            target = dict(kind='NonSpatial', allowedAreaCodes=[here] if here else [])
+            boss = re.match(r'(Defeat|Kill|Slay)\s+(.+?)\.?$', text)
+            if reached and reached[0] != here:
+                target.update(kind='AreaTransition', destinationAreaCode=reached[0])
+            elif boss:
+                target.update(kind='Boss', label=boss.group(2))
+            sid = f'act{act}.{slug(q["Id"])}.{slug(text)}'
+            while sid in seen:
+                sid += '-again'
+            seen.add(sid)
+            out.append(dict(id=sid, areaName='', text=text, optional=q['Type'] != '0', target=target,
+                            rewards=['Quest reward'] if 'reward' in text.lower() else [], doneFlags=done[:2]))
+            if reached:
+                here = reached[0]
+        # A side quest's opening steps, before it names an area, are in the first area it does name.
+        start = next((a for o in out for a in o['target']['allowedAreaCodes']), '') or \
+            next((o['target']['destinationAreaCode'] for o in out if 'destinationAreaCode' in o['target']), '')
+        for o in out:
+            t = o['target']
+            t['allowedAreaCodes'] = t['allowedAreaCodes'] or ([start] if start else [])
+            if t.get('destinationAreaCode') in t['allowedAreaCodes']:
+                t['kind'] = 'NonSpatial'
+                del t['destinationAreaCode']
+        (main if q['Type'] == '0' else side).append(out)
+    route = [o for objectives in main for o in objectives]
+    for objectives in side:
+        start = next((o['target']['allowedAreaCodes'][0] for o in objectives if o['target']['allowedAreaCodes']), '')
+        at = max((i for i, o in enumerate(route) if start and start in o['target']['allowedAreaCodes']), default=len(route) - 1)
+        route[at + 1:at + 1] = objectives
+    return route, names
+
+
 def main(objdir, csvdir, dst, domistae):
     areas = list(csv.DictReader(open(f'{csvdir}/WorldAreas.csv', encoding='utf-8')))
     flag_row = {r['Id']: int(r['rownum']) for r in csv.DictReader(open(f'{csvdir}/QuestFlags.csv', encoding='utf-8'))}
@@ -386,9 +462,19 @@ def main(objdir, csvdir, dst, domistae):
 
     steps, unresolved, previous = [], 0, ''
     stale = set()
+    flag_names = {int(r['rownum']): r['Id'] for r in csv.DictReader(open(f'{csvdir}/QuestFlags.csv', encoding='utf-8'))}
+    chapters, quest_names = [], {}
     for chapter in CHAPTERS:
         objectives, missing = apply_055(json.load(open(f'{objdir}/{chapter}.json', encoding='utf-8-sig'))['objectives'])
         stale |= {m for m in missing if m.startswith(chapter + '.')}
+        chapters.append((CHAPTERS.index(chapter), objectives))
+    for index, act in QUEST_ROUTE_ACTS.items():
+        objectives, names = quest_objectives(csvdir, act, flag_names)
+        chapters.append((index, objectives))
+        quest_names.update(names)
+    for index, objectives in chapters:
+        if index in QUEST_ROUTE_ACTS:
+            previous = ''  # a new act starts nowhere the last one ended
         for o in objectives:
             t = o.get('target') or {}
             area = ((t.get('allowedAreaCodes') or ['']) or [''])[0]
@@ -415,11 +501,12 @@ def main(objdir, csvdir, dst, domistae):
             rewards = ', '.join(fix(r) for r in (o.get('rewards') or []))
             priority = 'Main' if not optional else ('Useful' if rewards else 'Skippable')
             steps.append(dict(
-                id=o['id'], chapter=CHAPTERS.index(chapter), branch=o.get('branch') or '', area=area,
+                id=o['id'], chapter=index, branch=o.get('branch') or '', area=area,
                 text=fix(o['text']), kind=kind_name, label=label,
                 globs=globs, destination=t.get('destinationAreaCode') or '',
                 boss=completion == 'BossDefeated', rewards=rewards, guidance=fix(t.get('guidance', '')),
-                priority=priority, flags=([flag_row[n] for n in DONE_FLAGS.get(o['id'], [])] + [-1, -1])[:2],
+                priority=priority,
+                flags=([flag_row[n] for n in DONE_FLAGS.get(o['id'], o.get('doneFlags', []))] + [-1, -1])[:2],
                 reward_flag=flag_row[REWARD_FLAGS[o['id']]] if o['id'] in REWARD_FLAGS else -1,
                 missed_flag=flag_row[MISSED_FLAGS[o['id']]] if o['id'] in MISSED_FLAGS else -1))
 
@@ -438,6 +525,12 @@ def main(objdir, csvdir, dst, domistae):
 
     used = {s['area'] for s in steps} | {s['destination'] for s in steps if s['destination']}
     campaign = [a for a in areas if a['Act'] in ('1', '2', '3', '4', '5', '6') or a['Id'] in used]
+    # Areas the quest objectives name that the export has no row for yet (Act 5 before 1.0).
+    for code, name in sorted(quest_names.items()):
+        if code in used and code not in by_code:
+            enter = flag_row.get(f'Visited-{code}')
+            campaign.append(dict(Id=code, Name=name, FlagOnEntered=f'[{enter}]' if enter is not None else '[]',
+                                 Connections='[]', IsTown='1' if code.endswith('_Town') else '', HasWaypoint=''))
     out = [
         '#pragma once',
         '',
@@ -455,7 +548,7 @@ def main(objdir, csvdir, dst, domistae):
         '',
         'struct Step {',
         '    const char* id;',
-        '    uint8_t chapter;          // 0-3 Acts 1-4, 4 the Interludes',
+        '    uint8_t chapter;          // 0-3 Acts 1-4, 4 the Interludes, 5-6 Acts 5-6',
         '    const char* branch;       // an Interlude part, done in any order; empty elsewhere',
         '    const char* area;         // WorldAreas code',
         '    const char* text;',
@@ -498,7 +591,7 @@ def main(objdir, csvdir, dst, domistae):
                    f'{yes(a["IsTown"])}, {yes(a["HasWaypoint"])}, {cstr(tips.get(a["Id"], ""))}}},')
     out += ['};', '', '} // namespace RadarCampaignData', '']
     open(dst, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
-    missing = sorted(c for c in used if c and c not in by_code)
+    missing = sorted(c for c in used if c and c not in by_code and c not in quest_names)
     unused = sorted((set(DONE_FLAGS) | set(REWARD_FLAGS)) - {s['id'] for s in steps})
     assert not unused, unused
     print(f'steps={len(steps)} areas={len(campaign)} area-by-name-or-inherited={unresolved} unknown-codes={missing} '
