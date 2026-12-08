@@ -47,7 +47,7 @@ inline constexpr const char* kHopNames[] = {"Game States", "GameState", "InGameS
                                             "ServerData", "QuestFlagOwner", "QuestFlagSet"};
 inline constexpr size_t kMaxRecords = 4096;
 
-enum class ReadStatus { Off, NoRoot, BadPointer, BadRecords, Ok };
+enum class ReadStatus { Off, NoRoot, BadPointer, BadRecords, NewerGame, Ok };
 
 inline const char* StatusName(ReadStatus s) {
     switch (s) {
@@ -55,6 +55,7 @@ inline const char* StatusName(ReadStatus s) {
         case ReadStatus::NoRoot: return "no Game States address";
         case ReadStatus::BadPointer: return "pointer chain broken";
         case ReadStatus::BadRecords: return "flag records not valid";
+        case ReadStatus::NewerGame: return "game newer than AltRadar's quest data";
         case ReadStatus::Ok: return "ok";
     }
     return "?";
@@ -121,8 +122,8 @@ inline FlagRead ReadFlags(const ReadFn& read, uintptr_t root, const ChainOffsets
     std::vector<uint8_t> buf(static_cast<size_t>(size));
     if (!read(static_cast<uintptr_t>(begin), buf.data(), buf.size()))
         return fail(ReadStatus::BadRecords, "records: unreadable");
-    // Room for flags a patch added after QuestData.h was generated, but not for garbage.
-    const int maxChunk = static_cast<int>((knownRows + 1024) / 64);
+    // Room for the flags a big patch adds after QuestData.h was generated, but not for garbage.
+    const int maxChunk = static_cast<int>((knownRows + 4096) / 64);
     int previous = -1;
     for (size_t i = 0; i < r.records; ++i) {
         const int chunk = buf[i * 9];
@@ -153,24 +154,39 @@ inline bool HasRow(const std::vector<uint32_t>& rows, uint32_t row) {
     return std::binary_search(rows.begin(), rows.end(), row);
 }
 
-// A structurally good read that lacks the proof flag is not the quest flags (or a brand-new
-// character): it fails, saying which.
-inline FlagRead Proven(FlagRead r, uint32_t proofRow) {
-    if (r.status == ReadStatus::Ok && !HasRow(r.rows, proofRow)) {
-        r.status = ReadStatus::BadRecords;
-        r.why = "flags read, but CompletedSkillGemTutorial is not among them: a new character (pick up a skill "
-                "gem first), or the offsets point at something else";
+// A structurally good read that lacks a proof flag is not the quest flags, a brand-new character, or
+// a patch that moved the rows: it fails, saying which. One with flags past AltRadar's table is the
+// game after a patch: every row may have moved, so none is used (a wrong one would tick the wrong
+// campaign step for good) until QuestData.h is regenerated.
+inline FlagRead Proven(FlagRead r, const std::vector<uint32_t>& proofRows) {
+    if (r.status != ReadStatus::Ok) return r;
+    for (const uint32_t row : proofRows)
+        if (!HasRow(r.rows, row)) {
+            r.status = ReadStatus::BadRecords;
+            r.why = "flags read, but CompletedSkillGemTutorial or MillerDefeated is not among them: a new character "
+                    "(pick up a skill gem and kill The Bloated Miller first), a patch that moved the quest flags, "
+                    "or offsets that point at something else";
+            r.rows.clear();
+            return r;
+        }
+    if (r.unknownRows > 0) {
+        r.status = ReadStatus::NewerGame;
+        r.why = std::to_string(r.unknownRows) + " flag(s) past AltRadar's quest table: the game was patched after "
+                "AltRadar's quest data was made, so its flags are not used until AltRadar is updated";
         r.rows.clear();
     }
     return r;
 }
 
+// The flag set was found: usable, or the right one from a newer game.
+inline bool Located(const FlagRead& r) { return r.status == ReadStatus::Ok || r.status == ReadStatus::NewerGame; }
+
 // The expected offsets, then (when they fail) each hop moved by up to 0x20 on its own, with and
 // without the root dereference.
 inline FlagRead FindFlags(const ReadFn& read, uintptr_t root, const ChainOffsets& expected, uint32_t knownRows,
-                          uint32_t proofRow, ChainOffsets& found) {
-    FlagRead first = Proven(ReadFlags(read, root, expected, knownRows), proofRow);
-    if (first.status == ReadStatus::Ok || first.status == ReadStatus::NoRoot) {
+                          const std::vector<uint32_t>& proofRows, ChainOffsets& found) {
+    FlagRead first = Proven(ReadFlags(read, root, expected, knownRows), proofRows);
+    if (Located(first) || first.status == ReadStatus::NoRoot) {
         found = expected;
         return first;
     }
@@ -181,8 +197,8 @@ inline FlagRead FindFlags(const ReadFn& read, uintptr_t root, const ChainOffsets
         ChainOffsets o = expected;
         o.rootDerefs = derefs;
         if (derefs != expected.rootDerefs) {
-            FlagRead r = Proven(ReadFlags(read, root, o, knownRows), proofRow);
-            if (r.status == ReadStatus::Ok) {
+            FlagRead r = Proven(ReadFlags(read, root, o, knownRows), proofRows);
+            if (Located(r)) {
                 found = o;
                 return r;
             }
@@ -192,8 +208,8 @@ inline FlagRead FindFlags(const ReadFn& read, uintptr_t root, const ChainOffsets
                 if (delta == 0) continue;
                 ChainOffsets c = o;
                 c.*field = static_cast<uint32_t>(static_cast<int>(c.*field) + delta);
-                FlagRead r = Proven(ReadFlags(read, root, c, knownRows), proofRow);
-                if (r.status == ReadStatus::Ok) {
+                FlagRead r = Proven(ReadFlags(read, root, c, knownRows), proofRows);
+                if (Located(r)) {
                     found = c;
                     return r;
                 }
@@ -235,13 +251,13 @@ public:
         }
         const uintptr_t base = root ? root() : 0;
         FlagRead r = m_searchNeeded ? FlagRead{}
-                                    : Proven(ReadFlags(read, base, m_state.offsets, RadarQuestData::kFlagCount), proofRow());
-        if (r.status != ReadStatus::Ok && (m_searchNeeded || now - m_searchAt >= std::chrono::seconds(10))) {
+                                    : Proven(ReadFlags(read, base, m_state.offsets, RadarQuestData::kFlagCount), proofRows());
+        if (!Located(r) && (m_searchNeeded || now - m_searchAt >= std::chrono::seconds(10))) {
             m_searchAt = now;
             m_searchNeeded = false;
             ChainOffsets found;
-            r = FindFlags(read, base, ChainOffsets{}, RadarQuestData::kFlagCount, proofRow(), found);
-            if (r.status == ReadStatus::Ok) {
+            r = FindFlags(read, base, ChainOffsets{}, RadarQuestData::kFlagCount, proofRows(), found);
+            if (Located(r)) {
                 m_state.offsets = found;
                 m_state.corrected = !(found == ChainOffsets{});
             }
@@ -263,9 +279,9 @@ public:
 
     bool Has(uint32_t row) const { return HasRow(m_state.rows, row); }
 
-    static uint32_t proofRow() {
-        static const uint32_t row = FlagRow("CompletedSkillGemTutorial");
-        return row;
+    static const std::vector<uint32_t>& proofRows() {
+        static const std::vector<uint32_t> rows = {FlagRow("CompletedSkillGemTutorial"), FlagRow("MillerDefeated")};
+        return rows;
     }
 
 private:

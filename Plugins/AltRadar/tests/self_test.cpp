@@ -962,19 +962,21 @@ struct FakeMemory {
 
 static void TestQuestLog() {
     using namespace RadarQuest;
-    const uint32_t proof = QuestLogReader::proofRow();
-    assert(proof == 11 && FlagRow("EnteredHideout") == 46);  // the export's rows match the game's (immo-poe)
+    const auto& proof = QuestLogReader::proofRows();
+    assert(proof[0] == 11 && FlagRow("EnteredHideout") == 46);  // the export's rows match the game's (immo-poe)
+    assert(proof[1] == 45 * 64 + 54);  // MillerDefeated
     const uint64_t tutorials = (1ull << 11) | (1ull << 22) | (1ull << 46);
+    const std::pair<uint8_t, uint64_t> millerRec{45, 1ull << 54};
     const ChainOffsets expected;
     const uint32_t known = RadarQuestData::kFlagCount;
     auto reader = [](FakeMemory& m) { return ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); }); };
 
     // A good read: chunk c bit b is row c*64+b, records may straddle the 8-byte grid.
     FakeMemory mem;
-    mem.Chain(expected, {{0, tutorials}, {0x1B, 1ull << 3}});
+    mem.Chain(expected, {{0, tutorials}, {0x1B, 1ull << 3}, millerRec});
     FlagRead r = ReadFlags(reader(mem), 0x100000, expected, known);
-    assert(r.status == ReadStatus::Ok && r.records == 2 && r.hops.size() == 7);
-    assert((r.rows == std::vector<uint32_t>{11, 22, 46, 0x1B * 64 + 3}));
+    assert(r.status == ReadStatus::Ok && r.records == 3 && r.hops.size() == 7);
+    assert((r.rows == std::vector<uint32_t>{11, 22, 46, 0x1B * 64 + 3, proof[1]}));
     ChainOffsets found;
     assert(FindFlags(reader(mem), 0x100000, expected, known, proof, found).status == ReadStatus::Ok && found == expected);
 
@@ -993,14 +995,39 @@ static void TestQuestLog() {
     huge.Ptr(0x500000 + 0x20000 + expected.records + 8, 0x500000 + 0x30000 + 9ull * 100000000);
     assert(ReadFlags(reader(huge), 0x100000, expected, known).status == ReadStatus::BadRecords);
     FakeMemory far;
-    far.Chain(expected, {{0, tutorials}, {250, 1}});  // past any flag table
+    far.Chain(expected, {{0, tutorials}, millerRec, {250, 1}});  // past any flag table
     assert(ReadFlags(reader(far), 0x100000, expected, known).status == ReadStatus::BadRecords);
+
+    // Flags past the table are a patched game: its rows may all have moved, so none is used, and
+    // no other offsets are tried (the chain is right).
+    FakeMemory newer;
+    newer.Chain(expected, {{0, tutorials}, millerRec, {110, 1}});
+    const FlagRead patched = ReadFlags(reader(newer), 0x100000, expected, known);
+    assert(patched.status == ReadStatus::Ok && patched.unknownRows == 1);
+    assert(Proven(patched, proof).status == ReadStatus::NewerGame && Proven(patched, proof).rows.empty());
+    assert(FindFlags(reader(newer), 0x100000, expected, known, proof, found).status == ReadStatus::NewerGame);
+    {  // a patch that moves the chain and adds flags at once: found, and still not used
+        ChainOffsets shifted = expected;
+        shifted.serverData += 8;
+        FakeMemory both;
+        both.Chain(shifted, {{0, tutorials}, millerRec, {110, 1}});
+        ChainOffsets at;
+        assert(FindFlags(reader(both), 0x100000, expected, known, proof, at).status == ReadStatus::NewerGame && at == shifted);
+        QuestLogReader patchedLog;
+        patchedLog.Update(reader(both), [] { return uintptr_t{0x100000}; }, true, "A", QuestLogReader::Clock::now());
+        assert(patchedLog.Get().last.status == ReadStatus::NewerGame && !patchedLog.Get().any && !patchedLog.Has(11));
+        assert(patchedLog.Get().offsets == shifted);
+    }
+    // Without MillerDefeated (rows moved, or a character before the first boss) nothing is used.
+    FakeMemory noMiller;
+    noMiller.Chain(expected, {{0, tutorials}});
+    assert(Proven(ReadFlags(reader(noMiller), 0x100000, expected, known), proof).status == ReadStatus::BadRecords);
 
     // A patch moved ServerData by 8: found, and reported as corrected.
     ChainOffsets moved = expected;
     moved.serverData += 8;
     FakeMemory drift;
-    drift.Chain(moved, {{0, tutorials}});
+    drift.Chain(moved, {{0, tutorials}, millerRec});
     assert(ReadFlags(reader(drift), 0x100000, expected, known).status != ReadStatus::Ok);
     assert(FindFlags(reader(drift), 0x100000, expected, known, proof, found).status == ReadStatus::Ok);
     assert(found == moved);
@@ -1008,7 +1035,7 @@ static void TestQuestLog() {
     // A look-alike vector at the expected offset without the proof flag is refused; the real
     // one 8 bytes on is taken.
     FakeMemory decoy;
-    decoy.Chain(moved, {{0, tutorials}});
+    decoy.Chain(moved, {{0, tutorials}, millerRec});
     decoy.Chain(expected, {{3, 0xFF}}, 0x900000);
     decoy.Ptr(0x400000 + moved.serverData, 0x500000);  // Chain() above overwrote nothing here; keep the real one
     assert(FindFlags(reader(decoy), 0x100000, expected, known, proof, found).status == ReadStatus::Ok && found == moved);
@@ -1027,7 +1054,7 @@ static void TestQuestLog() {
     log.Update(reader(mem), root, true, "A", t);
     assert(log.Get().any && log.Has(46) && !log.Get().corrected);
     FakeMemory fewer;
-    fewer.Chain(expected, {{0, (1ull << 11) | (1ull << 22)}});
+    fewer.Chain(expected, {{0, (1ull << 11) | (1ull << 22)}, millerRec});
     log.Update(reader(fewer), root, true, "A", t + std::chrono::milliseconds(500));
     assert(log.Has(46));  // not a second yet
     log.Update(reader(fewer), root, true, "A", t + std::chrono::seconds(2));

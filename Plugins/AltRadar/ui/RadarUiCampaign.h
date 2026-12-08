@@ -226,9 +226,12 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         const auto& st = overlay.campaign;
         if (!cfg.CampaignEnabled || !cfg.CampaignUseQuestLog) StatusPill("Off", ToU32(pal.TextDisabled));
         else if (st.usedQuestLog) StatusPill("Reading", ToU32(pal.Success));
+        else if (overlay.questLog.Get().last.status == RadarQuest::ReadStatus::NewerGame)
+            StatusPill("Game updated", ToU32(pal.Warning));
         else StatusPill("Not readable", ToU32(pal.Warning));
-        Tip("Not readable: the game changed where it keeps the flags. The guide then uses the area you are in.\n"
-            "Details: General > Diagnostics > Quest log reader.");
+        Tip("Not readable: the game changed where it keeps the flags. Game updated: a patch added quest flags\n"
+            "AltRadar does not know yet, so none are used until AltRadar is updated. Either way the guide uses\n"
+            "the area you are in. Details: General > Diagnostics > Quest log reader.");
     });
     ImGui::EndDisabled();
     if (!cfg.CampaignEnabled) return;
