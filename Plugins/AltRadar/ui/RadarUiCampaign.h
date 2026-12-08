@@ -119,8 +119,8 @@ inline void DrawRewardsCard(const RadarCampaign::Progress& p, int chapter, const
     RadarCampaign::SumRewards(p, -1, got, all, flagged);
     Card("##cRewards", ICON_FA_TROPHY, "Permanent rewards",
          "Skill points, spirit, resistances and the rest the campaign gives for good. With the quest log readable,\n"
-         "the skill books, ascendancy trials and the Act 4 tattoo count from the game's own quest flags (the reward\n"
-         "taken, not just the step passed); everything else counts from the steps done.", [&] {
+         "the skill books, ascendancy trials and the Act 4 resistance tattoos count from the game's own quest flags\n"
+         "(the reward taken, not just the step passed); everything else counts from the steps done.", [&] {
         const Palette pal = Colors();
         if (flagged) StatusPill("From the game's quest flags", ToU32(pal.Success));
         else StatusPill("From the steps done", ToU32(pal.TextSecondary));
@@ -140,7 +140,6 @@ inline void DrawRewardsCard(const RadarCampaign::Progress& p, int chapter, const
             row("Fire resistance", got.res[0], all.res[0], "%");
             row("Cold resistance", got.res[1], all.res[1], "%");
             row("Lightning resistance", got.res[2], all.res[2], "%");
-            row("Resistance of your choice", got.resChoice, all.resChoice, "%");
             row("Maximum life", got.life, all.life);
             row("Maximum life", got.lifePct, all.lifePct, "%");
             row("Maximum mana", got.manaPct, all.manaPct, "%");

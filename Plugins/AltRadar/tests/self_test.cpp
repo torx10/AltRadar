@@ -1818,20 +1818,23 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             assert(TickFlagged(hooded, [&](int row) { return row == met; }));
             assert(Done(hooded, idx("act2.vastiri-outskirts.talk-to-the-hooded-one")));
             assert(!Done(hooded, idx("act2.vastiri-outskirts.kill-rathbreaker")));
-            // The added side steps sit after the step they follow, stay optional, and tick from
-            // their own flags without passing the main route.
-            const size_t passage = idx("act2.mastodon-badlands.opt-enter-lightless-passage");
-            const size_t well = idx("act2.lightless-passage.opt-use-well-of-souls");
+            // The added steps sit after the step they follow and tick from their own flags; flags of
+            // steps that late pass nothing but the route before them.
+            const size_t passage = idx("act2.mastodon-badlands.enter-lightless-passage");
+            const size_t well = idx("act2.the-well-of-souls.use-well-of-souls");
             const size_t kaimana = idx("act4.ngakanu.opt-give-shark-fin-to-kaimana");
             assert(passage == idx("act2.mastodon-badlands.opt-shrine-of-bones-effigy-near-checkpoint-support-gem-lv2") + 1);
             assert(well == passage + 1 && kaimana == idx("act4.ngakanu.opt-mad-butcher-in-the-large-hut-loot") + 1);
-            assert(kSteps[passage].priority == Priority::Skippable && kSteps[well].priority == Priority::Skippable);
+            assert(kSteps[passage].priority == Priority::Main && kSteps[well].priority == Priority::Main);
             assert(kSteps[kaimana].priority == Priority::Useful && kSteps[kaimana].kind == RadarCampaignData::Kind::Npc);
             Progress side;
-            const int used = static_cast<int>(RadarQuest::FlagRow("WellOfSoulsUsed"));
             const int fin = static_cast<int>(RadarQuest::FlagRow("Act4MedicineWomanSharkFinTurnedIn"));
-            assert(TickFlagged(side, [&](int row) { return row == used || row == fin; }));
-            assert(Done(side, well) && Done(side, kaimana) && side.reached == -1);
+            assert(TickFlagged(side, [&](int row) { return row == fin; }));
+            assert(Done(side, kaimana) && side.reached == -1);
+            Progress abyss;
+            const int used = static_cast<int>(RadarQuest::FlagRow("WellOfSoulsUsed"));
+            assert(TickFlagged(abyss, [&](int row) { return row == used; }));
+            assert(Done(abyss, well) && Done(abyss, passage) && !Done(abyss, idx("act2.mastodon-badlands.enter-the-bone-pits")));
             // A character in maps: each part's town step and the steps after the Interludes are
             // done by their flags, though no area further on passes them.
             Progress maps;
@@ -1928,7 +1931,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(AddPermanent("+2 Skill Points, Spirit Gem Lv4", t) && t.skillPoints == 2);
         assert(AddPermanent("+30 Spirit, Uncut Spirit Gem Lv10", t) && t.spirit == 30);
         assert(AddPermanent("+10% Cold Resistance", t) && t.res[1] == 10 && AddPermanent("+10% Fire Res", t) && t.res[0] == 10);
-        assert(AddPermanent("+5% Fire/Cold/Lightning Res (recommended)", t) && t.resChoice == 5 && t.res[2] == 0);
+        assert(!AddPermanent("+5% Fire/Cold/Lightning Res", t) && t.res[0] == 10 && t.res[2] == 0);
         assert(AddPermanent("+20 Maximum Life", t) && t.life == 20 && AddPermanent("+5% Maximum Life", t) && t.lifePct == 5);
         assert(AddPermanent("+2 Weapon Set Skill Points", t) && t.weaponSetPoints == 2 && t.skillPoints == 2);
         assert(AddPermanent("2nd Ascendancy", t) && AddPermanent("2nd Ascendancy", t) && t.AscendancyCount() == 1);
@@ -1953,7 +1956,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             assert(crowbell >= 0 && trial1 >= 0 && kSteps[idx("act1.freythorn.defeat-king-in-mists")].rewardFlag < 0);
             int mapped = 0;
             for (const auto& st : kSteps) mapped += st.rewardFlag >= 0;
-            assert(mapped == 11);
+            assert(mapped == 13);
             const std::set<int> set = {crowbell, trial1};
             const std::function<bool(int)> flagged = [&](int row) { return set.count(row) > 0; };
             RewardTotals flagGot, flagAll;
@@ -1965,6 +1968,13 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             RewardTotals noLogGot, noLogAll;
             SumRewards(act1Done, 0, noLogGot, noLogAll);  // no quest log: by step, as before
             assert(noLogGot.QuestPoints() == 4);
+            // Each tattoo counts its own resistance, and only once that resistance tattoo is used.
+            const int coldTattoo = static_cast<int>(RadarQuest::FlagRow("Tattoo2_2Used"));
+            assert(kSteps[idx("act4.halls-of-the-dead.tasalio-s-test-tattoo")].rewardFlag == coldTattoo);
+            RewardTotals act4Got, act4All;
+            SumRewards(Progress{}, 3, act4Got, act4All, [&](int row) { return row == coldTattoo; });
+            assert(act4All.res[0] == 5 && act4All.res[1] == 5 && act4All.res[2] == 5);
+            assert(act4Got.res[0] == 0 && act4Got.res[1] == 5 && act4Got.res[2] == 0);
         }
 
         // An old "show skippable steps" setting becomes Everything; the default is with rewards.

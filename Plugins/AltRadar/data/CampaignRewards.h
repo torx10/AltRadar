@@ -19,7 +19,6 @@ struct RewardTotals {
     int weaponSetPoints = 0;
     int spirit = 0;
     int res[3] = {0, 0, 0};  // fire, cold, lightning, in %
-    int resChoice = 0;       // % of one element of your choice
     int life = 0;
     int lifePct = 0;
     int manaPct = 0;
@@ -66,11 +65,10 @@ inline bool AddPermanent(std::string_view rewards, RewardTotals& t) {
         else if (has("mana") && pct) t.manaPct += v;
         else if (has("res") && pct) {
             const bool fire = has("fire"), cold = has("cold"), lightning = has("lightning");
-            if (fire + cold + lightning > 1) t.resChoice += v;  // "Fire/Cold/Lightning": one of them
-            else if (fire) t.res[0] += v;
+            if (fire + cold + lightning != 1) continue;  // a choice of elements is not one of them
+            if (fire) t.res[0] += v;
             else if (cold) t.res[1] += v;
-            else if (lightning) t.res[2] += v;
-            else continue;
+            else t.res[2] += v;
         } else {
             continue;
         }

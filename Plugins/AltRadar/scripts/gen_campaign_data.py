@@ -58,7 +58,7 @@ DONE_FLAGS = {
     'act2.valley-of-the-titans.find-medallion-relic-altar-place-both-relics-1-charm-slot-choose-buff': ['MedallionCombinedUsed', 'OneMedallionUsed'],
     'act2.the-titan-grotto.kill-zalmarath-the-colossus': ['G2_7TitanBossKilled', 'TitanQuestBossKilled'],
     'act2.the-titan-grotto.loot-flame-ruby': ['FlameRubyHeld'],
-    'act2.lightless-passage.opt-use-well-of-souls': ['WellOfSoulsUsed'],
+    'act2.the-well-of-souls.use-well-of-souls': ['WellOfSoulsUsed'],
     'act2.the-spires-of-deshar.kill-tor-gul': ['G2_9_2SkeletonSnakeBossKilled'],
     'act2.the-dreadnought.kill-jamanra-the-abomination-act-boss': ['PerennialKingFinalDefeated', 'G2_12_2PerennialKingBossKilled'],
     'act3.jungle-ruins.kill-mighty-silverfist-2-skill-points': ['G3_3QuadrillaBossKilled', 'G3_3SilverfistSkillGemPickedUp'],
@@ -78,6 +78,9 @@ DONE_FLAGS = {
     'act4.journey-s-end.kill-captain-harlin-loot-verisium': ['G4_2_2CaptainRothBossKilled'],
     'act4.whakapanu-island-frag-matiki-map.opt-shark-pit-great-white-one-shark-fin': ['Act4GreatWhiteOneDefeated', 'GreatWhiteOneDropHeld'],
     'act4.ngakanu.opt-give-shark-fin-to-kaimana': ['Act4MedicineWomanSharkFinTurnedIn', 'Act4MedicineWomanSharkFinTurnedIn2'],
+    'act4.halls-of-the-dead.tawhoa-s-test-tattoo': ['Tattoo1UsedMaster'],
+    'act4.halls-of-the-dead.tasalio-s-test-tattoo': ['Tattoo2UsedMaster'],
+    'act4.halls-of-the-dead.ngamahu-s-test-tattoo': ['Tattoo3UsedMaster'],
     'act4.the-excavation.kill-benedictus-precursor-forge-talk-to-hooded-one': ['G4_10TwilightOverseerBossKilled'],
     'act4.heart-of-the-tribe.kill-tavakai-final-act-4-boss-talk-to-him': ['G4_11_2TavakaiKilled'],
     'interludes.interlude-5-3-mount-kriar-the-glad.slay-lythara-the-wayward-spear-40-spirit-spirit-gem-order-dependent-gemc': ['P3_2BossDefeated'],
@@ -123,6 +126,8 @@ CHANGED_055 = {
     'act4.kingsmarch-hub.accept-quest-4-unlocks-13-ancient-runes-via-remnants': dict(
         text='Accept the Runeseeker quest', rewards=['Unlocks Verisium Anvil']),
     **{i: dict(optional=False) for i in TORN_MAPS},
+    'act4.halls-of-the-dead.trial-of-ngakanu-3-tests-in-clover-leaf-loot-tattoos-choose-5-fire-cold': dict(
+        text='Trial of Ngakanu: complete the three tests in the clover-leaf, each for a Blank Tattoo.', rewards=[]),
     'interludes.interlude-5-1-ogham-the-refuge.enter-scorched-farmlands-wp-the-blackwood-entrance-n-is-sealed-by-darkne': dict(
         text='Enter Scorched Farmlands (WP). The Blackwood entrance (N) is sealed by Darkness: clear it via Stones of Serle first.',
         optional=False, split=dict(suffix='opt-boss-duo-isolde-heldra', text='(Opt) Boss duo Isolde & Heldra (E)')),
@@ -138,25 +143,40 @@ CHANGED_055 = {
 }
 
 
-# Side steps the route leaves out, each after the step it follows. The Well of Souls (WorldAreas
-# Abyss_Intro, Abyss_Hub; quest AbyssTutorial) is off the Act 2 path. Kaimana (quest
-# Act4RescueMedicineWoman) waits in Ngakanu once the Excavation is done and in Kingsmarch after
-# the act; her two-item reward is not named here because the export lacks BaseItemTypes.
+def tattoo_step(god, element, attribute):
+    """One Halls of the Dead test: its tattoo is the resistance or the attribute (BaseItemTypes
+    Tattoo<n>_2 and Tattoo<n>), so the resistance counts only once its own tattoo is used."""
+    return dict(id=f'act4.halls-of-the-dead.{god.lower()}-s-test-tattoo', areaName='Halls of the Dead',
+                text=f"{god}'s Test: turn in the Blank Tattoo at the Hinekora Totem and use the {element} Tattoo "
+                     f'(+5% {element} Resistance) or the {attribute} Tattoo (+5 {attribute}).',
+                optional=False, rewards=[f'+5% {element} Resistance'],
+                target=dict(kind='NonSpatial', allowedAreaCodes=['G4_4_2']))
+
+
+# Steps the route leaves out, each after the step it follows. The Well of Souls (WorldAreas
+# Abyss_Intro, Abyss_Hub; quest AbyssTutorial) is a campaign quest of Act 2, not a league's.
+# Kaimana (quest Act4RescueMedicineWoman) waits in Ngakanu once the Excavation is done and in
+# Kingsmarch after the act. The three tattoo tests replace the one row that held them.
 ADDED_055 = {
     'act2.mastodon-badlands.opt-shrine-of-bones-effigy-near-checkpoint-support-gem-lv2': [
-        dict(id='act2.mastodon-badlands.opt-enter-lightless-passage', areaName='Mastodon Badlands',
-             text='(Opt) Follow the abyssal cracks in the ground into the Lightless Passage.', optional=True,
+        dict(id='act2.mastodon-badlands.enter-lightless-passage', areaName='Mastodon Badlands',
+             text='Follow the abyssal cracks in the ground into the Lightless Passage.', optional=False,
              target=dict(kind='AreaTransition', label='Lightless Passage', allowedAreaCodes=['G2_5_1'],
                          destinationAreaCode='Abyss_Intro')),
-        dict(id='act2.lightless-passage.opt-use-well-of-souls', areaName='The Well of Souls',
-             text='(Opt) Use the Well of Souls: it reveals Desecrated modifiers, the ones the bones abyssal '
+        dict(id='act2.the-well-of-souls.use-well-of-souls', areaName='The Well of Souls',
+             text='Use the Well of Souls: it reveals Desecrated modifiers, the ones the bones abyssal '
                   'monsters drop (a Jawbone, for one) add to gear. Then back to Mastodon Badlands.',
-             optional=True, target=dict(kind='NonSpatial', allowedAreaCodes=['Abyss_Hub'])),
+             optional=False, target=dict(kind='NonSpatial', allowedAreaCodes=['Abyss_Hub'])),
+    ],
+    'act4.halls-of-the-dead.trial-of-ngakanu-3-tests-in-clover-leaf-loot-tattoos-choose-5-fire-cold': [
+        tattoo_step('Tawhoa', 'Lightning', 'Dexterity'),
+        tattoo_step('Tasalio', 'Cold', 'Intelligence'),
+        tattoo_step('Ngamahu', 'Fire', 'Strength'),
     ],
     'act4.ngakanu.opt-mad-butcher-in-the-large-hut-loot': [
         dict(id='act4.ngakanu.opt-give-shark-fin-to-kaimana', areaName='Ngakanu',
              text="(Opt) Talk to Kaimana and give her the Great White One's Shark Fin (missed here, she is in "
-                  'Kingsmarch after the act).', optional=True, rewards=["Kaimana's reward"],
+                  'Kingsmarch after the act).', optional=True, rewards=["Kaom's Lesson or Rakiata's Lesson"],
              target=dict(kind='Npc', label='Kaimana', allowedAreaCodes=['G4_11_1a'],
                          metadataGlobs=['Metadata/NPC/Four_Act4/KaruiMedicineWoman*'])),
     ],
@@ -246,7 +266,9 @@ REWARD_FLAGS = {
     'act3.jungle-ruins.kill-mighty-silverfist-2-skill-points': 'QuadrillaBossSkillBookUsed',
     'act3.chimeral-wetlands.return-2nd-ascendancy': 'AscendancyPoints2',
     'act3.trial-of-chaos.2nd-ascendancy': 'AscendancyPoints2',
-    'act4.halls-of-the-dead.trial-of-ngakanu-3-tests-in-clover-leaf-loot-tattoos-choose-5-fire-cold': 'HallsOfDeadTattooChosen',
+    'act4.halls-of-the-dead.tawhoa-s-test-tattoo': 'Tattoo1_2Used',
+    'act4.halls-of-the-dead.tasalio-s-test-tattoo': 'Tattoo2_2Used',
+    'act4.halls-of-the-dead.ngamahu-s-test-tattoo': 'Tattoo3_2Used',
     'interludes.interlude-5-3-mount-kriar-the-glad.book-of-specialization-2-skill-points': 'IceTusksSkillBookUsed',
     'interludes.completion-2-sp-final.after-all-3-interludes-talk-to-the-hooded-one-in-kingsmarch-2-skill-poin': 'InterludeFinalSkillBookUsed',
 }
