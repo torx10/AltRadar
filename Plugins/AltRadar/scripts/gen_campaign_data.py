@@ -352,8 +352,13 @@ def quest_objectives(csvdir, act, flag_names):
     with a hand-made route (domistae's) once one covers the act."""
     rows = lambda name: list(csv.DictReader(open(f'{csvdir}/{name}.csv', encoding='utf-8')))
     nums = lambda v: [int(x) for x in re.findall(r'\d+', v or '')]
-    quests = [q for q in rows('Quest') if q['Act'] == act and q['Type'] in ('0', '1')
-              and not q['Id'].startswith('Interlude') and 'League' not in q['Id']]
+    campaign = [q for q in rows('Quest') if q['Type'] in ('0', '1')
+                and not q['Id'].startswith('Interlude') and 'League' not in q['Id']]
+    # An export without Act 6 quests predates 1.0: its Act 5 quests ("The Siege of Oriath") are the
+    # Interludes' ending, which 1.0 disables, not the real Act 5.
+    if not any(q['Act'] == '6' for q in campaign):
+        return [], {}
+    quests = [q for q in campaign if q['Act'] == act]
     by_quest = {}
     for st in rows('QuestStates'):
         by_quest.setdefault(st['Quest'], []).append(st)

@@ -41,7 +41,7 @@ struct Area {
     const char* tip;          // how to find the way in this zone (domistae's visual cue), or ""
 };
 
-inline constexpr Step kSteps[466] = {
+inline constexpr Step kSteps[438] = {
     {"act1.riverbank.speak-wounded-man", 0, "", "G1_1", "Talk to the Wounded Man.", Kind::Npc, "Wounded Man", "Metadata/npc/wounded", "", false, "", "", Priority::Main, {-1, -1}, -1, -1},
     {"act1.riverbank.equip-starter-weapon", 0, "", "G1_1", "Equip your starter weapon.", Kind::None, "", "", "", false, "", "", Priority::Main, {-1, -1}, -1, -1},
     {"act1.riverbank.loot-large-chests", 0, "", "G1_1", "Loot the Large Chests; equip useful items and skills.", Kind::QuestObject, "Large Chest", "Metadata/chests/*large*", "", false, "", "Follow the Riverbank route and open the tutorial chests.", Priority::Main, {-1, -1}, -1, -1},
@@ -480,37 +480,9 @@ inline constexpr Step kSteps[466] = {
     {"interludes.maps-endgame.travel-to-oriath", 4, "", "G4_town", "Travel to Oriath", Kind::NonSpatial, "Campaign instruction", "", "", false, "", "Travel to Oriath", Priority::Main, {516, -1}, -1, -1},
     {"interludes.maps-endgame.speak-to-farrow-then-the-hooded-one-found-lying-down-then-doryani", 4, "", "G4_town", "Speak to Farrow , then The Hooded One (found lying down), then Doryani", Kind::Npc, "Farrow", "Metadata/Monsters/Doryani/DoryaniInThePast/DoryaniPast|Metadata/Monsters/NPC/DoryaniCuachicVaultSummon|Metadata/Monsters/NPC/DoryaniIncursionAccessSummon|Metadata/Monsters/NPC/DoryaniIncursionHubSummon|Metadata/Monsters/NPC/DoryaniShrikeIslandSummon|Metadata/Monsters/NPC/DoryaniSingingCavernsSummon|Metadata/Monsters/NPC/DoryaniSolitaryConfinementSummon|Metadata/Monsters/NPC/DoryaniVolcanicWarrensSummon|Metadata/Monsters/NPC/HoodedMentorShrikeIslandSummon|Metadata/Monsters/NPC/HoodedMentorSingingCavernsSummon|Metadata/Monsters/NPC/HoodedMentorSolitaryConfinementSummon|Metadata/Monsters/NPC/HoodedMentorVolcanicWarrensSummon|Metadata/NPC/Four_Act1/HoodedMentorOldForest|Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree|Metadata/NPC/Four_Act2/AbyssHub/HoodedMentorAbyssHub|Metadata/NPC/Four_Act2/HoodedMentorCaravan|Metadata/NPC/Four_Act2/HoodedMentorDock|Metadata/NPC/Four_Act2/HoodedMentorPostReveal|Metadata/NPC/Four_Act2/HoodedMentorReveal|Metadata/NPC/Four_Act3/DoryaniEndgameTownAtlasTalk|Metadata/NPC/Four_Act3/DoryaniEndgameTownPostDivinity_|Metadata/NPC/Four_Act3/DoryaniZigguratEncampment|Metadata/NPC/Four_Act4/4_10/HoodedMentorDigsite|Metadata/NPC/Four_Act4/DoryaniTownKingsmarchIntro|Metadata/NPC/Four_Act4/HoodedMentorHeartOfTheTribe|Metadata/NPC/Four_Act4/HoodedMentorKingsmarchIntro|Metadata/NPC/Four_Act5/DoryaniHarbour|Metadata/NPC/Four_Act5/HoodedMentorHarbour|Metadata/NPC/Four_Endgame/Doryani/DoryaniArbiterOfDivinityArea|Metadata/NPC/Four_Endgame/Doryani/DoryaniEndgameAfterFirstMap|Metadata/NPC/Four_Endgame/Doryani/DoryaniEndgameNextToCorruptedNexus|Metadata/NPC/Four_Endgame/Doryani/DoryaniEndgamePlayerWakeup|Metadata/NPC/Four_Endgame/Doryani/DoryaniMapCorruptedBoss|Metadata/NPC/Four_Endgame/HoodedMentor/HoodedMentorEndgameTown|Metadata/NPC/Hideout/Doryani|Metadata/NPC/Hideout/HoodedMentor|Metadata/NPC/League/Incursion/Doryani_BossFight|farrow", "", false, "", "Speak to Farrow , then The Hooded One (found lying down), then Doryani", Priority::Main, {1457, 4956}, -1, -1},
     {"interludes.maps-endgame.endgame-atlas-maps-unlock-start-your-first-map-lvl-58-60-endgame-begins", 4, "", "G4_town", "Endgame Atlas / Maps unlock - start your first map (Lvl 58-60) Endgame begins", Kind::NonSpatial, "Campaign instruction", "", "", false, "Endgame begins", "Endgame Atlas / Maps unlock - start your first map (Lvl 58-60) Endgame begins", Priority::Main, {60, 4849}, -1, -1},
-    {"act5.act5siegeoforiath.explore-the-harbour", 5, "", "G5_1", "Explore the Harbour", Kind::NonSpatial, "", "", "", false, "", "", Priority::Main, {4449, -1}, -1, -1},
-    {"act5.act5siegeoforiath.free-the-crucified-man", 5, "", "G5_1", "Free the crucified man", Kind::NonSpatial, "", "", "", false, "", "", Priority::Main, {854, -1}, -1, -1},
-    {"act5.act5siegeoforiath.speak-to-cedrus", 5, "", "G5_1", "Speak to Cedrus", Kind::Npc, "Cedrus", "cedrus", "", false, "", "", Priority::Main, {4450, -1}, -1, -1},
-    {"act5.act5siegeoforiath.locate-the-rampart-encampment", 5, "", "G5_1", "Locate the Rampart Encampment", Kind::NonSpatial, "", "", "", false, "", "", Priority::Main, {4452, -1}, -1, -1},
-    {"act5.act5siegeoforiath.defeat-sergeant-odyg", 5, "", "G5_1", "Defeat Sergeant Odyg", Kind::Boss, "Sergeant Odyg", "", "", false, "", "", Priority::Main, {4453, -1}, -1, -1},
-    {"act5.act5siegeoforiath.proceed-to-the-rampart-encampment", 5, "", "G5_1", "Proceed to the Rampart Encampment", Kind::NonSpatial, "", "", "", false, "", "", Priority::Main, {855, -1}, -1, -1},
-    {"act5.act5siegeoforiath.enter-the-hideaway", 5, "", "G5_1", "Enter the Hideaway", Kind::AreaTransition, "", "", "G5_Town", false, "", "", Priority::Main, {3972, -1}, -1, -1},
-    {"act5.act5siegeoforiath.speak-to-cedrus-again", 5, "", "G5_Town", "Speak to Cedrus", Kind::Npc, "Cedrus", "cedrus", "", false, "", "", Priority::Main, {4451, -1}, -1, -1},
-    {"act5.act5siegeoforiath.enter-the-slums", 5, "", "G5_Town", "Enter the Slums", Kind::AreaTransition, "", "", "G5_2", false, "", "", Priority::Main, {3973, -1}, -1, -1},
-    {"act5.act5siegeoforiath.explore-the-slums", 5, "", "G5_2", "Explore the Slums", Kind::NonSpatial, "", "", "", false, "", "", Priority::Main, {5400, -1}, -1, -1},
-    {"act5.act5siegeoforiath.enter-the-cisterns", 5, "", "G5_2", "Enter the Cisterns", Kind::AreaTransition, "", "", "G5_3_1", false, "", "", Priority::Main, {3974, -1}, -1, -1},
-    {"act5.act5siegeoforiath.explore-the-cisterns", 5, "", "G5_3_1", "Explore the Cisterns", Kind::NonSpatial, "", "", "", false, "", "", Priority::Main, {5402, -1}, -1, -1},
-    {"act5.act5siegeoforiath.defeat-the-rat-king", 5, "", "G5_3_1", "Defeat the Rat King", Kind::Boss, "the Rat King", "", "", false, "", "", Priority::Main, {5404, -1}, -1, -1},
-    {"act5.act5siegeoforiath.find-the-exit", 5, "", "G5_3_1", "Find the exit", Kind::NonSpatial, "", "", "", false, "", "", Priority::Main, {856, -1}, -1, -1},
-    {"act5.act5siegeoforiath.enter-the-plaza-of-patrons", 5, "", "G5_3_1", "Enter the Plaza of Patrons", Kind::AreaTransition, "", "", "G5_5", false, "", "", Priority::Main, {3977, -1}, -1, -1},
-    {"act5.act5waterwheel.search-for-the-cisterns", 5, "", "G5_3_1", "Search for the Cisterns", Kind::NonSpatial, "", "", "", false, "", "", Priority::Skippable, {5400, -1}, -1, -1},
-    {"act5.act5waterwheel.enter-the-cisterns", 5, "", "G5_3_1", "Enter the Cisterns", Kind::NonSpatial, "", "", "", false, "", "", Priority::Skippable, {3974, -1}, -1, -1},
-    {"act5.act5waterwheel.locate-the-water-wheel", 5, "", "G5_3_1", "Locate the Water Wheel", Kind::NonSpatial, "", "", "", false, "", "", Priority::Skippable, {860, -1}, -1, -1},
-    {"act5.act5waterwheel.destroy-the-nests", 5, "", "G5_3_1", "Destroy the Nests", Kind::NonSpatial, "", "", "", false, "", "", Priority::Skippable, {858, -1}, -1, -1},
-    {"act5.act5waterwheel.speak-to-elwynian", 5, "", "G5_3_1", "Speak to Elwynian", Kind::Npc, "Elwynian", "Metadata/NPC/Four_Act5/Elwallian/Elwynian|Metadata/NPC/Four_Act5/Elwallian/ElwynianDominusSummon", "", false, "", "", Priority::Skippable, {4456, -1}, -1, -1},
-    {"act5.act5waterwheel.take-the-reward-from-elwynian", 5, "", "G5_3_1", "Take the Reward from Elwynian", Kind::NonSpatial, "", "", "", false, "Quest reward", "", Priority::Useful, {4455, -1}, -1, -1},
-    {"act5.act5trarthangladiator.travel-to-the-plaza-of-patrons", 5, "", "G5_5", "Travel to the Plaza of Patrons", Kind::NonSpatial, "", "", "", false, "", "", Priority::Skippable, {3977, -1}, -1, -1},
-    {"act5.act5trarthangladiator.locate-the-gladiator-s-arena", 5, "", "G5_5", "Locate the Gladiator's Arena", Kind::NonSpatial, "", "", "", false, "", "", Priority::Skippable, {861, -1}, -1, -1},
-    {"act5.act5trarthangladiator.enter-the-gladiator-s-arena", 5, "", "G5_5", "Enter the Gladiator's Arena", Kind::AreaTransition, "", "", "G5_6", false, "", "", Priority::Skippable, {3978, -1}, -1, -1},
-    {"act5.act5trarthangladiator.locate-the-one-eyed-gladiator", 5, "", "G5_6", "Locate the one-eyed Gladiator", Kind::NonSpatial, "", "", "", false, "", "", Priority::Skippable, {4463, -1}, -1, -1},
-    {"act5.act5trarthangladiator.defeat-thag-tror-the-mammoth", 5, "", "G5_6", "Defeat Thag-Tror, the Mammoth", Kind::Boss, "Thag-Tror, the Mammoth", "", "", false, "", "", Priority::Skippable, {4464, -1}, -1, -1},
-    {"act5.act5trarthangladiator.speak-to-cedrus", 5, "", "G5_6", "Speak to Cedrus", Kind::Npc, "Cedrus", "cedrus", "", false, "", "", Priority::Skippable, {4465, -1}, -1, -1},
-    {"act5.act5trarthangladiator.take-a-reward-from-cedrus", 5, "", "G5_6", "Take a Reward from Cedrus", Kind::NonSpatial, "", "", "", false, "Quest reward", "", Priority::Useful, {4466, -1}, -1, -1},
 };
 
-inline constexpr Area kAreas[246] = {
+inline constexpr Area kAreas[240] = {
     {"NULL", "NULL", -1, "", false, false, ""},
     {"CharacterSelect", "Character Select", -1, "", false, false, ""},
     {"PersonalHideout", "Your Hideout", -1, "", false, false, ""},
@@ -751,12 +723,6 @@ inline constexpr Area kAreas[246] = {
     {"IncursionTemple", "Atziri's Temple", 5441, "", false, false, ""},
     {"IncursionHub", "Vaal Ruins", 885, "", false, true, ""},
     {"DruidTrailer", "Druid Trailer", -1, "", false, false, ""},
-    {"G5_1", "The Harbour", 3971, "", false, false, ""},
-    {"G5_2", "The Slums", 3973, "", false, false, ""},
-    {"G5_3_1", "The Cisterns", 3974, "", false, false, ""},
-    {"G5_5", "The Plaza of Patrons", 3977, "", false, false, ""},
-    {"G5_6", "The Gladiator's Arena", 3978, "", false, false, ""},
-    {"G5_Town", "The Hideaway", 3972, "", true, false, ""},
 };
 
 } // namespace RadarCampaignData

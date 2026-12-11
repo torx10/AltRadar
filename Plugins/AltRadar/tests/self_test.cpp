@@ -1862,25 +1862,10 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             const int used = static_cast<int>(RadarQuest::FlagRow("WellOfSoulsUsed"));
             assert(TickFlagged(abyss, [&](int row) { return row == used; }));
             assert(Done(abyss, well) && Done(abyss, passage) && !Done(abyss, idx("act2.mastodon-badlands.enter-the-bone-pits")));
-            // Act 5 comes from the game's quest objectives: the route opens on the Harbour, a side
-            // quest is skippable with its reward useful, and a step is done by the flag of the state after it.
-            const int harbour = idx("act5.act5siegeoforiath.explore-the-harbour");
-            const int odyg = idx("act5.act5siegeoforiath.defeat-sergeant-odyg");
-            const int nests = idx("act5.act5waterwheel.destroy-the-nests");
-            assert(harbour >= 0 && kSteps[harbour].chapter == 5 && std::string_view(kSteps[harbour].area) == "G5_1");
-            assert(kSteps[odyg].kind == RadarCampaignData::Kind::Boss && kSteps[odyg].priority == Priority::Main);
-            assert(kSteps[nests].priority == Priority::Skippable && nests > idx("act5.act5siegeoforiath.enter-the-plaza-of-patrons"));
-            assert(kSteps[idx("act5.act5waterwheel.take-the-reward-from-elwynian")].priority == Priority::Useful);
-            Progress oriath;
-            assert(TickFlagged(oriath, [&](int row) { return row == kSteps[odyg].doneFlags[0]; }));
-            assert(Done(oriath, odyg) && !Done(oriath, harbour + 6));
-            // In the Harbour the guide is on Act 5, not on the Interludes behind it; nearby but out of
-            // it (leaving the last Interlude area puts progress here too) the Interludes stay current.
-            Progress landed;
-            Advance(landed, in({"G5_1"}));
-            assert(Current(landed, all, 1, "G5_1") == harbour && *kSteps[Current(landed, all, 1)].branch);
-            Advance(landed, in({"G5_Town"}));
-            assert(kSteps[Current(landed, all, 1)].chapter == 5);
+            // No Act 5 until an export from 1.0: the 0.5 export's Act 5 quests are the Interludes'
+            // ending, which 1.0 disables. When this fails, test the real Act 5 here: it opens in its
+            // first area, and there the guide is on it rather than on the Interludes behind it.
+            assert(!ChapterHasSteps(5) && !ChapterHasSteps(6));
             // A character in maps: each part's town step and the steps after the Interludes are
             // done by their flags, though no area further on passes them.
             Progress maps;
@@ -2045,7 +2030,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         WriteRaw(pluginDir / "config" / "settings.json", R"({"CampaignActs": 15, "CampaignChapters": 31})");
         acts.Load(pluginDir);
         assert(acts.CampaignChapters == 15);
-        assert(std::string_view(kChapterNames[kChapterOrder[4]]) == "Act 5" && ChapterHasSteps(5) && !ChapterHasSteps(6));
+        assert(std::string_view(kChapterNames[kChapterOrder[4]]) == "Act 5");
         WriteRaw(pluginDir / "config" / "settings.json", R"({"CampaignDetail": 0, "CampaignShowSkippable": true})");
         RadarConfig newCfg;
         newCfg.Load(pluginDir);
