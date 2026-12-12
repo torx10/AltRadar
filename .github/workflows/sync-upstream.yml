@@ -83,6 +83,46 @@ jobs:
         id: go
         run: echo "build=${{ env.MODE != 'sync' || steps.merge.outputs.changed == 'true' || steps.kit.outputs.changed == 'true' }}" >> "$GITHUB_OUTPUT"
 
+      # X.Y.Z: X is the main version, set by hand; Y.Z counts updates from 00 to 99 (the host allows
+      # one digit for each), raised here on every push that changes what goes into the DLL, so
+      # POE2Fixer offers the update. After X.9.9 comes X+1.0.0. A push that already raised the
+      # version, or changes only docs, tests and scripts, keeps it.
+      - name: Bump the version
+        id: bump
+        if: steps.go.outputs.build == 'true' && env.MODE != 'old'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          vf=Plugins/AltRadar/data/AltRadarVersion.h
+          ver=$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' "$vf")
+          released=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          prev=$(gh release view --json targetCommitish --jq .targetCommitish 2>/dev/null || true)
+          if [ "v$ver" != "$released" ]; then
+            echo "Version $ver is not released yet ($released): kept."
+            exit 0
+          fi
+          if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null &&
+             git diff --quiet "$prev" HEAD -- Plugins/AltRadar POEFixer AltRadar.sln ':(exclude)*.md' \
+               ':(exclude)Plugins/AltRadar/tests' ':(exclude)Plugins/AltRadar/scripts'; then
+            echo "Nothing in the DLL changed since $released: kept."
+            exit 0
+          fi
+          IFS=. read -r x y z <<< "$ver"
+          n=$((y * 10 + z + 1))
+          if [ "$n" -gt 99 ]; then x=$((x + 1)); n=0; fi
+          new="$x.$((n / 10)).$((n % 10))"
+          re=${ver//./\\.}
+          sed -i "s/\"$re\"/\"$new\"/; s/AltRadar v$re\"/AltRadar v$new\"/" "$vf"
+          sed -i "s/^    \"$re\",/    \"$new\",/" Plugins/AltRadar/Radar.cpp
+          sed -i "s/Current version: \*\*AltRadar v$re\*\*/Current version: **AltRadar v$new**/" Plugins/AltRadar/README.md
+          for f in "$vf" Plugins/AltRadar/Radar.cpp Plugins/AltRadar/README.md; do
+            grep -q "$new" "$f" || { echo "::error::$f: the version was not replaced"; exit 1; }
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Version $new"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
       - name: Self-test
         if: steps.go.outputs.build == 'true' && hashFiles('Plugins/AltRadar/tests/self_test.cpp') != ''
         run: |
@@ -97,8 +137,8 @@ jobs:
         shell: pwsh  # setup-msbuild puts msbuild on the PowerShell PATH, not bash's
         run: msbuild AltRadar.sln -p:Configuration=Release -p:Platform=x64 -m
 
-      - name: Push merge
-        if: steps.merge.outputs.changed == 'true' || steps.kit.outputs.changed == 'true'
+      - name: Push merge and version
+        if: steps.merge.outputs.changed == 'true' || steps.kit.outputs.changed == 'true' || steps.bump.outputs.changed == 'true'
         run: git push origin HEAD:main
 
       # Older commits kept the project at the repo root, so look for the DLL anywhere.
@@ -111,8 +151,8 @@ jobs:
           if-no-files-found: error
 
       # One release, tagged with the plugin's version: POE2Fixer's "Add from GitHub" reads the newest
-      # release's tag as the version (vX.Y.Z) and updates when it rises, so a push without a version
-      # bump rebuilds that release in place and installed copies do not update.
+      # release's tag as the version (vX.Y.Z) and updates when it rises. A push that keeps the version
+      # (see Bump the version) rebuilds that release in place.
       # Pushes made by this workflow don't start new runs, so the sync releases here too.
       - name: Replace the release
         if: steps.go.outputs.build == 'true' && env.MODE != 'old'
@@ -133,7 +173,7 @@ jobs:
             echo
             echo "## Changes"
             echo
-            changes=$(git log --no-merges --format='### %s%n%n%b' "${range[@]}" | grep -vE '^(Co-Authored-By|Claude-Session):' || true)
+            changes=$(git log --no-merges --invert-grep --grep='^Version [0-9.]*$' --format='### %s%n%n%b' "${range[@]}" | grep -vE '^(Co-Authored-By|Claude-Session):' || true)
             echo "${changes:-No new commits since the last build.}"
             echo
             echo "To build an older commit: Actions → Build and sync upstream → Run workflow, and enter the commit."
