@@ -26,6 +26,7 @@ CHAPTERS = ['act1', 'act2', 'act3', 'act4', 'interludes']
 DONE_FLAGS = {
     # Talk and pick-up steps: the flag the next QuestStates step needs, i.e. the one this step sets.
     'act1.riverbank.speak-wounded-man': ['SamuelDyingWords'],
+    'act1.clearfell-town.speak-renly-for-gem': ['MillerRewardTaken', 'MudBurrowerQuestReceived'],
     'act1.grelwood.summon-and-speak-una': ['UnaTreeQuestGiveSeen'],
     'act1.clearfell-town.collect-runed-spikes': ['TreeOfSoulsRunesTakenFromRenly'],
     'act1.grelwood.activate-runic-seals': ['TreeOfSoulsMentorReleased'],

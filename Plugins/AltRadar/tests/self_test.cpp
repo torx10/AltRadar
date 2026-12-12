@@ -2341,6 +2341,12 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             Progress started;
             assert(kSteps[wounded].doneFlags[0] == samuel);
             assert(TickFlagged(started, [&](int row) { return row == samuel; }) && Done(started, wounded));
+            // Renly's gem completes Reaching Clearfell and hands out Treacherous Ground: either one says so.
+            const size_t renly = idx("act1.clearfell-town.speak-renly-for-gem");
+            const int burrow = static_cast<int>(RadarQuest::FlagRow("MudBurrowerQuestReceived"));
+            Progress inTown;
+            assert(TickFlagged(inTown, [&](int row) { return row == burrow; }) && Done(inTown, renly));
+            assert(!Done(inTown, idx("act1.clearfell-town.enter-clearfell")));
             Progress oriath;
             assert(TickFlagged(oriath, [&](int row) { return row == kSteps[odyg].doneFlags[0]; }));
             assert(Done(oriath, odyg) && Done(oriath, harbour) && !Done(oriath, odyg + 2));
