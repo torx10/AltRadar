@@ -53,6 +53,8 @@ struct RadarConfig {
     bool  HideOutsideNetworkBubble = false;
     bool  DrawWalkableMap = true;
     bool  DrawMiniMapEntities = true;
+    float MiniMapMarkerScale = 1.f;    // every marker's size on the minimap, times its rule's size
+    float LargeMapMarkerScale = 1.f;   // the same on the large map
     bool  ShowBoundaryEdges = false;
     int   WalkableMapBorderThickness = 1;
     TerrainRenderStyle TerrainStyle = TerrainRenderStyle::Texture;
@@ -169,6 +171,8 @@ struct RadarConfig {
         HideOutsideNetworkBubble = j.value("HideOutsideNetworkBubble", HideOutsideNetworkBubble);
         DrawWalkableMap = j.value("DrawWalkableMap", DrawWalkableMap);
         DrawMiniMapEntities = j.value("DrawMiniMapEntities", DrawMiniMapEntities);
+        MiniMapMarkerScale = std::clamp(j.value("MiniMapMarkerScale", MiniMapMarkerScale), 0.5f, 2.5f);
+        LargeMapMarkerScale = std::clamp(j.value("LargeMapMarkerScale", LargeMapMarkerScale), 0.5f, 2.5f);
         const int loadedBoundaryThickness =
             j.value("WalkableMapBorderThickness", WalkableMapBorderThickness);
         // Old settings switched edges off with BoundaryRenderMode 2 (the render modes are gone).
@@ -298,6 +302,8 @@ struct RadarConfig {
         j["HideOutsideNetworkBubble"] = HideOutsideNetworkBubble;
         j["DrawWalkableMap"] = DrawWalkableMap;
         j["DrawMiniMapEntities"] = DrawMiniMapEntities;
+        j["MiniMapMarkerScale"] = MiniMapMarkerScale;
+        j["LargeMapMarkerScale"] = LargeMapMarkerScale;
         j["ShowBoundaryEdges"] = ShowBoundaryEdges;
         j["WalkableMapBorderThickness"] = SanitizeBoundaryEdgeThickness(WalkableMapBorderThickness);
         j["TerrainStyle"] = static_cast<int>(TerrainStyle);

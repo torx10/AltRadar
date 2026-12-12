@@ -360,11 +360,11 @@ inline void DrawRuneShapeSdkOverlay(ImDrawList* dl, PluginSDK::Context* ctx,
         ImU32 glyphColor = expeditionRule->markerColor.ToImU32();
         if (expeditionRule->useRuneshapeColor)
             glyphColor = RuneshapeSdkColorToImU32(runeshape.color);
-        DrawEntityMarker(dl, expeditionRule->markerShape, drawX, scr.sy,
-                         std::clamp(expeditionRule->size, 1.5f, 22.f), glyphColor);
+        const float size = std::clamp(expeditionRule->size, 1.5f, 22.f)
+                           * (snap.LargeMap.IsVisible && largeMapProj ? cfg.LargeMapMarkerScale : cfg.MiniMapMarkerScale);
+        DrawEntityMarker(dl, expeditionRule->markerShape, drawX, scr.sy, size, glyphColor);
         if (!expeditionRule->label.empty())
-            dl->AddText(ImVec2(drawX + expeditionRule->size + 4.f,
-                               scr.sy - expeditionRule->size - 2.f),
+            dl->AddText(ImVec2(drawX + size + 4.f, scr.sy - size - 2.f),
                         glyphColor, expeditionRule->label.c_str());
     }
 }
@@ -1164,7 +1164,7 @@ public:
             }
             paths.Draw(dl, ctx, snap, cfg, &largeMapProj);  // under the markers
             const auto entityDrawStart = std::chrono::steady_clock::now();
-            cache.entities.Draw(ctx, snap, dl, &largeMapProj);
+            cache.entities.Draw(ctx, snap, dl, cfg.LargeMapMarkerScale, &largeMapProj);
             drops.Draw(ctx, snap, dl, cfg, &largeMapProj);
             DrawRuneShapeSdkOverlay(dl, ctx, snap, cfg, icons, &runeIcons, &largeMapProj);
             perf.Record(RadarPerf::OverlayPerfTiming::Section::EntityDraw,
@@ -1201,7 +1201,7 @@ public:
             paths.Draw(dl, ctx, snap, cfg, nullptr);
             if (cfg.DrawMiniMapEntities) {
                 const auto entityDrawStart = std::chrono::steady_clock::now();
-                cache.entities.Draw(ctx, snap, dl);
+                cache.entities.Draw(ctx, snap, dl, cfg.MiniMapMarkerScale);
                 DrawRuneShapeSdkOverlay(dl, ctx, snap, cfg, icons, &runeIcons);
                 perf.Record(RadarPerf::OverlayPerfTiming::Section::EntityDraw,
                             std::chrono::duration<double, std::milli>(

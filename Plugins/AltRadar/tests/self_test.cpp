@@ -31,6 +31,7 @@
 #include "data/OffsetLibrary.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
+#include "data/RadarStatus.h"
 #include "data/RoomTargets.h"
 #include "data/RuleGroups.h"
 #include "data/TargetDatabase.h"
@@ -139,6 +140,8 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.ExitPathColor = ImVec4(1.f, 0.5f, 0.25f, 1.f);
     cfg.CampaignRewardColor = ImVec4(0.1f, 0.2f, 0.3f, 1.f);
     cfg.OwnColours = false;
+    cfg.MiniMapMarkerScale = 0.7f;
+    cfg.LargeMapMarkerScale = 1.8f;
     cfg.Save(pluginDir);
     RadarConfig back;
     back.Load(pluginDir);
@@ -146,6 +149,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
     assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
     assert(!back.OwnColours && RadarConfig{}.OwnColours);
+    assert(back.MiniMapMarkerScale == 0.7f && back.LargeMapMarkerScale == 1.8f);
     assert(back.CampaignRewardColor.z == 0.3f && back.CampaignMainColor.x == RadarConfig{}.CampaignMainColor.x);
     assert(!RadarConfig{}.PathToExits);  // off unless asked for
 
@@ -361,6 +365,35 @@ static void TestAreaCensus() {
     seed.markerColor = {1, 1, 1, 255};
     assert(AC::SetShown(rules, wolf, seed, nullptr, true, 1));
     assert(!rules[1].hide && rules[1].markerColor.r == 1);
+}
+
+// The status line names the first reason the radar is not drawing, in DrawUI's order.
+static void TestRadarStatus() {
+    using RadarData::Status::Hidden;
+    using RadarData::Status::RadarState;
+    using RadarData::Status::WhyHidden;
+    RadarState s;
+    assert(WhyHidden(s) == Hidden::None);
+    s.panel = true;
+    assert(WhyHidden(s) == Hidden::Panel);
+    s.foreground = false;
+    assert(WhyHidden(s) == Hidden::Panel);  // not hidden in the background unless asked
+    s.hideInBackground = true;
+    assert(WhyHidden(s) == Hidden::Background);
+    s.paused = true;
+    assert(WhyHidden(s) == Hidden::Paused);
+    s.town = true;
+    assert(WhyHidden(s) == Hidden::Town);
+    s.pathsInTown = true;
+    assert(WhyHidden(s) == Hidden::TownPathsOnly);
+    s.hideInTown = false;
+    assert(WhyHidden(s) == Hidden::Paused);
+    s.inGame = false;
+    assert(WhyHidden(s) == Hidden::NotInGame);
+    s.hotkeyHidden = true;
+    assert(WhyHidden(s) == Hidden::Hotkey);
+    s.enabled = false;
+    assert(WhyHidden(s) == Hidden::Off);
 }
 
 static void TestRuleGroups() {
@@ -2507,6 +2540,7 @@ int main() {
     TestStockRuleOrder();
     TestRuleGroups();
     TestAreaCensus();
+    TestRadarStatus();
     TestChestPathsReachTheRightRule();
     TestDisplayRulesUpgrade(dir / "plugin4");
     TestRestoreDefaultsKeepsUserRules(dir / "plugin15");

@@ -61,11 +61,14 @@ POE2Fixer/Plugins/AltRadar/
 
 Open the Plugins tab → **Alt Radar**. The settings use POE2Fixer's plugin UI kit (`PluginUi.h`):
 one card per section, a "?" or tooltip on anything not obvious, dependent options dimmed rather than
-hidden, and every reset asks first; on a wide panel the cards sit in two columns. Seven tabs,
-grouped by what you are doing:
+hidden, and every reset asks first; on a wide panel the cards sit in two columns. A status line
+above the tabs says whether the radar is drawing and, if not, why (off, your hotkey, town, paused,
+in the background, behind a game panel), the area and its level, and anything that quietly stops a
+feature (prices still loading, game keys not found for bound hotkeys, the quest log unreadable).
+Seven tabs, grouped by what you are doing:
 
 - **Map** — the radar on or off, edge arrows for marked targets off the minimap or the large
-  map, when it hides (towns, pause, alt-tab, large game panels), the terrain look, player names
+  map, a marker size for each map (times each rule's own size), when it hides (towns, pause, alt-tab, large game panels), the terrain look, player names
   (character name or "Player", text size, optionally yourself) and performance limits
 - **Markers** — **In this area** first: every kind of monster, chest and object near you, grouped like
   the built-in rules, with how many there are, whether the map draws it and which rule decides. Show

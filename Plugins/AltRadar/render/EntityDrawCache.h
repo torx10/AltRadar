@@ -309,7 +309,8 @@ struct EntityDrawCache {
         lastSnapshotTime = snap.LastUpdateTime;
     }
 
-    void Draw(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, ImDrawList* dl,
+    // scale: the map's marker size (RadarConfig::MiniMapMarkerScale / LargeMapMarkerScale).
+    void Draw(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, ImDrawList* dl, float scale,
               const MapLayerProjection* largeMapProj = nullptr) const {
         if (!dl || !ctx) return;
         for (const auto& c : cmds) {
@@ -324,10 +325,11 @@ struct EntityDrawCache {
             }
             if (!scr.valid) continue;
             const float drawX = scr.sx + (snap.LargeMap.IsVisible ? kLargeMapMarkerOffsetX : 0.0f);
-            DrawEntityMarker(dl, c.markerShape, drawX, scr.sy, c.markerSize, c.markerColor);
+            const float size = c.markerSize * scale;
+            DrawEntityMarker(dl, c.markerShape, drawX, scr.sy, size, c.markerColor);
             if (!c.label.empty())
                 dl->AddText(nullptr, ImGui::GetFontSize() * c.labelScale,
-                            ImVec2(drawX + c.markerSize + 4.f, scr.sy - c.markerSize - 2.f),
+                            ImVec2(drawX + size + 4.f, scr.sy - size - 2.f),
                             c.markerColor, c.label.c_str());
         }
     }

@@ -8,19 +8,21 @@ namespace RadarUi {
 
 inline void DrawMapTab(RadarData::RadarConfig& cfg) {
     using namespace PluginUi;
-    const Palette pal = Colors();
     TwoColumns("##mapCols", [&] {
         Card("##gRadar", ICON_FA_SATELLITE_DISH, "Radar", nullptr, [&] {
             Check("Show the radar", "overlayEnabled", &cfg.OverlayEnabled,
                   "AltRadar's markers, terrain and paths on the minimap and the large map.");
-            ImGui::SameLine();
-            StatusPill(AltRadar::kVersionLabel, ToU32(pal.TextSecondary));
             ImGui::BeginDisabled(!cfg.OverlayEnabled);
             Check("Enemies on the minimap", "miniEnemies", &cfg.DrawMiniMapEntities,
                   "Off: monsters show on the large map only.");
             Check("Edge arrows on the minimap", "edgeMini", &cfg.EdgeIndicatorMinimap,
                   "An arrow at the map's edge for a marked target outside the minimap.");
             Check("Edge arrows on the large map", "edgeLarge", &cfg.EdgeIndicatorLargemap);
+            const LabelColumn col({"Markers on the minimap", "Markers on the large map"});
+            SliderFloatRow(col, "Markers on the minimap", "##miniScale", &cfg.MiniMapMarkerScale, 0.5f, 2.5f, "%.1fx",
+                           "Every marker's size on the minimap, times the size its rule gives it.");
+            SliderFloatRow(col, "Markers on the large map", "##largeScale", &cfg.LargeMapMarkerScale, 0.5f, 2.5f, "%.1fx",
+                           "Every marker's size on the large map, times the size its rule gives it.");
             ImGui::EndDisabled();
         });
 

@@ -146,7 +146,8 @@ struct DropMarkers {
                                               : ProjectEntityGridToScreen(ctx, snap, m.gridX, m.gridY, m.terrainZ);
             if (!scr.valid) continue;
             const bool top = m.tier == Tier::Top;
-            const float radius = top ? 9.f : m.tier == Tier::Valuable ? 7.f : 6.f;
+            const float radius = (top ? 9.f : m.tier == Tier::Valuable ? 7.f : 6.f)
+                                 * (large ? cfg.LargeMapMarkerScale : cfg.MiniMapMarkerScale);
             const ImU32 fill = m.unique ? uniqueColor : color;
             DrawEntityMarker(dl, RadarData::MarkerShape::Diamond, scr.sx, scr.sy, radius + 1.5f, IM_COL32(0, 0, 0, 220));
             DrawEntityMarker(dl, top ? RadarData::MarkerShape::Star : RadarData::MarkerShape::Diamond, scr.sx, scr.sy,
