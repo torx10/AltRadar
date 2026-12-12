@@ -23,6 +23,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace RadarData::ActionChecks {
@@ -102,7 +103,6 @@ inline uintptr_t Base(const RadarQuest::ReadFn& read, const Probe& p, const Anch
 /// What each offset in the probe's window holds now, where it can hold the probe's kind of value:
 /// a 0/1 for Toggles and VisibleToggles, a byte length for Grows.
 inline std::map<uint32_t, int64_t> ReadProbe(const RadarQuest::ReadFn& read, const Probe& p, const Anchors& a) {
-    using OffsetChecks::detail::U32;
     std::map<uint32_t, int64_t> out;
     const uintptr_t base = detail::Base(read, p, a);
     if (!base) return out;
@@ -118,9 +118,14 @@ inline std::map<uint32_t, int64_t> ReadProbe(const RadarQuest::ReadFn& read, con
         } else if (p.change == Change::VisibleToggles) {
             uint64_t element;
             at(off, element);
-            // A UI element points at itself; anything else in the window is not one.
-            if (!Offsets::HeapLike(element) || OffsetChecks::detail::U64(read, element + 8) != element) continue;
-            out[off] = (U32(read, element + flags) >> 0x0B) & 1;
+            // A UI element points at itself; anything else in the window is not one. One read for both.
+            uint8_t head[0x170];
+            if (!Offsets::HeapLike(element) || flags + 4 > sizeof(head) || !read(element, head, sizeof(head))) continue;
+            uint64_t self;
+            uint32_t bits;
+            std::memcpy(&self, head + 8, 8);
+            std::memcpy(&bits, head + flags, 4);
+            if (self == element) out[off] = (bits >> 0x0B) & 1;
         } else {
             uint64_t begin, end;
             at(off, begin);
@@ -166,9 +171,18 @@ public:
         }
         lastPress_ = anyPressed ? now : lastPress_;
         lastInput_ = input ? now : lastInput_;
+        // Probes on the same object and window (the panels on the UI root) share one read a tick.
+        std::map<std::tuple<Anchor, Change, uint32_t, uint32_t>, std::map<uint32_t, int64_t>> reads;
+        const auto readProbe = [&](size_t i) {
+            const Probe& p = kProbes[i];
+            const auto key = std::make_tuple(p.anchor, p.change, p.from, p.to);
+            auto it = reads.find(key);
+            if (it == reads.end()) it = reads.emplace(key, ReadProbe(read, p, anchors)).first;
+            return it->second;
+        };
         for (size_t i = 0; i < kProbeCount; ++i)
             if (pending_[i] && now >= pending_[i]->due) {
-                auto after = ReadProbe(read, kProbes[i], anchors);
+                auto after = readProbe(i);
                 Judge(i, pending_[i]->before, after);
                 baseline_[i] = std::move(after);  // what the next press starts from
                 pending_[i].reset();
@@ -178,7 +192,7 @@ public:
         const bool quiet = std::none_of(std::begin(pending_), std::end(pending_), [](const auto& p) { return p.has_value(); })
                            && now - lastPress_ > kSettle + kBaselineEvery && now - lastInput_ > kSettle + kBaselineEvery;
         for (size_t i = 0; i < kProbeCount; ++i) {
-            auto fresh = ReadProbe(read, kProbes[i], anchors);
+            auto fresh = readProbe(i);
             // A followed offset that changed with no key pressed is not the action's.
             if (quiet && baselineAt_ != Clock::time_point{} && kProbes[i].change != Change::Grows)
                 for (auto& [off, ev] : state_[i].offsets) {

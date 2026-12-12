@@ -833,6 +833,16 @@ inline void NextPathTarget(OffsetFinderState& st, const std::filesystem::path& p
 }
 
 // Each frame: the path search's slice (about 2 ms), and a scan by itself in a new area.
+// The offset tools read the game's memory as data. Whatever is there, an exception (a list too long
+// to hold, say) ends that one check, never the plugin.
+inline std::string GuardedScan(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay, RadarData::Offsets::Store& store) {
+    try {
+        return ScanOffsets(ctx, overlay, store);
+    } catch (...) {
+        return "The scan stopped on memory it could not use.";
+    }
+}
+
 inline void RunOffsetFinderIdle(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay, const PluginSDK::Snapshot& snap) {
     using namespace RadarData::Offsets;
     auto& st = UiOffsetFinder();
@@ -848,7 +858,7 @@ inline void RunOffsetFinderIdle(PluginSDK::Context* ctx, const RadarRender::Rada
             st.autoPending = true;
         } else if (st.autoPending && now >= st.autoAt) {
             st.autoPending = false;
-            st.note = ScanOffsets(ctx, overlay, st.store);
+            st.note = GuardedScan(ctx, overlay, st.store);
         }
     }
     if (!st.walking) return;
@@ -862,7 +872,13 @@ inline void RunOffsetFinderIdle(PluginSDK::Context* ctx, const RadarRender::Rada
     std::copy(std::begin(snap.WorldToScreenMatrix), std::end(snap.WorldToScreenMatrix), std::begin(st.goal.matrix));
     const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
     const auto deadline = now + std::chrono::milliseconds(2);
-    if (!st.walk.Step(read, st.goal, [&] { return std::chrono::steady_clock::now() >= deadline; })) return;
+    try {
+        if (!st.walk.Step(read, st.goal, [&] { return std::chrono::steady_clock::now() >= deadline; })) return;
+    } catch (...) {
+        st.walking = false;
+        st.note = "Pointer paths stopped on memory they could not use.";
+        return;
+    }
     if (!st.walk.Found().empty()) Learn(st.store.paths[kPathTargets[st.pathIndex].id], st.walk.Found());
     NextPathTarget(st, overlay.pluginDir);
 }
@@ -881,7 +897,7 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
          "part (monsters, chests, shrines, doors, items), so scan near them. Scan again after the values change\n"
          "(take damage, gain XP, move, change area) until each settles on one offset. Read-only.");
     ImGui::BeginDisabled(st.walking);
-    if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS "  Scan now")) st.note = ScanOffsets(ctx, overlay, st.store);
+    if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS "  Scan now")) st.note = GuardedScan(ctx, overlay, st.store);
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (SubtleButton(ICON_FA_COPY "  Copy confirmed")) {
@@ -1010,13 +1026,11 @@ inline ActionWatchState& UiActionWatch() {
     return state;
 }
 
-/// Once a frame in game: follows your presses of the probes' game keys. Reads only; sends nothing.
-inline void RunActionWatchIdle(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay, UiState& ui,
-                               const PluginSDK::Snapshot& snap) {
+// The watcher's frame: the anchors, which probe keys went down, then the watcher itself.
+inline void WatchKeys(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay, UiState& ui, const PluginSDK::Snapshot& snap,
+                      ActionWatchState& st) {
     namespace Act = RadarData::ActionChecks;
     using namespace RadarData::Hotkeys;
-    auto& st = UiActionWatch();
-    if (!st.on || !ctx) return;
     const auto now = std::chrono::steady_clock::now();
     const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
     // The UI root hangs off InGameState: from the quest log's chain, else a fresh read of it each second.
@@ -1048,6 +1062,19 @@ inline void RunActionWatchIdle(PluginSDK::Context* ctx, const RadarRender::Radar
     bool input = false;
     for (int vk = 0x01; vk <= 0xFE && !input; ++vk) input = down(vk);
     st.watcher.Tick(read, anchors, pressed, input, now);
+}
+
+/// Once a frame in game: follows your presses of the probes' game keys. Reads only; sends nothing.
+inline void RunActionWatchIdle(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay, UiState& ui,
+                               const PluginSDK::Snapshot& snap) {
+    auto& st = UiActionWatch();
+    if (!st.on || !ctx) return;
+    try {
+        WatchKeys(ctx, overlay, ui, snap, st);
+    } catch (...) {
+        st.on = false;  // whatever it met, watching stops rather than the plugin
+        st.watcher.Reset();
+    }
 }
 
 // The keys to press and how far each has got.
@@ -1107,7 +1134,7 @@ inline RadarData::OffsetChecks::Outcomes CheckOffsetStructure(PluginSDK::Context
         add(e);
     }
     const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
-    return Chk::Run(read, in);
+    return Chk::Run(read, in, std::chrono::steady_clock::now() + std::chrono::milliseconds(20));
 }
 
 // Debug: the published offsets a reader of the game needs (data/OffsetLibrary.h), with what the
@@ -1137,7 +1164,13 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
          "its entity, a vital to its Life, a UI element to itself and its parent), a walk of the entity\n"
          "tree against the size the map states, the area id in the game's area row, and the quest flags\n"
          "read through the chain.");
-    if (ImGui::Button(ICON_FA_LIST_CHECK "  Self-check")) checked = CheckOffsetStructure(ctx, overlay);
+    if (ImGui::Button(ICON_FA_LIST_CHECK "  Self-check")) {
+        try {
+            checked = CheckOffsetStructure(ctx, overlay);
+        } catch (...) {
+            checked.clear();
+        }
+    }
     Tip("Checks the offsets it can against the game's own structure, now. Read-only; best in a busy area.");
     ImGui::SameLine();
     auto& watch = UiActionWatch();

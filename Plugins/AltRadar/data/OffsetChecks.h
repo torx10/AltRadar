@@ -13,6 +13,7 @@
 #include "QuestLog.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -86,8 +87,11 @@ inline void Tally(Outcomes& out, const char* object, const char* field, int held
 
 }  // namespace detail
 
-/// Runs every check the inputs allow; a row without enough to go on is left out.
-inline Outcomes Run(const RadarQuest::ReadFn& read, const Inputs& in) {
+/// Runs every check the inputs allow; a row without enough to go on is left out. Stops at
+/// `deadline` (the entity walk is the long part), keeping what it has.
+inline Outcomes Run(const RadarQuest::ReadFn& read, const Inputs& in,
+                    std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max()) {
+    const auto late = [&] { return std::chrono::steady_clock::now() >= deadline; };
     using namespace detail;
     using Offsets::HeapLike;
     Outcomes out;
@@ -145,6 +149,7 @@ inline Outcomes Run(const RadarQuest::ReadFn& read, const Inputs& in) {
         }
     }
 
+    if (late()) return out;
     // The local player.
     if (in.areaInstance && in.player) {
         const bool ok = U64(read, in.areaInstance + Published("AreaInstance", "Local player")) == in.player;
@@ -155,15 +160,20 @@ inline Outcomes Run(const RadarQuest::ReadFn& read, const Inputs& in) {
     // of the tree finds as many nodes as the map says, holding the entities the SDK knows.
     if (in.areaInstance) {
         std::unordered_map<uint64_t, uint32_t> idOf;  // entity -> the node's key
+        bool finished = true;  // a walk cut short by the deadline leaves the entity checks out
         const auto walk = [&](const char* field) {
             const uintptr_t map = in.areaInstance + Published("AreaInstance", field);
             const uint64_t head = U64(read, map);
             const uint32_t size = U32(read, map + 8);
-            if (!HeapLike(head) || size == 0 || size > 50000) return;
+            if (!HeapLike(head) || size == 0 || size > 20000) return;
             std::vector<uint64_t> todo{U64(read, head + 8)};
             std::unordered_set<uint64_t> seen{head};
             uint32_t nodes = 0;
-            while (!todo.empty() && seen.size() < 60000) {
+            while (!todo.empty() && seen.size() < 2u * size + 2) {
+                if ((seen.size() & 255) == 0 && late()) {
+                    finished = false;
+                    return;
+                }
                 const uint64_t n = todo.back();
                 todo.pop_back();
                 if (!HeapLike(n) || !seen.insert(n).second) continue;
@@ -184,6 +194,7 @@ inline Outcomes Run(const RadarQuest::ReadFn& read, const Inputs& in) {
         };
         walk("Awake entities");
         walk("Sleeping entities");
+        if (!finished) return out;
         int found = 0, keyed = 0, idHeld = 0;
         const uint32_t idAt = Published("Entity", "Id");
         for (const auto& e : in.entities) {
@@ -199,6 +210,7 @@ inline Outcomes Run(const RadarQuest::ReadFn& read, const Inputs& in) {
         Tally(out, "Entity", "Id", idHeld, n, 8, "entities hold their id");
     }
 
+    if (late()) return out;
     // The UI tree: the root and its children point at themselves, the children at the root.
     if (in.inGameState) {
         const uint64_t root = U64(read, in.inGameState + Published("InGameState", "UI root"));

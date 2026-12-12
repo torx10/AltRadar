@@ -1907,6 +1907,67 @@ static void TestActionChecks() {
     assert(!moved.passed && moved.detail.find("0x170 (not published)") != std::string::npos);
 }
 
+// The offset tools on memory that is not what they expect: plausible garbage (pointers back into
+// it, small numbers, reads that fail) must end each check in bounded time, without an exception.
+static void TestOffsetToolsOnGarbage() {
+    namespace Off = RadarData::Offsets;
+    const auto hash = [](uint64_t x) {
+        x ^= x >> 33;
+        x *= 0xFF51AFD7ED558CCDull;
+        x ^= x >> 33;
+        x *= 0xC4CEB9FE1A85EC53ull;
+        return x ^ (x >> 33);
+    };
+    constexpr uint64_t kBase = 0x7000000000, kSpan = 0x1000000;
+    const RadarQuest::ReadFn read = [&](uintptr_t a, void* out, size_t n) {
+        if (n > 0x100000 || hash(a >> 12) % 10 == 0) return false;  // a page that is not there
+        auto* b = static_cast<uint8_t*>(out);
+        for (size_t i = 0; i < n;) {
+            const uint64_t q = (a + i) & ~uint64_t(7), h = hash(q);
+            uint64_t v = h % 4 == 0 ? kBase + (h >> 8) % kSpan : h % 4 == 1 ? (h >> 8) % 4 : h % 4 == 2 ? 0 : h;
+            for (size_t k = (a + i) & 7; k < 8 && i < n; ++k, ++i) b[i] = static_cast<uint8_t>(v >> (8 * k));
+        }
+        return true;
+    };
+    const auto started = std::chrono::steady_clock::now();
+    RadarData::OffsetChecks::Inputs in;
+    in.chainProven = true;
+    in.inGameState = kBase + 0x1000;
+    in.areaInstance = kBase + 0x2000;
+    in.player = kBase + 0x3000;
+    in.areaId = u"G1_4";
+    for (uint64_t i = 0; i < 64; ++i)
+        in.entities.push_back({kBase + i * 0x4000, static_cast<uint32_t>(i), kBase + i * 0x4000 + 0x800, {kBase + i * 0x4000 + 0x800}});
+    (void)RadarData::OffsetChecks::Run(read, in, std::chrono::steady_clock::now() + std::chrono::milliseconds(50));
+
+    namespace Act = RadarData::ActionChecks;
+    Act::Watcher w;
+    auto now = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+    for (int f = 0; f < 200; ++f) {
+        std::vector<bool> pressed(Act::kProbeCount, f % 40 == 0);
+        w.Tick(read, Act::Anchors{kBase + 0x5000, kBase + 0x6000, kBase + 0x7000}, pressed, f % 40 == 0, now);
+        now += std::chrono::milliseconds(16);
+    }
+    (void)w.Results();
+
+    for (const Off::Target& t : Off::kTargets) {
+        std::vector<Off::Sample> samples;
+        for (uint64_t i = 0; i < 4; ++i) samples.push_back({kBase + i * 0x10000, 3.0, u"Metadata/x"});
+        (void)Off::Matches(read, t, samples);
+    }
+    for (const Off::PathTarget& t : Off::kPathTargets) {
+        Off::PathWalk walk;
+        walk.Start(t, kBase);
+        Off::PathGoal goal;
+        goal.pointer = kBase + 0x1234;
+        goal.text = u"G1_4";
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
+        (void)walk.Step(read, goal, [&] { return std::chrono::steady_clock::now() >= deadline; });
+    }
+    // The deadlines held: well under the host's patience even in a slow test build.
+    assert(std::chrono::steady_clock::now() - started < std::chrono::seconds(5));
+}
+
 static void TestExitDestination() {
     FakeMemory m;
     const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
@@ -2356,6 +2417,7 @@ int main() {
     TestOffsetLibrary();
     TestOffsetChecks();
     TestActionChecks();
+    TestOffsetToolsOnGarbage();
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 
