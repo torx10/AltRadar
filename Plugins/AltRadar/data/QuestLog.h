@@ -36,7 +36,7 @@ struct ChainOffsets {
     int rootDerefs = 1;           // the "Game States" address holds the GameState pointer
     uint32_t inGameState = 0x90;  // GameState.States 0x50 + InGameStateIndex 4 * entry 0x10
     uint32_t areaInstance = 0x290;
-    uint32_t serverData = 0x5B8;  // AreaInstance.PlayerInfo (inline; its first qword is ServerData), 0.5.5g
+    uint32_t serverData = 0x5C8;  // AreaInstance.PlayerInfo (inline; its first qword is ServerData), 1.0
     uint32_t flagOwner = 0x60;
     uint32_t flagSet = 0x188;
     uint32_t records = 0x248;     // std::vector of 9-byte records: u8 chunk, then 64 flag bits

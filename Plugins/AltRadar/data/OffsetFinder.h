@@ -57,8 +57,8 @@ struct Target {
 constexpr uint32_t Via(uint32_t pointer, uint32_t value) { return pointer << 16 | value; }
 
 inline constexpr Target kTargets[] = {
-    {"player.level", "Character level", "Player component", Kind::U8, 0x400, 0x204, 0x204},
-    {"player.xp", "Experience", "Player component", Kind::U32, 0x400, 0x1D8, kNone},
+    {"player.level", "Character level", "Player component", Kind::U8, 0x400, 0x20C, 0x20C},
+    {"player.xp", "Experience", "Player component", Kind::U32, 0x400, 0x1E0, 0x1E0},
     {"player.name", "Character name", "Player component", Kind::Text, 0x400, 0x1B0, 0x1B0},
     {"life.current", "Life", "Life component", Kind::I32, 0x400, 0x1E0, 0x1E0},
     {"life.max", "Maximum life", "Life component", Kind::I32, 0x400, 0x1DC, 0x1DC},
@@ -96,11 +96,11 @@ inline constexpr Target kTargets[] = {
     {"chest.label", "Label visible", "Chest component", Kind::U8, 0x400, kNone, 0x21, true},
     {"chest.labelData", "Label visible (chest data)", "Chest component", Kind::U8, 0x400, Via(0x160, 0x21), kNone, true, 0x100},
     {"shrine.used", "Shrine used", "Shrine component", Kind::U8, 0x100, 0x24, 0x24, true},
-    {"targetable.targetable", "Targetable", "Targetable component", Kind::U8, 0x100, 0x51, 0x69, true},
-    {"targetable.highlightable", "Highlightable", "Targetable component", Kind::U8, 0x100, 0x52, 0x6A, true},
-    {"targetable.targeted", "Targeted by you", "Targetable component", Kind::U8, 0x100, 0x53, 0x6B, true},
-    {"targetable.hidden", "Hidden from you", "Targetable component", Kind::U8, 0x100, 0x59, 0x71, true},
-    {"targetable.questState", "Meets quest state", "Targetable component", Kind::U8, 0x100, 0x56, kNone, true},
+    {"targetable.targetable", "Targetable", "Targetable component", Kind::U8, 0x100, 0x69, 0x69, true},
+    {"targetable.highlightable", "Highlightable", "Targetable component", Kind::U8, 0x100, 0x6A, 0x6A, true},
+    {"targetable.targeted", "Targeted by you", "Targetable component", Kind::U8, 0x100, 0x6B, 0x6B, true},
+    {"targetable.hidden", "Hidden from you", "Targetable component", Kind::U8, 0x100, 0x73, 0x71, true},
+    {"targetable.questState", "Meets quest state", "Targetable component", Kind::U8, 0x100, 0x6E, kNone, true},
     {"targetable.itemRequirements", "Meets item requirements", "Targetable component", Kind::U8, 0x100, kNone, kNone, true},
     {"transitionable.state", "Transition state", "Transitionable component", Kind::I16, 0x400, 0x120, 0x120, true},
     {"blockage.blocked", "Passage blocked", "TriggerableBlockage component", Kind::U8, 0x100, 0x30, 0x30, true},
@@ -108,7 +108,7 @@ inline constexpr Target kTargets[] = {
     {"stack.max", "Stack maximum", "Stack component", Kind::I32, 0x40, Via(0x10, 0x28), kNone, false, 0x100},
     {"charges.current", "Charges", "Charges component", Kind::I32, 0x100, 0x18, kNone},
     {"charges.perUse", "Charges per use", "Charges component", Kind::I32, 0x40, Via(0x10, 0x18), kNone, false, 0x100},
-    {"actor.animation", "Animation id", "Actor component", Kind::I32, 0x1000, 0x8B0, kNone},
+    {"actor.animation", "Animation id", "Actor component", Kind::I32, 0x1000, 0x8D0, kNone},
     {"actor.animationName", "Animation name", "Actor component", Kind::Text, 0x1000, kNone, kNone},
     {"actor.actionFlags", "Action flags", "Actor component", Kind::I32, 0x1000, kNone, 0x2A0},
     {"actor.destX", "Action target X", "Actor component", Kind::I32, 0x1000, kNone, kNone},
@@ -123,9 +123,9 @@ inline constexpr Target kTargets[] = {
     {"npc.owner", "Owner entity", "Npc component", Kind::Ptr, 0x100, kNone, kNone},
     {"diesAfterTime.owner", "Owner entity", "DiesAfterTime component", Kind::Ptr, 0x100, kNone, kNone},
     {"component.owner", "Owner entity", "Any component (the shared header)", Kind::Ptr, 0x100, 0x08, kNone},
-    {"area.level", "Area level", "AreaInstance", Kind::U8, 0x1000, 0xC4, 0xBC},
-    {"area.hash", "Area hash", "AreaInstance", Kind::U32, 0x1000, 0x11C, 0x114},
-    {"area.player", "Local player", "AreaInstance", Kind::Ptr, 0x1000, 0x5D8, 0x5D0},
+    {"area.level", "Area level", "AreaInstance", Kind::U8, 0x1000, 0xCC, 0xCC},
+    {"area.hash", "Area hash", "AreaInstance", Kind::U32, 0x1000, 0x12C, 0x114},
+    {"area.player", "Local player", "AreaInstance", Kind::Ptr, 0x1000, 0x5E8, 0x5E8},
 };
 
 /// The target with this id, or nullptr.
@@ -363,11 +363,11 @@ struct PathTarget {
 
 inline constexpr PathTarget kPathTargets[] = {
     {"path.localPlayer", "Local player", Root::GameState, Goal::Pointer, 2, {0x200, 0x1000, 0x1000},
-     "0x90 -> 0x290 -> 0x5D8", "0x90 -> 0x290 -> 0x5D0"},
-    {"path.camera", "Camera matrix", Root::InGameState, Goal::Matrix, 1, {0x1000, 0x800, 0}, "0x368 -> 0x1A0", "0x368 -> 0x1A0"},
-    {"path.uiRoot", "UI root", Root::InGameState, Goal::Pointer, 1, {0x1000, 0x1000, 0}, "0x2F0 -> 0x340", nullptr},
-    {"path.gameUi", "Game UI root", Root::InGameState, Goal::Pointer, 1, {0x1000, 0x1000, 0}, "0x2F0 -> 0xBE0", nullptr},
-    {"path.areaId", "Area id", Root::AreaInstance, Goal::Text, 1, {0x1000, 0x40, 0}, nullptr, "0x98 -> 0x0"},
+     "0x90 -> 0x290 -> 0x5E8", "0x90 -> 0x290 -> 0x5E8"},
+    {"path.camera", "Camera matrix", Root::InGameState, Goal::Matrix, 1, {0x1000, 0x800, 0}, "0x328 -> 0x190", "0x328 -> 0x1A0"},
+    {"path.uiRoot", "UI root", Root::InGameState, Goal::Pointer, 1, {0x1000, 0x1000, 0}, nullptr, "0x308"},
+    {"path.gameUi", "Game UI root", Root::InGameState, Goal::Pointer, 1, {0x1000, 0x1000, 0}, "0x308", nullptr},
+    {"path.areaId", "Area id", Root::AreaInstance, Goal::Text, 1, {0x1000, 0x40, 0}, nullptr, "0xA8 -> 0x0"},
     {"path.areaName", "Area name", Root::AreaInstance, Goal::Text, 1, {0x1000, 0x40, 0}, nullptr, nullptr},
 };
 
@@ -573,7 +573,7 @@ inline std::string ExportSettled(const Store& store, uint32_t serverData) {
         lines += std::string(t.anchor) + " | " + t.id + " | " + OffsetText(&t, it->second.candidates[0]) + " | " +
                  std::to_string(it->second.scans) + " | " + OffsetText(&t, t.gameHelper2) + " | " + OffsetText(&t, t.imkk000) + "\n";
     }
-    if (serverData != kNone) lines += "AreaInstance | area.serverData | " + OffsetText(nullptr, serverData) + " | quest log | 0x5B8 | 0x5B0\n";
+    if (serverData != kNone) lines += "AreaInstance | area.serverData | " + OffsetText(nullptr, serverData) + " | quest log | 0x5C8 | 0x5C8\n";
     for (const PathTarget& t : kPathTargets) {
         const auto it = store.paths.find(t.id);
         if (it == store.paths.end() || it->second.candidates.size() != 1) continue;

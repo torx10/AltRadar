@@ -951,7 +951,7 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
         const auto& ql = overlay.questLog.Get();
         Learned serverData;
         if (ql.any) serverData.candidates = {ql.offsets.serverData};
-        row(nullptr, "Server data", serverData, 0x5B8, 0x5B0);
+        row(nullptr, "Server data", serverData, 0x5C8, 0x5C8);
         Tip("Found here: the offset the quest log reader reads valid quest flags through.");
         // Pointer paths, from the objects the quest log's chain reaches.
         Root root = Root::AreaInstance;

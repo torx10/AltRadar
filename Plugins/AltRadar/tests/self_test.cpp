@@ -1459,9 +1459,9 @@ static void TestOffsetFinder(const fs::path& dir) {
             assert(anchorsDone.insert(kTargets[i - 1].anchor).second && !anchorsDone.count(kTargets[i].anchor));
     }
     const Target& level = *FindTarget("player.level");
-    assert(std::string(level.id) == "player.level" && level.gameHelper2 == 0x204 && level.imkk000 == 0x204);
+    assert(std::string(level.id) == "player.level" && level.gameHelper2 == 0x20C && level.imkk000 == 0x20C);
 
-    // Scan 1: level 5 at 0x204, and two decoy bytes that also hold 5.
+    // Before 1.0 the level was at 0x204. Scan 1: level 5 there, and two decoy bytes that also hold 5.
     const uintptr_t player = 0x10000;
     uint8_t five = 5, six = 6;
     put(player, 0x204, &five, 1);
@@ -1475,8 +1475,9 @@ static void TestOffsetFinder(const fs::path& dir) {
     put(player, 0x204, &six, 1);
     Learn(l, Matches(read, level, {{player, 6}}));
     assert(l.candidates == std::vector<uint32_t>{0x204} && l.scans == 2 && Describe(l) == "0x204");
-    assert(Quorum(l, level.gameHelper2, level.imkk000) == std::make_pair(3, 3));
-    assert(Quorum(l, 0x208, level.imkk000) == std::make_pair(2, 3));
+    assert(Quorum(l, level.gameHelper2, level.imkk000) == std::make_pair(2, 3));  // the sources are on 1.0
+    assert(Quorum(l, 0x204, level.imkk000) == std::make_pair(2, 3));
+    assert(Quorum(l, 0x208, 0x20C) == std::make_pair(1, 3));
 
     // Entity ids: every entity must hold its own id at the offset, so one scan settles it.
     const Target& id = *FindTarget("entity.id");
@@ -1596,20 +1597,20 @@ static void TestOffsetFinder(const fs::path& dir) {
     // The export lists settled values only, offsets as the table shows them.
     st.byTarget["stack.max"] = stack;
     st.byTarget["life.current"] = Learned{{0x1DC, 0x1E0}, 1};
-    const std::string text = ExportSettled(st, 0x5B8);
-    assert(text.find("Player component | player.level | 0x20C | 1 | 0x204 | 0x204\n") != std::string::npos);
+    const std::string text = ExportSettled(st, 0x5C8);
+    assert(text.find("Player component | player.level | 0x20C | 1 | 0x20C | 0x20C\n") != std::string::npos);
     assert(text.find("Stack component | stack.max | 0x10 -> 0x28 | 2 | 0x10 -> 0x28 | -\n") != std::string::npos);
-    assert(text.find("life.current") == std::string::npos && text.find("area.serverData | 0x5B8 | quest log") != std::string::npos);
+    assert(text.find("life.current") == std::string::npos && text.find("area.serverData | 0x5C8 | quest log") != std::string::npos);
     assert(text.rfind("# AltRadar: offsets found in game, 3 of ", 0) == 0);
     // Pointer paths. GameState -> InGameState (+0x90) -> AreaInstance (+0x290), the local player at
-    // +0x5D8; and a decoy holding the player too, through other objects.
+    // +0x5E8; and a decoy holding the player too, through other objects.
     const auto ptr = [&](uintptr_t base, uint32_t off, uint64_t to) { put(base, off, &to, 8); };
     const uintptr_t gameState = 0x100000, igs = 0x110000, area = 0x120000, decoyA = 0x130000, decoyB = 0x140000;
     const uint64_t playerEntity = 0x19000;
     ptr(gameState, 0x90, igs);
     ptr(gameState, 0x10, decoyA);
     ptr(igs, 0x290, area);
-    ptr(area, 0x5D8, playerEntity);
+    ptr(area, 0x5E8, playerEntity);
     ptr(decoyA, 0x40, decoyB);
     ptr(decoyB, 0x08, playerEntity);
     const PathTarget& local = kPathTargets[0];
@@ -1622,7 +1623,7 @@ static void TestOffsetFinder(const fs::path& dir) {
     // Two objects a slice, as a frame's time budget would allow.
     while (!walk.Step(read, goal, [&, n = 0]() mutable { return n++ >= 2; })) ++slices;
     assert(slices > 1);
-    assert((walk.Found() == std::vector<std::string>{"0x10 -> 0x40 -> 0x8", "0x90 -> 0x290 -> 0x5D8"}));
+    assert((walk.Found() == std::vector<std::string>{"0x10 -> 0x40 -> 0x8", "0x90 -> 0x290 -> 0x5E8"}));
     LearnedPaths paths;
     Learn(paths, walk.Found());
     assert(DescribePath(paths) == "2 candidates");
@@ -1631,7 +1632,7 @@ static void TestOffsetFinder(const fs::path& dir) {
     walk.Start(local, gameState);
     while (!walk.Step(read, goal, [] { return false; })) {}
     Learn(paths, walk.Found());
-    assert(DescribePath(paths) == "0x90 -> 0x290 -> 0x5D8" && QuorumPath(paths, local.gameHelper2, local.imkk000) == std::make_pair(2, 3));
+    assert(DescribePath(paths) == "0x90 -> 0x290 -> 0x5E8" && QuorumPath(paths, local.gameHelper2, local.imkk000) == std::make_pair(3, 3));
     // The camera matrix, stored transposed, one hop from InGameState.
     const uintptr_t camera = 0x150000;
     ptr(igs, 0x368, camera);
@@ -1655,7 +1656,7 @@ static void TestOffsetFinder(const fs::path& dir) {
     assert((walk.Found() == std::vector<std::string>{"0x98 -> 0x0"}));
     st.paths["path.localPlayer"] = paths;
     st.autoScan = true;
-    assert(ExportSettled(st, kNone).find("path from GameState | path.localPlayer | 0x90 -> 0x290 -> 0x5D8 | 2 | ") != std::string::npos);
+    assert(ExportSettled(st, kNone).find("path from GameState | path.localPlayer | 0x90 -> 0x290 -> 0x5E8 | 2 | ") != std::string::npos);
     assert(st.Save(dir));
     Store back;
     back.Load(dir);
