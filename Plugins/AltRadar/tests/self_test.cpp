@@ -124,7 +124,7 @@ static void TestBrokenSettingsAreKept(const fs::path& pluginDir) {
     assert(nlohmann::json::accept(ReadAll(settings)));  // the new file is complete JSON
 }
 
-// The PathFinder tab's settings survive a save and load; out-of-range values in a hand-edited file
+// The Paths tab's settings survive a save and load; out-of-range values in a hand-edited file
 // are clamped.
 static void TestPathSettingsSaved(const fs::path& pluginDir) {
     RadarConfig cfg;

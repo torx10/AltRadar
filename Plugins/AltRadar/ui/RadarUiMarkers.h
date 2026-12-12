@@ -362,7 +362,7 @@ inline void MarkDisplayRulesDirty(UiState& ui) {
 }
 
 // Edits are spotted by comparing the rules' JSON a few times a second rather than every frame
-// (100+ rules), wherever the settings change them (Markers, the Expedition marker on Mechanics).
+// (100+ rules), wherever the settings change them (Markers, the Expedition marker on Leagues).
 inline void SpotDisplayRuleEdits(UiState& ui, const RadarData::IconTables& icons) {
     const auto now = std::chrono::steady_clock::now();
     if (now - ui.rulesCheckedAt < std::chrono::milliseconds(250)) return;
@@ -1101,7 +1101,7 @@ inline void DrawValuableDropsCard(RadarData::RadarConfig& cfg, PluginSDK::Contex
         Check("Every unique, whatever its price", "dropUniques", &cfg.DropAllUniques);
         Check("Names and values on the large map", "dropLabels", &cfg.DropLabels,
               "On the minimap only the starred ones are named.");
-        Check("Path to the most valuable", "dropPath", &cfg.DropPath, "Drawn by the PathFinder (PathFinder tab).");
+        Check("Path to the most valuable", "dropPath", &cfg.DropPath, "Drawn by the PathFinder (Paths tab).");
         col.RowNoWidth("Colours");
         Swatch("##dropColour", cfg.DropColor);
         ImGui::SameLine();
@@ -1129,13 +1129,6 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
          "How each monster, chest and object is drawn. Your rules are checked first, then the built-in\n"
          "ones; the first rule that matches decides. A rule can match category, path, monster mods,\n"
          "rarity, reaction, life, chest state, subtype, state and minimap icon.", [&] {
-        Flow flow;
-        flow.Next(Flow::CheckWidth("Edge arrows on the minimap"));
-        Check("Edge arrows on the minimap", "edgeMini", &cfg.EdgeIndicatorMinimap,
-              "An arrow at the map's edge for a marked target outside the minimap.");
-        flow.Next(Flow::CheckWidth("Edge arrows on the large map"));
-        Check("Edge arrows on the large map", "edgeLarge", &cfg.EdgeIndicatorLargemap);
-        ImGui::Spacing();
         Flow buttons;
         buttons.Next(ButtonWidth(ICON_FA_MAGNIFYING_GLASS "  Add from game data"));
         if (ImGui::Button(ICON_FA_MAGNIFYING_GLASS "  Add from game data")) {

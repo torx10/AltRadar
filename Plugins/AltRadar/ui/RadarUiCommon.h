@@ -120,6 +120,22 @@ inline void Card(const char* id, const char* icon, const char* title, const char
     ImGui::Spacing();
 }
 
+// Two stacks of cards side by side when the tab is wide enough, else one under the other.
+template <class Left, class Right>
+inline void TwoColumns(const char* id, Left&& left, Right&& right) {
+    if (!PluginUi::WideEnoughForTwoColumns()
+        || !ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
+        left();
+        right();
+        return;
+    }
+    ImGui::TableNextColumn();
+    left();
+    ImGui::TableNextColumn();
+    right();
+    ImGui::EndTable();
+}
+
 
 // An AltRadar info window (PluginInfoWindow.h). Unlocked: a title bar with POE2Fixer's gear menu
 // (lock, out of game, reset place, close) and it can be dragged where you want it. Locked: fixed,

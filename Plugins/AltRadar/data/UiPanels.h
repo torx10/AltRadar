@@ -4,7 +4,7 @@
 // patch does not break. The game's UI is a tree; the old detector named each panel by its child
 // positions ("root/1/24"), which shift as soon as a patch adds an element. Here a panel is found:
 //   1. by its control name, learned the first time its old position matched, or typed in by the
-//      player (General > Diagnostics > Game panels). Names come from the game's UI layouts and
+//      player (Setup > Diagnostics > Game panels). Names come from the game's UI layouts and
 //      survive most patches.
 //   2. by its position, checked against what the panel is (element type and child count). When
 //      the position no longer holds the panel, the nearby positions are tried (DriftSearch): a patch

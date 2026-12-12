@@ -128,7 +128,7 @@ struct Trigger {
 
 // shortcut: chat counts as open from the game's chat key until that key or Esc again, so chat
 // opened by a click is missed and a plain-key hotkey would fire while typing there. Upgrade to the
-// chat panel's control name (General > Diagnostics > Game panels) once it is captured in game.
+// chat panel's control name (Setup > Diagnostics > Game panels) once it is captured in game.
 struct ChatGuard {
     bool open = false;
     bool chatKeyWasDown = false, escWasDown = false;

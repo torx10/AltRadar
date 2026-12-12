@@ -116,7 +116,7 @@ struct RadarConfig {
     bool  DropLabels = true;            // name and value on the large map (minimap: top tier only)
     bool  DropPath = false;             // a path to the most valuable drop (needs the PathFinder)
     ImVec4 DropColor{1.f, 1.f, 1.f, 1.f};
-    ImVec4 DropUniqueColor{175.f / 255.f, 96.f / 255.f, 37.f / 255.f, 1.f};  // the game's unique colour    // all unbound until the player picks keys (General > Hotkeys)
+    ImVec4 DropUniqueColor{175.f / 255.f, 96.f / 255.f, 37.f / 255.f, 1.f};  // the game's unique colour    // all unbound until the player picks keys (Setup > Hotkeys)
     bool  WispRoute = false;           // harvest route through the area's wisp deposits
     int   WispRouteStops = 16;
     std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip

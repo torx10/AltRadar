@@ -9,7 +9,7 @@ After 1.0: patch versions for fixes, minor for features, major when old settings
 
 POE2Fixer disables a plugin whose DrawUI is consistently over 50 ms, so DrawUI does little per frame:
 
-- A light snapshot (player, maps) every frame; the full entity list every 33 ms (General →
+- A light snapshot (player, maps) every frame; the full entity list every 33 ms (Map →
   Performance), classified against the display rules with a per-entity mod cache.
 - The walkable grid is unpacked once per area. The large map's terrain texture is drawn on a
   background thread and shown when ready, so opening the large map never stalls a frame.
@@ -61,23 +61,12 @@ POE2Fixer/Plugins/AltRadar/
 
 Open the Plugins tab → **Alt Radar**. The settings use POE2Fixer's plugin UI kit (`PluginUi.h`):
 one card per section, a "?" or tooltip on anything not obvious, dependent options dimmed rather than
-hidden, and every reset asks first. Six tabs:
+hidden, and every reset asks first; on a wide panel the cards sit in two columns. Seven tabs,
+grouped by what you are doing:
 
-- **General** — the radar on or off, when it hides (towns, pause, alt-tab, large game panels), the
-  terrain look, player names (character name or "Player", text size, optionally yourself),
-  performance limits, **Hotkeys**, **Presets** and resets. Hotkeys (none bound until you pick keys):
-  radar on/off, paths on/off, campaign step done, campaign back one step; each a key plus
-  Ctrl/Shift/Alt. They are checked against the game's own bindings (both click-to-move and WASD,
-  read from `Documents\My Games\Path of Exile 2\poe2_production_Config.ini`): a key the game uses is
-  refused, and the keys the game leaves free are listed. They never fire while chat is open, a key
-  is being bound, the game is not in front, or POE2Fixer automation drives the game. A preset (`presets/<name>.json`) is your whole set-up
-  in one file: settings, marker rules and icons, your landmarks and changes to the built-in ones,
-  room targets and the never-drawn list (not campaign progress). Loading one first keeps the
-  current set-up as "Before the last load", so a load can be undone; share a preset by sending its
-  file. The closed **Diagnostics** card at the bottom holds the checking
-  tools: **Copy full report** (one text with the game's state, what the radar sees and draws, the
-  exits and where they lead, and how each part that reads the game is doing; no character name),
-  frame times against POE2Fixer's 50 ms limit, the quest log reader, and game panel names (which panels ground paths hide under, and a capture to find a panel's name)
+- **Map** — the radar on or off, edge arrows for marked targets off the minimap or the large
+  map, when it hides (towns, pause, alt-tab, large game panels), the terrain look, player names
+  (character name or "Player", text size, optionally yourself) and performance limits
 - **Markers** — the display rules (generated vector markers and sizes, with a search): your own
   rules first (checked before the built-in ones, and the only ones you reorder), then the built-in
   rules in groups (Monsters, Strongboxes and chests, Encounters, Travel and town, Quests and NPCs,
@@ -88,24 +77,24 @@ hidden, and every reset asks first. Six tabs:
 - **Landmarks** — one view at a time: **Here** (the area you are in, the landmarks for every area,
   and its room targets), **Acts** (by act, areas in the order the campaign visits them, with how many
   landmarks each has), **Endgame** (maps by name), **Mine** (the ones you picked) and **Room
-  targets**; the search looks through every area. Each row shows the landmark's icon, name, game
-  path, size and count, with a Draw path toggle (the PathFinder leads you there) and edit / delete. **Room targets** put a marker at the centre of every room whose name matches a pattern,
+  targets**; the search looks through every area. Each row shows the landmark's icon and name (its game
+  path, size and count in the name's tooltip and the editor), with a Draw path toggle (the PathFinder leads you there) and edit / delete. **Room targets** put a marker at the centre of every room whose name matches a pattern,
   for one area or every area of its category (Acts or Endgame); saved in `config/targets/rooms.json`;
   ships with the Viridian Wildwood's feature rooms
-- **PathFinder** — the walking route to every landmark and room target with Draw Path ticked, to the
-  best Runeshape and to the campaign step; one colour per target or one per path, with animated
+- **Paths** — the walking route to every landmark and room target with Draw Path ticked, to the
+  best Runeshape and through the wisp deposits (both set on Leagues) and to the campaign step; one colour per target or one per path, with animated
   arrows. With the large map closed the paths are also drawn on the ground, with a light pillar on
   each target in view; a path is hidden once you are within a set distance of its target, and
   ground paths hide under the waypoint map. **Paths to every exit** adds a path to each exit the
   radar can see, labelled with where it leads ("To: The Grelwood"; "Exit" when that is not a
-  campaign area), the label drawn over the landmark names. Also the wisp **harvest route** (weights per kind, 0
-  leaves a kind out) and a status list: each target, its distance, and whether a path was found.
+  campaign area), the label drawn over the landmark names. A status list shows each target, its distance, and whether a path was found.
   Paths are computed on a worker thread, so they never slow the frame
-- **Mechanics** — Expedition and Runeshape (weights on the map, minimum weight, the Expedition
-  marker; **Rune weights here** lists each Runeshape in the area with its best weight and every
+- **Leagues** — Expedition and Runeshape (weights on the map, minimum weight, a path to the best
+  Runeshape, the Expedition marker; **Rune weights here** lists each Runeshape in the area with its best weight and every
   recipe's weight, rune count and price; the per-rune weights themselves are set in POE2Fixer, Radar
   → RuneShape, which plugins can read the results of but not change) and the **Azmeri wisps**: deposits by kind (Vivid, Primal, Wild, Sacred) sized by deposit,
-  far deposits in the Wildwood and Flotsam, and a counter window
+  far deposits in the Wildwood and Flotsam, a counter window, and the **harvest route** through
+  them (weights per kind, 0 leaves a kind out)
 - **Valuable drops** (Markers tab) — ground items worth at least an amount you set, in Exalted or
   Divine, priced by POE2Fixer (poe2scout, the league chosen in POE2Fixer) by what the item is, so
   any game language works. A diamond on the minimap and large map, a star at ten times the amount,
@@ -132,6 +121,19 @@ hidden, and every reset asks first. Six tabs:
   Act 4 tattoo count from the game's own reward flags), and lists what is left in this act; the step
   window can show your level against the area's (green with full experience, red outside the band,
   which is PoE1's and reported for PoE2). Progress is kept per character
+- **Setup** — **Hotkeys**, **Presets**, resets and **Diagnostics**. Hotkeys (none bound until you pick keys):
+  radar on/off, paths on/off, campaign step done, campaign back one step; each a key plus
+  Ctrl/Shift/Alt. They are checked against the game's own bindings (both click-to-move and WASD,
+  read from `Documents\My Games\Path of Exile 2\poe2_production_Config.ini`): a key the game uses is
+  refused, and the keys the game leaves free are listed. They never fire while chat is open, a key
+  is being bound, the game is not in front, or POE2Fixer automation drives the game. A preset (`presets/<name>.json`) is your whole set-up
+  in one file: settings, marker rules and icons, your landmarks and changes to the built-in ones,
+  room targets and the never-drawn list (not campaign progress). Loading one first keeps the
+  current set-up as "Before the last load", so a load can be undone; share a preset by sending its
+  file. The closed **Diagnostics** card at the bottom holds the
+  checking tools: **Copy full report** (one text with the game's state, what the radar sees and draws, the
+  exits and where they lead, and how each part that reads the game is doing; no character name),
+  frame times against POE2Fixer's 50 ms limit, the quest log reader, and game panel names (which panels ground paths hide under, and a capture to find a panel's name)
 
 The radar hides under large game panels (atlas, passive and atlas skill trees, store, market,
 large centre panels). A game patch that adds UI elements moves panels around in the game's UI
@@ -141,13 +143,13 @@ else at its place checked against what the panel is, else a few places away; an 
 and takes extra panel names for one a patch added.
 
 The campaign step and the wisp counter are overlay windows, each with a **Locked** option next to it
-(Campaign tab, Mechanics tab). Unlocked, a window has a title bar: drag it where you want it.
+(Campaign tab, Leagues tab). Unlocked, a window has a title bar: drag it where you want it.
 Locked, it stays put with no title bar, and clicks go through it to the game. They first appear on
 the left side, at a share of the screen height so it works on any resolution; POE2Fixer remembers
 where you put them (`PluginInfoWindow.h`; its gear menu on the title bar can also reset the place
 or take a window out of the game). Closing one turns its option off.
 
-The quest log reader (General → Diagnostics, and the campaign's "Follow the quest log") reads your
+The quest log reader (Setup → Diagnostics, and the campaign's "Follow the quest log") reads your
 character's quest flags from the game's memory (read-only, once a second, through POE2Fixer's
 guarded reads) and shows each quest's current step from the game's own quest tables. The SDK has no
 quest service, so the offsets are borrowed (immo-poe, GameHelper2) and can stop matching after a

@@ -1,6 +1,6 @@
 #pragma once
 
-// Hotkeys: the settings card (General tab) and, every frame in game, the bound actions fired
+// Hotkeys: the settings card (Setup tab) and, every frame in game, the bound actions fired
 // and a short note on screen saying what changed. Keys come from data/Hotkeys.h; a chord on a
 // key the game uses never fires.
 
@@ -103,7 +103,7 @@ inline bool IsTypingKey(int vk) {
     return vk == 0x20 || (vk >= 0x30 && vk <= 0x5A) || (vk >= 0x60 && vk <= 0x6F) || (vk >= 0xBA && vk <= 0xDF);
 }
 
-/// General tab: a key and its modifiers per action, each checked against the game's bindings.
+/// Setup tab: a key and its modifiers per action, each checked against the game's bindings.
 inline void DrawHotkeysCard(RadarData::RadarConfig& cfg, UiState& ui) {
     using namespace PluginUi;
     using namespace RadarData::Hotkeys;

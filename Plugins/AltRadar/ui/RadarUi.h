@@ -1,17 +1,17 @@
 #pragma once
 
-// The settings window: its six tabs (General, Markers, Landmarks, PathFinder, Mechanics, Campaign),
-// the edit pop-ups, the diagnostics and presets cards, and the two overlay windows (wisp counter,
+// The settings window: its seven tabs (Map, Markers, Landmarks, Paths, Leagues, Campaign, Setup),
+// grouped by what the player is doing, the edit pop-ups, and the two overlay windows (wisp counter,
 // campaign step). Writes settings and rules through the stores; never reads game memory itself.
 // Each tab lives in its own ui/RadarUi<Tab>.h.
 
-#include "ui/RadarUiGeneral.h"
-#include "ui/RadarUiHotkeys.h"
+#include "ui/RadarUiMap.h"
 #include "ui/RadarUiMarkers.h"
 #include "ui/RadarUiLandmarks.h"
-#include "ui/RadarUiPathFinder.h"
-#include "ui/RadarUiMechanics.h"
+#include "ui/RadarUiPaths.h"
+#include "ui/RadarUiLeagues.h"
 #include "ui/RadarUiCampaign.h"
+#include "ui/RadarUiSetup.h"
 
 namespace RadarUi {
 
@@ -25,12 +25,13 @@ inline void DrawSettings(RadarRender::RadarOverlay& overlay, UiState& ui,
             body();
             ImGui::EndTabItem();
         };
-        tab("General", [&] { DrawGeneralTab(overlay.cfg, ui, overlay, ctx, snap); });
+        tab("Map", [&] { DrawMapTab(overlay.cfg); });
         tab("Markers", [&] { DrawDisplayRulesTab(overlay.cfg, overlay.icons, ui, ctx, snap, pluginDir, overlay.targets, overlay); });
         tab("Landmarks", [&] { DrawLandmarksTab(overlay.cfg, overlay.targets, ui, snap, pluginDir, overlay); });
-        tab("PathFinder", [&] { DrawPathFinderTab(overlay.cfg, overlay, snap); });
-        tab("Mechanics", [&] { DrawMechanicsTab(overlay.cfg, overlay.icons, ctx); });
+        tab("Paths", [&] { DrawPathsTab(overlay.cfg, overlay, snap); });
+        tab("Leagues", [&] { DrawLeaguesTab(overlay.cfg, overlay.icons, ctx); });
         tab("Campaign", [&] { DrawCampaignTab(overlay.cfg, overlay, pluginDir); });
+        tab("Setup", [&] { DrawSetupTab(overlay.cfg, ui, overlay, ctx, snap); });
         ImGui::EndTabBar();
     }
     DrawRulePicker(ui, ctx, snap, overlay.icons);

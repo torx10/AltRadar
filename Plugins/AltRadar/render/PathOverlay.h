@@ -27,13 +27,13 @@ struct PathTargetSpec {
     float gridX = 0.f;
     float gridY = 0.f;
     ImU32 color = IM_COL32_WHITE;
-    std::string name;  // for the PathFinder tab's status list
+    std::string name;  // for the Paths tab's status list
     bool label = false;  // also written at the target on the maps and the ground (an exit's "To: X")
 };
 
 class PathOverlay {
 public:
-    // What the PathFinder tab shows: is it running, and which targets got a path.
+    // What the Paths tab shows: is it running, and which targets got a path.
     struct Status {
         bool running = false;  // the worker exists (an area grid was handed over)
         bool busy = false;     // a request is being computed

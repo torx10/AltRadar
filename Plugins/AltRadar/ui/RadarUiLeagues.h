@@ -1,6 +1,7 @@
 #pragma once
 
-// Mechanics tab (Expedition and Runeshape, Azmeri wisps) and the wisp counter window.
+// Leagues tab (Expedition and Runeshape, Azmeri wisps, each with its path) and the wisp counter
+// window.
 
 #include "ui/RadarUiMarkers.h"
 
@@ -47,34 +48,78 @@ inline RadarData::DisplayRule& EnsureExpeditionRule(RadarData::IconTables& icons
 }
 
 // League mechanics: Expedition / Runeshape and the Azmeri wisps.
-inline void DrawMechanicsTab(RadarData::RadarConfig& cfg, RadarData::IconTables& icons, PluginSDK::Context* ctx) {
+inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& icons, PluginSDK::Context* ctx) {
     using namespace PluginUi;
-    Card("##mRuneshape", ICON_FA_GEM, "Expedition and Runeshape",
-         "Rune weights come from POE2Fixer (Radar > RuneShape); a plugin cannot change them.", [&] {
-        Check("Show weights on the map", "runeWeights", &cfg.RuneShapeShowWeights);
-        const LabelColumn col({"Minimum weight", "Marker", "Colour", "Size"});
-        SliderIntRow(col, "Minimum weight", "##runeMinWeight", &cfg.RuneShapeMinimumWeight, -100, 100, "%d",
-                     "Runeshapes below this weight get no weight label and no path.");
+    TwoColumns("##leagueCols", [&] {
+        Card("##mRuneshape", ICON_FA_GEM, "Expedition and Runeshape",
+             "Rune weights come from POE2Fixer (Radar > RuneShape); a plugin cannot change them.", [&] {
+            Check("Show weights on the map", "runeWeights", &cfg.RuneShapeShowWeights);
+            const LabelColumn col({"Minimum weight", "Marker", "Colour", "Size"});
+            SliderIntRow(col, "Minimum weight", "##runeMinWeight", &cfg.RuneShapeMinimumWeight, -100, 100, "%d",
+                         "Runeshapes below this weight get no weight label and no path.");
+            ImGui::BeginDisabled(!cfg.EnablePathFinder);
+            Check("Path to the best Runeshape", "pathRuneshape", &cfg.RuneShapePathToBest,
+                  "The route to the Runeshape(s) with the highest weight (at least the minimum weight);\n"
+                  "equal weights each get a path. Needs Draw paths on the Paths tab.");
+            ImGui::EndDisabled();
 
-        ImGui::Spacing();
-        auto& rule = EnsureExpeditionRule(icons);
-        rule.categories = {"Other"};
-        rule.matchTerms = {"Expedition2/Expedition2Encounter"};
-        rule.label = "Expedition";
-        ImGui::PushID("RuneShapeExpeditionRule");
-        Check("Expedition marker", "expeditionRule", &rule.enabled, "The marker on Expedition encounters.");
-        ImGui::BeginDisabled(!rule.enabled);
-        col.Row("Marker");
-        DrawRuneShapeGlyphCombo("##ExpeditionGlyph", rule.markerShape);
-        col.RowNoWidth("Colour");
-        ImGui::Checkbox("Runeshape colour", &rule.useRuneshapeColor);
-        Tip("Use the Runeshape's own colour; the swatch is used when it has none.");
-        ImGui::SameLine();
-        ImVec4 colorEdit = rule.markerColor.ToImVec4();
-        if (Swatch("##ExpeditionFallbackColor", colorEdit)) rule.markerColor = RadarData::Rgba8::FromImVec4(colorEdit);
-        SliderFloatRow(col, "Size", "##ExpeditionMarkerSize", &rule.size, 1.5f, 22.f, "%.1f");
+            ImGui::Spacing();
+            auto& rule = EnsureExpeditionRule(icons);
+            rule.categories = {"Other"};
+            rule.matchTerms = {"Expedition2/Expedition2Encounter"};
+            rule.label = "Expedition";
+            ImGui::PushID("RuneShapeExpeditionRule");
+            Check("Expedition marker", "expeditionRule", &rule.enabled, "The marker on Expedition encounters.");
+            ImGui::BeginDisabled(!rule.enabled);
+            col.Row("Marker");
+            DrawRuneShapeGlyphCombo("##ExpeditionGlyph", rule.markerShape);
+            col.RowNoWidth("Colour");
+            ImGui::Checkbox("Runeshape colour", &rule.useRuneshapeColor);
+            Tip("Use the Runeshape's own colour; the swatch is used when it has none.");
+            ImGui::SameLine();
+            ImVec4 colorEdit = rule.markerColor.ToImVec4();
+            if (Swatch("##ExpeditionFallbackColor", colorEdit)) rule.markerColor = RadarData::Rgba8::FromImVec4(colorEdit);
+            SliderFloatRow(col, "Size", "##ExpeditionMarkerSize", &rule.size, 1.5f, 22.f, "%.1f");
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        });
+    }, [&] {
+        Card("##mWisps", ICON_FA_WIND, "Azmeri wisps",
+             "Wisp deposits in the Wildwood and Flotsam.", [&] {
+            Check("Size the markers by deposit", "wispScale", &cfg.ScaleWispsBySize,
+                  "Large deposits 100%, medium 85%, small 70%.");
+            Check("Wisp counter window", "wispCounter", &cfg.ShowWispCounter, "How many deposits of each kind the area has.");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!cfg.ShowWispCounter);
+            Check("Locked", "wispCounterLocked", &cfg.WispCounterLocked,
+                  "Unlocked: drag the window by its title bar to where you want it.\n"
+                  "Locked: it stays put, has no title bar, and clicks go through it to the game.");
+            ImGui::EndDisabled();
+            Check("Find far deposits", "wispFar", &cfg.ScanFarWisps,
+                  "Also read sleeping entities so every deposit of the area shows. Costly: the game then\n"
+                  "reports every sleeping entity of the map, so leave it off if frames get slow.");
+        });
+        ImGui::BeginDisabled(!cfg.EnablePathFinder);
+        Card("##pfWisps", ICON_FA_WIND, "Wisp harvest route",
+             "A numbered walking route through the area's wisp deposits, picking the deposit worth the most\n"
+             "per step (kind weight x size, more in dense clusters). Re-planned at most every 2 seconds.\n"
+             "Needs Draw paths on the Paths tab.", [&] {
+            Check("Plan a route through the deposits", "wispRoute", &cfg.WispRoute);
+            ImGui::BeginDisabled(!cfg.WispRoute);
+            static constexpr const char* kWeights[] = {"Vivid", "Primal", "Wild", "Sacred"};
+            const LabelColumn col({"Colour", "Stops", "Vivid", "Primal", "Wild", "Sacred"});
+            col.RowNoWidth("Colour");
+            Swatch("##wispRouteColour", cfg.WispRouteColor);
+            SliderIntRow(col, "Stops", "##wispStops", &cfg.WispRouteStops, 2, 48);
+            ImGui::TextDisabled("Weight of each kind (0 leaves it out)");
+            for (size_t i = 0; i < 4; ++i) {
+                char id[32];
+                std::snprintf(id, sizeof(id), "##wispWeight%zu", i);
+                SliderFloatRow(col, kWeights[i], id, &cfg.WispRouteWeights[i], 0.f, 5.f, "%.1f");
+            }
+            ImGui::EndDisabled();
+        });
         ImGui::EndDisabled();
-        ImGui::PopID();
     });
 
     Card("##mWeights", ICON_FA_SCALE_BALANCED, "Rune weights here",
@@ -141,22 +186,6 @@ inline void DrawMechanicsTab(RadarData::RadarConfig& cfg, RadarData::IconTables&
             }
             ImGui::PopID();
         }
-    });
-
-    Card("##mWisps", ICON_FA_WIND, "Azmeri wisps",
-         "Wisp deposits in the Wildwood and Flotsam. The harvest route is on the PathFinder tab.", [&] {
-        Check("Size the markers by deposit", "wispScale", &cfg.ScaleWispsBySize,
-              "Large deposits 100%, medium 85%, small 70%.");
-        Check("Wisp counter window", "wispCounter", &cfg.ShowWispCounter, "How many deposits of each kind the area has.");
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!cfg.ShowWispCounter);
-        Check("Locked", "wispCounterLocked", &cfg.WispCounterLocked,
-              "Unlocked: drag the window by its title bar to where you want it.\n"
-              "Locked: it stays put, has no title bar, and clicks go through it to the game.");
-        ImGui::EndDisabled();
-        Check("Find far deposits", "wispFar", &cfg.ScanFarWisps,
-              "Also read sleeping entities so every deposit of the area shows. Costly: the game then\n"
-              "reports every sleeping entity of the map, so leave it off if frames get slow.");
     });
 }
 

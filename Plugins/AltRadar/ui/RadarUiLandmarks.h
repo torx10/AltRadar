@@ -123,19 +123,16 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
     ImGui::PushID(areaKey.c_str());
     const ImGuiTableFlags tblFlags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg
                                      | ImGuiTableFlags_SizingStretchProp;
-    if (!ImGui::BeginTable("poi", 9, tblFlags)) {
+    if (!ImGui::BeginTable("poi", 6, tblFlags)) {
         ImGui::PopID();
         ImGui::PopStyleVar();
         return;
     }
-    // Name and game path share what is left (a clipped path shows whole in its tooltip).
+    // The name gets the width; game path, size and count are in its tooltip and the editor.
     const float em = ImGui::GetFontSize(), cell = ImGui::GetFrameHeight();
     ImGui::TableSetupColumn("##on", ImGuiTableColumnFlags_WidthFixed, cell);
     ImGui::TableSetupColumn("##icon", ImGuiTableColumnFlags_WidthFixed, em * 1.6f);
     ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1.f);
-    ImGui::TableSetupColumn("Game path", ImGuiTableColumnFlags_WidthStretch, 1.4f);
-    ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, em * 2.2f);
-    ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, em * 2.8f);
     ImGui::TableSetupColumn("Draw path", ImGuiTableColumnFlags_WidthFixed, std::max(cell, ImGui::CalcTextSize("Draw path").x));
     ImGui::TableSetupColumn("##edit", ImGuiTableColumnFlags_WidthFixed, cell);
     ImGui::TableSetupColumn("##del", ImGuiTableColumnFlags_WidthFixed, cell);
@@ -168,19 +165,12 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
         } else {
             ImGui::TextUnformatted(t.name.c_str());
         }
-        if (t.category == "User") PluginUi::Tip("A landmark you added");
+        {
+            char details[64];
+            std::snprintf(details, sizeof(details), "\nIcon size %.0f, %d per area", t.iconSize, t.expectedCount);
+            PluginUi::Tip(((t.category == "User" ? "A landmark you added\n" : "") + t.path + details).c_str());
+        }
         ImGui::TableSetColumnIndex(3);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("%s", t.path.c_str());
-        PluginUi::Tip(t.path.c_str());
-        ImGui::TableSetColumnIndex(4);
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("%.0f", t.iconSize);
-        ImGui::TableSetColumnIndex(5);
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("%d", t.expectedCount);
-        PluginUi::Tip("How many of it an area has");
-        ImGui::TableSetColumnIndex(6);
         ImGui::PushID(static_cast<int>(idx));
         {
             const PluginUi::Palette pal = PluginUi::Colors();
@@ -195,7 +185,7 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
                                      : "Off: click to have the PathFinder lead you here.");
         }
         ImGui::PopID();
-        ImGui::TableSetColumnIndex(7);
+        ImGui::TableSetColumnIndex(4);
         ImGui::PushID(static_cast<int>(idx * 2));
         PushPoiActionButtonStyle();
         CenterCursorForCell(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
@@ -209,7 +199,7 @@ inline void DrawTargetIndicesTable(RadarData::TargetDatabase& db,
         }
         PopPoiActionButtonStyle();
         ImGui::PopID();
-        ImGui::TableSetColumnIndex(8);
+        ImGui::TableSetColumnIndex(5);
         ImGui::PushID(static_cast<int>(idx * 2 + 1));
         PushPoiActionButtonStyle();
         CenterCursorForCell(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());

@@ -1,14 +1,14 @@
 #pragma once
 
-// General tab: display, the radar's look, presets, Restore defaults and the Diagnostics card
-// (diagnostic report, frame times, quest log reader with its memory compare, game panels).
+// Setup tab: hotkeys, presets, resets and the Diagnostics card (diagnostic report, frame times,
+// quest log reader with its memory compare, game panels).
 
 #include "data/ActionChecks.h"
 #include "data/OffsetChecks.h"
 #include "data/OffsetFinder.h"
 #include "data/OffsetLibrary.h"
 #include "ui/RadarUiHotkeys.h"
-#include "ui/RadarUiMechanics.h"
+#include "ui/RadarUiLeagues.h"
 
 #include <chrono>
 #include <cstdint>
@@ -354,7 +354,7 @@ inline void DrawQuestLogDiagnostics(RadarData::RadarConfig& cfg, RadarRender::Ra
 }
 
 // ---------------------------------------------------------------------------
-// Diagnostics (General tab, last card): frame times, the quest log reader, game panels.
+// Diagnostics (Setup tab, last card): frame times, the quest log reader, game panels.
 // ---------------------------------------------------------------------------
 inline void DrawPerfDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
                                 const PluginSDK::Snapshot& snap) {
@@ -411,7 +411,7 @@ inline void DrawPanelDiagnostics(RadarData::RadarConfig& cfg, RadarRender::Radar
     if (!cfg.EnableUiBlockerDetection) StatusPill("Off", ToU32(Colors().TextDisabled));
     else if (blocker.active) StatusPill(blocker.match.ruleName.empty() ? "Yes" : blocker.match.ruleName.c_str(), ToU32(Colors().Warning));
     else StatusPill("No", ToU32(Colors().Success));
-    Tip("Off: General > Hide the radar > Behind large game panels.");
+    Tip("Off: Map > Hide the radar > Behind large game panels.");
 
     if (Disclosure("Built-in panels", "blockerRules")) {
         Hint("How each built-in panel was found. After a game patch, \"moved\" means AltRadar found it a few "
@@ -1314,165 +1314,90 @@ inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
 }
 
 // ---------------------------------------------------------------------------
-// General tab
-// ---------------------------------------------------------------------------
-inline void DrawGeneralTab(RadarData::RadarConfig& cfg, UiState& ui, RadarRender::RadarOverlay& overlay,
-                           PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
+// Setup tab: hotkeys, presets, resets and the diagnostics.
+inline void DrawSetupTab(RadarData::RadarConfig& cfg, UiState& ui, RadarRender::RadarOverlay& overlay,
+                         PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
     using namespace PluginUi;
-    const Palette pal = Colors();
-
-    Card("##gRadar", ICON_FA_SATELLITE_DISH, "Radar", nullptr, [&] {
-        Check("Show the radar", "overlayEnabled", &cfg.OverlayEnabled,
-              "AltRadar's markers, terrain and paths on the minimap and the large map.");
-        ImGui::SameLine();
-        StatusPill(AltRadar::kVersionLabel, ToU32(pal.TextSecondary));
-        ImGui::BeginDisabled(!cfg.OverlayEnabled);
-        Check("Enemies on the minimap", "miniEnemies", &cfg.DrawMiniMapEntities,
-              "Off: monsters show on the large map only.");
-        ImGui::EndDisabled();
-    });
-
-    Card("##gHide", ICON_FA_EYE_SLASH, "Hide the radar", "When the radar steps out of the way.", [&] {
-        Check("In towns and hideouts", "hideTown", &cfg.DrawWhenNotInHideoutOrTown);
-        Check("While the game is paused", "hidePause", &cfg.DrawWhenNotPaused);
-        Check("While the game is in the background", "hideAltTab", &cfg.HideWhenNotForeground,
-              "Alt-tabbed or minimised.");
-        Check("Behind large game panels", "hidePanels", &cfg.EnableUiBlockerDetection,
-              "The atlas and other full-screen panels that cover the map.");
-    });
-
-    Card("##gTerrain", ICON_FA_MOUNTAIN, "Terrain", "The walkable ground of the area, drawn under the markers.", [&] {
-        Check("Draw the terrain", "terrain", &cfg.DrawWalkableMap);
-        ImGui::BeginDisabled(!cfg.DrawWalkableMap);
-        const bool solid = cfg.TerrainStyle != RadarData::TerrainRenderStyle::DotMatrix;
-        const bool dots = cfg.TerrainStyle != RadarData::TerrainRenderStyle::Texture;
-        const LabelColumn col({"Style", "Fill colour", "Dot colour", "Dot spacing", "Dot size", "Edge thickness"});
-        col.Row("Style");
-        int style = static_cast<int>(cfg.TerrainStyle);
-        if (Combo("##terrainStyle", style, {"Solid", "Dots", "Solid and dots"}))
-            cfg.TerrainStyle = static_cast<RadarData::TerrainRenderStyle>(style);
-        ImGui::BeginDisabled(!solid);
-        col.RowNoWidth("Fill colour");
-        Swatch("##fillColour", cfg.TextureInteriorColor);
-        ImGui::EndDisabled();
-        ImGui::BeginDisabled(!dots);
-        col.RowNoWidth("Dot colour");
-        Swatch("##dotColour", cfg.DotMatrixFillColor);
-        SliderIntRow(col, "Dot spacing", "##dotStep", &cfg.DotCellStep, 1, 16, "%d cells", "Grid cells between dots.");
-        SliderFloatRow(col, "Dot size", "##dotSize", &cfg.DotSize, 0.5f, 6.f, "%.1f");
-        ImGui::EndDisabled();
-        Check("Wall edges", "wallEdges", &cfg.ShowBoundaryEdges, "A line where the walkable ground ends.");
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!cfg.ShowBoundaryEdges);
-        Swatch("##edgeColour", cfg.TextureWallEdgeColor);
-        cfg.WalkableMapBorderThickness = RadarData::SanitizeBoundaryEdgeThickness(cfg.WalkableMapBorderThickness);
-        SliderIntRow(col, "Edge thickness", "##edgeThickness", &cfg.WalkableMapBorderThickness, 1, 3, "%d px");
-        ImGui::EndDisabled();
-        ImGui::EndDisabled();
-    });
-
-    Card("##gPlayers", ICON_FA_USERS, "Player names", nullptr, [&] {
-        Check("Show player names", "playerNames", &cfg.ShowPlayerNames, "Names over the other players on the maps.");
-        ImGui::BeginDisabled(!cfg.ShowPlayerNames);
-        const LabelColumn col({"Show", "Text size"});
-        col.Row("Show");
-        Combo("##playerNameStyle", cfg.PlayerNameStyle, {"Character name", "The word \"Player\""});
-        SliderFloatRow(col, "Text size", "##playerNameScale", &cfg.PlayerNameTextScale, 0.5f, 3.f, "%.1fx");
-        Check("Include yourself", "playerNameSelf", &cfg.PlayerNameIncludeSelf);
-        ImGui::EndDisabled();
-    });
-
-    Card("##gPerf", ICON_FA_GAUGE_HIGH, "Performance",
-         "Lower these if frames get slow: POE2Fixer turns a plugin off when its frame stays over 50 ms.\n"
-         "General > Diagnostics > Frame times shows how long the radar takes.", [&] {
-        Check("Only entities near you", "networkBubble", &cfg.HideOutsideNetworkBubble,
-              "Skip entities outside the game's network bubble (the ones the server is not updating).");
-        const LabelColumn col({"Most markers", "Refresh every"});
-        SliderIntRow(col, "Most markers", "##maxEntities", &cfg.MaxEntitiesDrawn, 64, 2048, "%d",
-                     "The most monster and chest markers drawn at once.");
-        SliderIntRow(col, "Refresh every", "##entityInterval", &cfg.EntityUpdateIntervalMs, 0, 250, "%d ms",
-                     "How often markers are updated. Higher is cheaper; 33 ms is 30 times a second.");
-    });
-
-    DrawHotkeysCard(cfg, ui);
-
-    Card("##gPresets", ICON_FA_FLOPPY_DISK, "Presets",
-         "Your whole set-up in one file: settings, marker rules and icons, your landmarks and changes\n"
-         "to the built-in ones, room targets and the never-drawn list (not campaign progress).\n"
-         "Keep one per play style, or share the file from the presets folder.", [&] {
-        const auto dir = overlay.pluginDir;
-        const float avail = ImGui::GetContentRegionAvail().x;
-        const char* saveLabel = ICON_FA_FLOPPY_DISK "  Save";
-        ImGui::SetNextItemWidth(avail - ButtonWidth(saveLabel) - ImGui::GetStyle().ItemSpacing.x);
-        InputString("##presetName", "name, e.g. Mapping", ui.presetName);
-        ImGui::SameLine();
-        const bool exists = !RadarData::Presets::SafeName(ui.presetName).empty()
-                            && std::filesystem::exists(RadarData::Presets::PathFor(dir, ui.presetName));
-        ImGui::BeginDisabled(RadarData::Presets::SafeName(ui.presetName).empty());
-        if (exists ? ConfirmButton(saveLabel, "##presetOverwrite", "A preset of that name exists. Replace it?")
-                   : ImGui::Button(saveLabel)) {
-            std::string note;
-            RadarData::Presets::Save(dir, ui.presetName, AltRadar::kVersionLabel, note);
-            ui.presetNote = note;
-        }
-        ImGui::EndDisabled();
-        if (!ui.presetNote.empty()) Hint(ui.presetNote.c_str());
-
-        const auto names = RadarData::Presets::List(dir);
-        if (names.empty()) {
-            Hint("No presets yet.");
-        } else if (ImGui::BeginTable("presets", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthStretch, 1.f);
-            ImGui::TableSetupColumn("##load", ImGuiTableColumnFlags_WidthFixed, ButtonWidth(ICON_FA_UPLOAD "  Load"));
-            ImGui::TableSetupColumn("##del", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
-            for (const auto& name : names) {
-                ImGui::PushID(name.c_str());
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::AlignTextToFramePadding();
-                if (name == RadarData::Presets::kBackupName) ImGui::TextDisabled("%s", name.c_str());
-                else ImGui::TextUnformatted(name.c_str());
-                if (name == RadarData::Presets::kBackupName) Tip("Your set-up as it was before the last load. Load it to undo that load.");
-                ImGui::TableNextColumn();
-                const std::string question = "Load \"" + name + "\"? It replaces your settings, marker rules and landmarks; "
-                                             "the current ones are kept as \"" + RadarData::Presets::kBackupName + "\".";
-                if (ConfirmButton(ICON_FA_UPLOAD "  Load", "##load", question.c_str())) ui.requestLoadPreset = name;
-                ImGui::TableNextColumn();
-                if (DrawTrashButton("##delete", ImVec2())) {
-                    RadarData::Presets::Remove(dir, name);
-                    ui.presetNote = "Deleted \"" + name + "\".";
-                }
-                ImGui::PopID();
+    DrawHotkeysCard(cfg, ui);  // its key rows need the full width
+    TwoColumns("##setupCols", [&] {
+        Card("##gPresets", ICON_FA_FLOPPY_DISK, "Presets",
+             "Your whole set-up in one file: settings, marker rules and icons, your landmarks and changes\n"
+             "to the built-in ones, room targets and the never-drawn list (not campaign progress).\n"
+             "Keep one per play style, or share the file from the presets folder.", [&] {
+            const auto dir = overlay.pluginDir;
+            const float avail = ImGui::GetContentRegionAvail().x;
+            const char* saveLabel = ICON_FA_FLOPPY_DISK "  Save";
+            ImGui::SetNextItemWidth(avail - ButtonWidth(saveLabel) - ImGui::GetStyle().ItemSpacing.x);
+            InputString("##presetName", "name, e.g. Mapping", ui.presetName);
+            ImGui::SameLine();
+            const bool exists = !RadarData::Presets::SafeName(ui.presetName).empty()
+                                && std::filesystem::exists(RadarData::Presets::PathFor(dir, ui.presetName));
+            ImGui::BeginDisabled(RadarData::Presets::SafeName(ui.presetName).empty());
+            if (exists ? ConfirmButton(saveLabel, "##presetOverwrite", "A preset of that name exists. Replace it?")
+                       : ImGui::Button(saveLabel)) {
+                std::string note;
+                RadarData::Presets::Save(dir, ui.presetName, AltRadar::kVersionLabel, note);
+                ui.presetNote = note;
             }
-            ImGui::EndTable();
-        }
-#if defined(_WIN32)
-        if (SubtleButton(ICON_FA_FOLDER_OPEN "  Open the presets folder")) {
-            std::error_code ec;
-            std::filesystem::create_directories(RadarData::Presets::Dir(dir), ec);
-            ShellExecuteW(nullptr, L"open", RadarData::Presets::Dir(dir).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        }
-        Tip("To share a preset, send its file; to use one you were sent, put it in this folder.");
-#endif
-    });
+            ImGui::EndDisabled();
+            if (!ui.presetNote.empty()) Hint(ui.presetNote.c_str());
 
-    Card("##gReset", ICON_FA_ROTATE_LEFT, "Reset", "Each asks before it resets.", [&] {
-        Flow flow;
-        flow.Next(ButtonWidth("All settings"));
-        if (ConfirmButton("All settings", "##resetSettings",
-                          "Put every setting back to its default? Marker rules, landmarks and campaign progress stay.",
-                          "Every option on every tab, but not the marker rules, landmarks or campaign progress."))
-            ui.requestResetSettings = true;
-        flow.Next(ButtonWidth("My landmarks"));
-        if (ConfirmButton("My landmarks", "##resetLandmarks",
-                          "Delete every landmark you picked from the map? The built-in landmarks stay.",
-                          "Deletes the landmarks you added (config/targets/user.json)."))
-            ui.requestResetCustomLandmarks = true;
-        flow.Next(ButtonWidth("Changes to built-in landmarks"));
-        if (ConfirmButton("Changes to built-in landmarks", "##resetOverrides",
-                          "Undo your changes to the built-in landmarks? Landmarks you added stay.",
-                          "Deletes config/targets/overrides.json."))
-            ui.requestResetLandmarkOverrides = true;
+            const auto names = RadarData::Presets::List(dir);
+            if (names.empty()) {
+                Hint("No presets yet.");
+            } else if (ImGui::BeginTable("presets", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthStretch, 1.f);
+                ImGui::TableSetupColumn("##load", ImGuiTableColumnFlags_WidthFixed, ButtonWidth(ICON_FA_UPLOAD "  Load"));
+                ImGui::TableSetupColumn("##del", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
+                for (const auto& name : names) {
+                    ImGui::PushID(name.c_str());
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
+                    if (name == RadarData::Presets::kBackupName) ImGui::TextDisabled("%s", name.c_str());
+                    else ImGui::TextUnformatted(name.c_str());
+                    if (name == RadarData::Presets::kBackupName) Tip("Your set-up as it was before the last load. Load it to undo that load.");
+                    ImGui::TableNextColumn();
+                    const std::string question = "Load \"" + name + "\"? It replaces your settings, marker rules and landmarks; "
+                                                 "the current ones are kept as \"" + RadarData::Presets::kBackupName + "\".";
+                    if (ConfirmButton(ICON_FA_UPLOAD "  Load", "##load", question.c_str())) ui.requestLoadPreset = name;
+                    ImGui::TableNextColumn();
+                    if (DrawTrashButton("##delete", ImVec2())) {
+                        RadarData::Presets::Remove(dir, name);
+                        ui.presetNote = "Deleted \"" + name + "\".";
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+            }
+#if defined(_WIN32)
+            if (SubtleButton(ICON_FA_FOLDER_OPEN "  Open the presets folder")) {
+                std::error_code ec;
+                std::filesystem::create_directories(RadarData::Presets::Dir(dir), ec);
+                ShellExecuteW(nullptr, L"open", RadarData::Presets::Dir(dir).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+            Tip("To share a preset, send its file; to use one you were sent, put it in this folder.");
+#endif
+        });
+    }, [&] {
+        Card("##gReset", ICON_FA_ROTATE_LEFT, "Reset", "Each asks before it resets.", [&] {
+            Flow flow;
+            flow.Next(ButtonWidth("All settings"));
+            if (ConfirmButton("All settings", "##resetSettings",
+                              "Put every setting back to its default? Marker rules, landmarks and campaign progress stay.",
+                              "Every option on every tab, but not the marker rules, landmarks or campaign progress."))
+                ui.requestResetSettings = true;
+            flow.Next(ButtonWidth("My landmarks"));
+            if (ConfirmButton("My landmarks", "##resetLandmarks",
+                              "Delete every landmark you picked from the map? The built-in landmarks stay.",
+                              "Deletes the landmarks you added (config/targets/user.json)."))
+                ui.requestResetCustomLandmarks = true;
+            flow.Next(ButtonWidth("Changes to built-in landmarks"));
+            if (ConfirmButton("Changes to built-in landmarks", "##resetOverrides",
+                              "Undo your changes to the built-in landmarks? Landmarks you added stay.",
+                              "Deletes config/targets/overrides.json."))
+                ui.requestResetLandmarkOverrides = true;
+        });
     });
 
     DrawDiagnostics(cfg, overlay, ctx, snap);

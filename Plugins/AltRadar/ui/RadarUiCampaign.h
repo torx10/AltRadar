@@ -233,7 +233,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
         else StatusPill("Not readable", ToU32(pal.Warning));
         Tip("Not readable: the game changed where it keeps the flags. Game updated: a patch added quest flags\n"
             "AltRadar does not know yet, so none are used until AltRadar is updated. Either way the guide uses\n"
-            "the area you are in. Details: General > Diagnostics > Quest log reader.");
+            "the area you are in. Details: Setup > Diagnostics > Quest log reader.");
     });
     ImGui::EndDisabled();
     if (!cfg.CampaignEnabled) return;
