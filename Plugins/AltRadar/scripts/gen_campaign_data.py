@@ -284,6 +284,94 @@ MISSED_FLAGS = {
     'act4.halls-of-the-dead.ngamahu-s-test-tattoo': 'Tattoo3Used',
 }
 
+# Permanent rewards 1.0 grants as bonus passives (PassiveSkillQuestStaticRewards), by step: the
+# route's text for it and the passives, by the flag their id ends in (QuestFlagRewardPassive<flag>;
+# several: a choice). Their text, and for one passive the flag it is granted by, come from the game,
+# so a patch that changes one changes the guide.
+BONUS_REWARDS = {
+    'act1.clearfell.defeat-beira': ('+10% Cold Resistance', ['CroneDropUsed']),
+    'act1.freythorn.defeat-king-in-mists': ('+30 Spirit', ['SpiritDraught1Used']),
+    'act1.ogham-manor.defeat-candlemass': ('+20 Maximum Life', ['ManorGargoyleUsed']),
+    'act2.valley-of-the-titans.find-medallion-relic-altar-place-both-relics-1-charm-slot-choose-buff':
+        ('+1 Charm Slot + choose buff', ['MedallionSerpentActive', 'MedallionHyenaActive']),
+    'act2.the-spires-of-deshar.interact-with-sisters-of-garukhan-shrine-10-lightning-res':
+        ('+10% Lightning Res', ['KinarhaShrineActivated']),
+    'act3.ziggurat-encampment.hand-orok-poison-to-servi-permanent-choice-artificer-s-orb':
+        ('PERMANENT CHOICE', ['SnakeLadyPotionUsed1', 'SnakeLadyPotionUsed2', 'SnakeLadyPotionUsed3']),
+    'act3.jiquani-s-machinarium.use-flame-core-10-fire-res': ('+10% Fire Res', ['SoulCoreConsumableUsed']),
+    'act3.azak-bog.use-gemrot-skull-30-spirit-uncut-spirit-gem-lv10': ('+30 Spirit', ['SpiritDraught2Used']),
+    'act4.ngakanu.opt-give-shark-fin-to-kaimana': ("Kaom's Lesson or Rakiata's Lesson", ['Act4KaomTotemUsed', 'Act4RakiataTotemUsed']),
+    'act4.eye-of-hinekora.silent-hall-altar-pay-respects-talk-to-navali-5-max-mana': ('+5% Max Mana', ['NavaliCorpseActivated']),
+    'act4.halls-of-the-dead.tawhoa-s-test-tattoo': ('+5% Lightning Resistance', ['Tattoo1_2Used']),
+    'act4.halls-of-the-dead.tasalio-s-test-tattoo': ('+5% Cold Resistance', ['Tattoo2_2Used']),
+    'act4.halls-of-the-dead.ngamahu-s-test-tattoo': ('+5% Fire Resistance', ['Tattoo3_2Used']),
+    'act4.abandoned-prison-frag-matiki.open-chapel-kill-forael-use-goddess-of-justice-flask-choice':
+        ('Flask choice', ['JusticeScaleActive1', 'JusticeScaleActive2']),
+    'act5.act5waterwheel.drink-the-mysterious-vial': ('+5% Maximum Life', ['WaterWheelVial-TitansHeadUsed']),
+    'act5.act5blightedgraveyard.consume-the-gemcrust-skull': ('+40 Spirit', ['GemcrustSkullUsed']),
+}
+
+# The bonus passives' stats as the reward text words them ("+N" and "N%" filled in).
+STAT_TEXT = {
+    'base_cold_damage_resistance_%': '+{}% Cold Resistance',
+    'base_fire_damage_resistance_%': '+{}% Fire Resistance',
+    'base_lightning_damage_resistance_%': '+{}% Lightning Resistance',
+    'base_spirit': '+{} Spirit',
+    'base_maximum_life': '+{} Maximum Life',
+    'maximum_life_+%': '+{}% Maximum Life',
+    'maximum_mana_+%': '+{}% Maximum Mana',
+    'num_charm_slots': '+{} Charm Slot',
+    'charm_charges_gained_+%': '+{}% Charm Charges Gained',
+    'charm_duration_+%': '+{}% Charm Duration',
+    'stun_threshold_+%': '+{}% Stun Threshold',
+    'ailment_threshold_+%': '+{}% Ailment Threshold',
+    'mana_regeneration_rate_+%': '+{}% Mana Regeneration Rate',
+    'global_armour_evasion_energy_shield_+%': '+{}% Global Defences',
+    'armour_%_applies_to_fire_cold_lightning_damage': '{}% of Armour applies to Elemental Damage',
+    'base_deflection_rating_%_of_evasion_rating': '{}% of Evasion Rating as Deflection',
+    'energy_shield_delay_-%': '{}% faster start of Energy Shield Recharge',
+    'flask_life_to_recover_+%': '+{}% Life Flask Recovery',
+    'flask_mana_to_recover_+%': '+{}% Mana Flask Recovery',
+    'additional_dexterity': '+{} Dexterity',
+    'additional_intelligence': '+{} Intelligence',
+    'additional_strength': '+{} Strength',
+}
+
+
+def bonus_passives(csvdir):
+    """The campaign's bonus passives by the flag their id ends in: (name, [stat text])."""
+    rows = lambda name: list(csv.DictReader(open(f'{csvdir}/{name}.csv', encoding='utf-8')))
+    nums = lambda v: [int(x) for x in re.findall(r'\d+', v or '')]
+    stats = [r['Id'] for r in rows('Stats')]
+    passives = rows('PassiveSkills')
+    out = {}
+    for r in rows('PassiveSkillQuestStaticRewards'):
+        if not r['string_32'].startswith('Unlocked in Act'):
+            continue
+        p = passives[int(r['PassiveSkill1'])]
+        ids = nums(p['Stats'])
+        if not ids:  # the heading of a choice ("Venom Draught")
+            continue
+        texts = []
+        for n, i in enumerate(ids):
+            assert stats[i] in STAT_TEXT, f'no wording for the bonus passive stat {stats[i]} ({p["Name"]})'
+            texts.append(STAT_TEXT[stats[i]].format(p[f'Stat{n + 1}Value']))
+        out[p['Id'][len('QuestFlagRewardPassive'):].rstrip('_')] = (p['Name'], texts)
+    return out
+
+
+def bonus_text(passives, flags):
+    """One reward, or a choice of them ("A (+x) or B (+y)"), with what every option gives apart."""
+    options = [passives[f] for f in flags]
+    common = [t for t in options[0][1] if all(t in o[1] for o in options)]
+    if len(options) == 1:
+        return common
+    named = len({name for name, _ in options}) == len(options)
+    choice = [' and '.join(t for t in texts if t not in common) for _, texts in options]
+    choice = [f'{name} ({c})' if named else c for (name, _), c in zip(options, choice)]
+    return common + [' or '.join(choice)]
+
+
 KINDS = {None: 'None', 'Npc': 'Npc', 'QuestObject': 'QuestObject', 'Boss': 'Boss',
          'AreaTransition': 'AreaTransition', 'WaypointIcon': 'Waypoint', 'NonSpatial': 'NonSpatial'}
 
@@ -360,10 +448,10 @@ DROPPED_10 = {'act4.heart-of-the-tribe.unlocks-interludes'}
 
 
 # Permanent rewards on quest-built steps, by (quest, objective): the reward and the flag that says it
-# was taken. The four books are the Interludes' (the same flag rows); Gemcrust Skull and the Molten
-# One's Gift were Interlude rewards too.
+# was taken. The four books are the Interludes' (the same flag rows). The Vial's and the Skull's text
+# comes from their bonus passives (BONUS_REWARDS).
 QUEST_REWARDS = {
-    ('Act5WaterWheel', "Use the Molten One's Gift"): ('+5% Maximum Life', 'WaterWheelVial-TitansHeadUsed'),
+    ('Act5WaterWheel', 'Drink the Mysterious Vial'): ('+5% Maximum Life', 'WaterWheelVial-TitansHeadUsed'),
     ('Act5BlightedGraveyard', 'Consume the Gemcrust Skull'): ('+40 Spirit', 'GemcrustSkullUsed'),
     ('Act5TrarthanGladiator', 'Use the Book of Specialisation'): ('+2 Skill Points', 'CyclopsBoss-InterludePart1SkillBookUsed'),
     ('Act5DenOfPleasure', 'Use the Book of Specialisation'): ('+2 Skill Points', 'DwarvenPipeBoss-InterludePart2SkillBookUsed'),
@@ -375,42 +463,125 @@ QUEST_REWARDS = {
 # while finding a way into Oriana's (in any order; listed as Quest has them).
 QUEST_INSIDE = {q: ('A6Beast', "Find a way to access Oriana's Dream") for q in ('A6Asala', 'A6Doryani', 'A6Tavakai')}
 
+# Where a side quest starts when its first states name no area: the Waterwheel at the Hideaway's
+# well (Act5TownElwynianWellUsed), Thrax's quest with Cedrus summoned in the Plaza of Patrons.
+QUEST_START = {'Act5WaterWheel': 'G5_town', 'Act5TrarthanGladiator': 'G5_5'}
+
+# Side quests another quest's step opens, by that step: Rafe in the Undercroft sends you to the
+# Blighted Crypt and the Den of Pleasure (their map pins wait for his flags, MapPins.QuestFlags1),
+# which is why those areas are levels 58-59.
+QUEST_AFTER = {q: ('Act5UndercroftRafe', 'Ask Rafe about the Forbidden Treasure')
+               for q in ('Act5BlightedGraveyard', 'Act5DenOfPleasure')}
+
+# Quests whose states are not one path, by hand: "The Rat Eater" has a state for every order of
+# Rafe's three topics and three leads. (objective, area, flags that mark it done.)
+QUEST_STEPS = {'Act5UndercroftRafe': [
+    ('Find the Deranged Man', 'G5_12', ['Act5UndercroftRafeSeen']),
+    ('Ask Rafe about the Blighted Crypt', 'G5_12', ['Act5UndercroftRafeCryptTopicDone']),
+    ('Ask Rafe about the Den of Pleasure', 'G5_12', ['Act5UndercroftRafeDenTopicDone']),
+    ('Ask Rafe about the Forbidden Treasure', 'G5_12', ['Act5UndercroftRafeTreasureTopicDone']),
+    ('Locate the Forbidden Treasure in the Cisterns', 'G5_3_1', ['Act5PrisonerSuppliesQuestComplete', 'A5CisternRafeStashLooted']),
+]}
+
+# States 1.0 cannot reach: the Interludes' Titan's head, which the Waterwheel's Mysterious Vial
+# replaced (QuestRewardOffers Act5IceCistern), and the quest's end after it.
+DROPPED_STATES = {('Act5WaterWheel', "Use the Molten One's Gift"), ('Act5WaterWheel', 'Quest Complete', 2)}
+
+
+def side_states(states):
+    """A side quest's states as one path: without a state its own earlier ones rule out (Missing a
+    flag they set: the Waterwheel's "Explore the Cisterns" for who skipped Elwynian), nor the other
+    branch of one that wants a flag missing (Thrax's book from Elwynian once Act 5 is over, instead
+    of from Cedrus).
+
+    shortcut: a state that waits for a flag the next state sets ("Do X" with X missing) would drop
+    that next state; no 1.0 side quest has one (QUEST_STEPS covers Rafe's). Tell the two apart by
+    the flag being set by the quest's own objective if one turns up."""
+    nums = lambda v: set(int(x) for x in re.findall(r'\d+', v or ''))
+    kept, known, other = [], set(), set()
+    for st in states:
+        present, missing = nums(st['FlagsPresent']), nums(st['FlagsMissing'])
+        if missing & known or present & other:
+            continue
+        kept.append(st)
+        known |= present
+        other |= missing - known
+    return kept
+
+
+def place(route, objectives, at):
+    """Puts a side quest's steps into the route from index `at` on, each where the main story is in
+    its area, before the step that leaves it; a step in an area the main story has done with goes
+    right after the one before. Returns the index after the last."""
+    for o in objectives:
+        area = (o['target']['allowedAreaCodes'] or [''])[0]
+        main = [i for i in range(at, len(route)) if not route[i]['optional'] and area in route[i]['target']['allowedAreaCodes']]
+        if main:
+            last = main[-1]
+            at = last if route[last]['target']['kind'] == 'AreaTransition' else last + 1
+        route[at:at] = [o]
+        at += 1
+    return at
+
 
 def quest_objectives(csvdir, act, flag_names):
     """One act's steps from QuestStates, in the route's objective format: each state's objective in
     order, done when the flags of the state after it are set. Main quests in Quest order; a side
-    quest follows the last main step in the area it starts in. Also the names the objectives give
-    areas the export has no WorldAreas row for yet ("Explore the Plaza of Patrons" in G5_5).
+    quest's steps where the main story is in their area. Also the names the objectives give areas
+    the export has no WorldAreas row for yet ("Explore the Plaza of Patrons" in G5_5).
 
-    shortcut: the order of side quests and the areas without a "Visited-" flag are guessed; replace
-    with a hand-made route (domistae's) once one covers the act."""
+    shortcut: where a side quest starts and what opens it is by hand (QUEST_START, QUEST_AFTER);
+    replace with a hand-made route (domistae's) once one covers the act."""
     rows = lambda name: list(csv.DictReader(open(f'{csvdir}/{name}.csv', encoding='utf-8')))
     nums = lambda v: [int(x) for x in re.findall(r'\d+', v or '')]
-    areas_by_row = {int(a['rownum']): a['Id'] for a in rows('WorldAreas')}
+    world_areas = rows('WorldAreas')
+    areas_by_row = {int(a['rownum']): a['Id'] for a in world_areas}
+    # "Visited-G5_Town" is the flag of G5_town.
+    code = {a['Id'].lower(): a['Id'] for a in world_areas}
+    visited_area = lambda f: code.get(f[len('Visited-'):].lower(), f[len('Visited-'):])
     if not release_campaign(csvdir):
         return [], {}
     quests = [q for q in campaign_quests(csvdir) if q['Act'] == act]
     by_quest = {}
     for st in rows('QuestStates'):
         by_quest.setdefault(st['Quest'], []).append(st)
+    flag_row = {n: r for r, n in flag_names.items()}
     connected = {}
-    for a in rows('WorldAreas'):
+    for a in world_areas:
         connected[a['Id']] = {a['Id']} | {areas_by_row[i] for i in nums(a['Connections']) if i in areas_by_row}
     names, main, side, inside, seen, rewarded = {}, [], [], {}, set(), set()
     # Before its first "Visited-" flag a quest is where the act starts: Act 5 opens on the Harbour.
     first = f'G{act}_1' if f'Visited-G{act}_1' in flag_names.values() else ''
+
+    def new_id(q, text):
+        sid = f'act{act}.{slug(q["Id"])}.{slug(text)}'
+        while sid in seen:
+            sid += '-again'
+        seen.add(sid)
+        return sid
+
     for q in quests:
+        if q['Id'] in QUEST_STEPS:
+            side.append((q['Id'], [dict(id=new_id(q, text), areaName='', text=text, optional=True,
+                                        target=dict(kind='NonSpatial', allowedAreaCodes=[area]), rewards=[],
+                                        doneFlags=done, rewardFlag=None) for text, area, done in QUEST_STEPS[q['Id']]]))
+            continue
         states = sorted(by_quest.get(q['rownum'], []), key=lambda st: -int(st['Order']))
-        out, here = [], first if q['Type'] == '0' else ''
+        text_of = lambda st: ' '.join((st['Message'] or st['Text']).split())
+        states = [st for st in states if (q['Id'], text_of(st)) not in DROPPED_STATES
+                  and (q['Id'], text_of(st), int(st['Order'])) not in DROPPED_STATES]
+        if q['Type'] != '0':
+            states = side_states(states)
+        out, here = [], first if q['Type'] == '0' else QUEST_START.get(q['Id'], '')
         for st, after in zip(states, states[1:]):
             present = [flag_names[i] for i in nums(st['FlagsPresent'])]
             done = [flag_names[i] for i in nums(after['FlagsPresent'])]
             done = [f for f in done if f not in present] or done
-            text = ' '.join((st['Message'] or st['Text']).split())
+            text = text_of(st)
             if not text:
                 continue
-            visited = [f[len('Visited-'):] for f in present if f.startswith('Visited-')]
-            reached = [f[len('Visited-'):] for f in done if f.startswith('Visited-')]
+            visited = [visited_area(f) for f in present if f.startswith('Visited-')]
+            reached = [visited_area(f) for f in done if f.startswith('Visited-')]
             here = visited[0] if visited else here
             m = re.match(r'(Explore|Enter|Locate|Travel to)\s+(the\s+)?(.+?)\.?$', text)
             if m and (visited or reached or here) and int(st['Order']) > 0:
@@ -429,13 +600,9 @@ def quest_objectives(csvdir, act, flag_names):
             if out and out[-1]['text'] == text:  # a count ("Search the Estate for Busts" x4): done at the last
                 out[-1]['doneFlags'] = done[:2]
                 continue
-            sid = f'act{act}.{slug(q["Id"])}.{slug(text)}'
-            while sid in seen:
-                sid += '-again'
-            seen.add(sid)
             reward, reward_flag = QUEST_REWARDS.get((q['Id'], text), (None, None))
             rewarded |= {(q['Id'], text)} if reward else set()
-            out.append(dict(id=sid, areaName='', text=text, optional=q['Type'] != '0', target=target,
+            out.append(dict(id=new_id(q, text), areaName='', text=text, optional=q['Type'] != '0', target=target,
                             rewards=[reward] if reward else ['Quest reward'] if 'reward' in text.lower() else [],
                             doneFlags=done[:2], rewardFlag=reward_flag))
         # A side quest's opening steps, before it names an area, are in the first area it does name.
@@ -447,14 +614,16 @@ def quest_objectives(csvdir, act, flag_names):
             if t.get('destinationAreaCode') in t['allowedAreaCodes']:
                 t['kind'] = 'NonSpatial'
                 del t['destinationAreaCode']
-        if not start.startswith('G'):  # a league's quest ("The Rat Eater" in a Conquerors area)
+        if not start.startswith('G'):  # a league's quest (Conquerors areas)
             continue
         if q['Id'] in QUEST_INSIDE:
             inside[q['Id']] = out
+        elif q['Type'] == '0':
+            main.append(out)
         else:
-            (main if q['Type'] == '0' else side).append(out)
+            side.append((q['Id'], out))
     route = [o for objectives in main for o in objectives]
-    after = {}  # where the next quest inside the same objective goes
+    after = {}  # where the next quest inside, or opened by, the same objective goes
     for qid, (host, text) in QUEST_INSIDE.items():
         if qid in inside:
             at = after.get((host, text))
@@ -462,18 +631,34 @@ def quest_objectives(csvdir, act, flag_names):
                 at = next(i for i, o in enumerate(route) if o['id'].split('.')[1] == slug(host) and o['text'] == text)
             route[at + 1:at + 1] = inside[qid]
             after[(host, text)] = at + len(inside[qid])
-    # A side quest follows the last main step in its area, or else in an area next to it (the Grand
-    # Arena's quest follows the Plaza of Patrons).
-    for objectives in side:
-        start = next((o['target']['allowedAreaCodes'][0] for o in objectives if o['target']['allowedAreaCodes']), '')
-        at = max((i for i, o in enumerate(route) if start in o['target']['allowedAreaCodes']), default=None)
-        if at is None:
-            near = connected.get(start, set())
-            at = max((i for i, o in enumerate(route) if not o['optional'] and near & set(o['target']['allowedAreaCodes'])),
-                     default=len(route) - 1)
-        route[at + 1:at + 1] = objectives
+    # A side step the main story already has (the Waterwheel's "Enter the Cisterns") is left out.
+    main_done = {tuple(o['doneFlags']) for o in route}
+    side = [(qid, [o for o in out if tuple(o['doneFlags']) not in main_done]) for qid, out in side]
+    # Quests another one opens go after it.
+    for qid, objectives in sorted(side, key=lambda s: s[0] in QUEST_AFTER):
+        if not objectives:
+            continue
+        if qid in QUEST_AFTER:
+            host, text = QUEST_AFTER[qid]
+            at = after.get((host, text))
+            if at is None:
+                at = next(i for i, o in enumerate(route) if o['id'].split('.')[1] == slug(host) and o['text'] == text) + 1
+        else:
+            # From the main story's first step in the quest's first area, or (an area off the main
+            # story: the Grand Arena) its last step in an area next to it.
+            start = objectives[0]['target']['allowedAreaCodes'][0]
+            at = next((i for i, o in enumerate(route) if not o['optional'] and start in o['target']['allowedAreaCodes']), None)
+            if at is None:
+                near = connected.get(start, set())
+                at = max((i for i, o in enumerate(route) if not o['optional'] and near & set(o['target']['allowedAreaCodes'])),
+                         default=len(route) - 1) + 1
+        end = place(route, objectives, at)
+        if qid in QUEST_AFTER:
+            after[QUEST_AFTER[qid]] = end
     missing = {k for k in QUEST_REWARDS if k[0] in {q['Id'] for q in quests}} - rewarded
     assert not missing, f'quest rewards with no objective: {sorted(missing)}'
+    unknown = {f for steps in QUEST_STEPS.values() for _, _, done in steps for f in done} - set(flag_row)
+    assert not unknown, f'hand-made steps with unknown flags: {sorted(unknown)}'
     return route, names
 
 
@@ -544,10 +729,20 @@ def main(objdir, csvdir, dst, domistae):
         objectives, names = quest_objectives(csvdir, act, flag_names)
         chapters.append((index, objectives))
         quest_names.update(names)
+    passives = bonus_passives(csvdir) if release else {}
+    bonus_used = set()
     for index, objectives in chapters:
         if index in QUEST_ROUTE_ACTS:
             previous = ''  # a new act starts nowhere the last one ended
         for o in objectives:
+            if o['id'] in BONUS_REWARDS and passives:
+                was, flags = BONUS_REWARDS[o['id']]
+                assert was in o['rewards'], (o['id'], was, o['rewards'])
+                at = o['rewards'].index(was)
+                o['rewards'][at:at + 1] = bonus_text(passives, flags)
+                if len(flags) == 1:
+                    o['rewardFlag'] = o.get('rewardFlag') or flags[0]
+                bonus_used |= set(flags)
             t = o.get('target') or {}
             area = ((t.get('allowedAreaCodes') or ['']) or [''])[0]
             if not area:
@@ -583,6 +778,9 @@ def main(objdir, csvdir, dst, domistae):
                 missed_flag=flag_row[MISSED_FLAGS[o['id']]] if o['id'] in MISSED_FLAGS else -1))
 
     assert not stale, f'0.5.5 changes for steps the objectives no longer have: {sorted(stale)}'
+    # The other tattoo of each trial is the choice not made (MISSED_FLAGS).
+    unused = set(passives) - bonus_used - set(MISSED_FLAGS.values())
+    assert not unused, f'bonus passives no step gives: {sorted(unused)}'
 
     # Each zone's visual cue, by its name on the act page (a zone visited twice has it once).
     tips = {}

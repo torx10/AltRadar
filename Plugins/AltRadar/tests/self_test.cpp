@@ -1860,13 +1860,32 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             Progress oriath;
             assert(TickFlagged(oriath, [&](int row) { return row == kSteps[odyg].doneFlags[0]; }));
             assert(Done(oriath, odyg) && Done(oriath, harbour) && !Done(oriath, odyg + 2));
-            // A side quest is skippable apart from its rewards, and follows the main story next to
-            // it: the Grand Arena's after the way into the Eternal Pantheon from the Plaza of Patrons.
+            // A side quest is skippable apart from its rewards, and is done before the main story
+            // leaves its area: the Grand Arena's before the way from the Plaza into the Eternal
+            // Pantheon, and Dear Veronica's last talk is the Arena's, not the after-Act-5 one.
             const size_t thrax = idx("act5.act5trarthangladiator.defeat-thrax-cyclops-of-trarthus");
             const size_t book = idx("act5.act5trarthangladiator.use-the-book-of-specialisation");
             assert(kSteps[thrax].priority == Priority::Skippable && kSteps[book].priority == Priority::Useful);
-            assert(thrax > idx("act5.act5siegeoforiath.enter-the-eternal-pantheon"));
+            assert(thrax < idx("act5.act5siegeoforiath.enter-the-eternal-pantheon"));
             assert(kSteps[book].rewardFlag == static_cast<int>(RadarQuest::FlagRow("CyclopsBoss-InterludePart1SkillBookUsed")));
+            assert(kSteps[idx("act5.act5trarthangladiator.speak-to-cedrus-again")].doneFlags[0]
+                   == static_cast<int>(RadarQuest::FlagRow("Act5GladiatorArenaRewardSeen")));
+            // The Water Wheel starts at the Hideaway well, before the Slums; its vial is the life.
+            const size_t elwynian = idx("act5.act5waterwheel.speak-to-elwynian");
+            assert(std::string_view(kSteps[elwynian].area) == "G5_town");
+            assert(elwynian < idx("act5.act5siegeoforiath.enter-the-slums-of-theopolis"));
+            const auto& vial = kSteps[idx("act5.act5waterwheel.drink-the-mysterious-vial")];
+            assert(std::string_view(vial.rewards) == "+5% Maximum Life"
+                   && vial.rewardFlag == static_cast<int>(RadarQuest::FlagRow("WaterWheelVial-TitansHeadUsed")));
+            // Rafe in the Undercroft gives the Den and the Crypt, all before the Cradle.
+            const size_t rafe = idx("act5.act5undercroftrafe.find-the-deranged-man");
+            const size_t den = idx("act5.act5denofpleasure.locate-the-den-of-pleasure");
+            const size_t crypt = idx("act5.act5blightedgraveyard.travel-to-the-blighted-crypt");
+            assert(rafe < den && den < crypt && crypt < idx("act5.act5siegeoforiath.enter-the-cradle-of-the-nine"));
+            // Rewards are the game's bonus passives, each with the flag of its own passive.
+            assert(kSteps[idx("act1.clearfell.defeat-beira")].rewardFlag == static_cast<int>(RadarQuest::FlagRow("CroneDropUsed")));
+            assert(kSteps[idx("act1.freythorn.defeat-king-in-mists")].rewardFlag
+                   == static_cast<int>(RadarQuest::FlagRow("SpiritDraught1Used")));
             // A count is one step; Act 6's Dreams are freed while finding a way into Oriana's.
             assert(std::count_if(std::begin(kSteps), std::end(kSteps), [](const auto& s) {
                        return std::string_view(s.text) == "Search the Estate for Busts"; }) == 1);
@@ -1946,6 +1965,8 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(AddPermanent("2nd Ascendancy", t) && AddPermanent("2nd Ascendancy", t) && t.AscendancyCount() == 1);
         assert(AddPermanent("+1 Charm Slot + choose buff", t) && t.charmSlots == 1);
         assert(!AddPermanent("Support Gem Lv1, Artificer's Orb", t) && !AddPermanent("", t));
+        // A choice is none of its options.
+        assert(!AddPermanent("+25% Stun Threshold or +25% Mana Regeneration Rate", t));
         RewardTotals got, everything;
         SumRewards(Progress{}, -1, got, everything);
         assert(got.QuestPoints() == 0 && everything.QuestPoints() == 24);  // 4 per act in Acts 1-4, 8 in Acts 5-6
@@ -1962,10 +1983,11 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         {
             const int crowbell = kSteps[idx("act1.hunting-grounds.defeat-crowbell")].rewardFlag;
             const int trial1 = kSteps[idx("act2.trial-of-the-sekhemas.1st-ascendancy")].rewardFlag;
-            assert(crowbell >= 0 && trial1 >= 0 && kSteps[idx("act1.freythorn.defeat-king-in-mists")].rewardFlag < 0);
+            const size_t dagger = idx("act3.aggorat.stab-with-dagger-2-skill-points");
+            assert(crowbell >= 0 && trial1 >= 0 && kSteps[dagger].rewardFlag < 0);
             int mapped = 0;
             for (const auto& st : kSteps) mapped += st.rewardFlag >= 0;
-            assert(mapped == 17);  // 6 of them in Acts 5-6
+            assert(mapped == 24);  // 6 of them in Acts 5-6
             const std::set<int> set = {crowbell, trial1};
             const std::function<bool(int)> flagged = [&](int row) { return set.count(row) > 0; };
             RewardTotals flagGot, flagAll;
@@ -1973,7 +1995,12 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             assert(flagGot.QuestPoints() == 2 && flagGot.AscendancyCount() == 1 && flagGot.spirit == 0);
             RewardTotals act1Got, act1All;
             SumRewards(act1Done, 0, act1Got, act1All, [](int) { return false; });
-            assert(act1Got.QuestPoints() == 0 && act1Got.spirit == 30 && act1Got.life == 20);  // books unused; no flag for those
+            assert(act1Got.QuestPoints() == 0 && act1Got.spirit == 0 && act1Got.life == 0);  // every Act 1 reward has its flag
+            Progress daggerDone;
+            daggerDone.ticked.push_back(kSteps[dagger].id);
+            RewardTotals stepGot, stepAll;
+            SumRewards(daggerDone, 2, stepGot, stepAll, [](int) { return false; });
+            assert(stepGot.QuestPoints() == 2);  // no flag of its own: by step
             RewardTotals noLogGot, noLogAll;
             SumRewards(act1Done, 0, noLogGot, noLogAll);  // no quest log: by step, as before
             assert(noLogGot.QuestPoints() == 4);

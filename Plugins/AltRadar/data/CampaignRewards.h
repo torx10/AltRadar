@@ -51,7 +51,8 @@ inline bool AddPermanent(std::string_view rewards, RewardTotals& t) {
             any = true;
             continue;
         }
-        if (part.empty() || part[0] != '+') continue;
+        // A choice ("+25% Stun Threshold or +25% Mana Regeneration Rate") is none of its options.
+        if (part.empty() || part[0] != '+' || has(" or ")) continue;
         char* end = nullptr;
         const long n = std::strtol(part.c_str() + 1, &end, 10);
         if (n <= 0) continue;

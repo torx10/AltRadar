@@ -12,7 +12,8 @@ import { SCHEMA_URL, SCHEMA_VERSION, ValidFor } from 'pathofexile-dat-schema';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
-const TABLES = ['Quest', 'QuestStates', 'QuestFlags', 'WorldAreas', 'NPCs', 'MapPins'];
+const TABLES = ['Quest', 'QuestStates', 'QuestFlags', 'WorldAreas', 'NPCs', 'MapPins',
+    'PassiveSkillQuestStaticRewards', 'PassiveSkills', 'Stats'];
 const [source, outDir] = process.argv.slice(2);
 if (!source || !outDir) {
     console.error('usage: node export_game_data.mjs <patch version | game folder> <out dir>');

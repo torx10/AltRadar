@@ -32,7 +32,7 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | [syrairc/ExileCampaigns1](https://github.com/syrairc/ExileCampaigns1) | No licence file | Idea: count passive skill points from the quests' "reward book used" flags (it does so for PoE1; the PoE2 flags are our own, from QuestFlags) | `scripts/gen_campaign_data.py`, `data/CampaignRewards.h` |
 | [SnosMe/poe-dat-viewer](https://github.com/SnosMe/poe-dat-viewer) `pathofexile-dat` (npm) | MIT | Reads the game's bundles and tables; a dev tool, not shipped | `scripts/export_game_data.mjs` |
 | [poe-tool-dev/dat-schema](https://github.com/poe-tool-dev/dat-schema) | MIT | The tables' column layout, read by the exporter | `scripts/export_game_data.mjs` |
-| PoE2 1.0 game tables (`Quest`, `QuestStates`, `QuestFlags`, `WorldAreas`, `NPCs`, `MapPins`), exported by `scripts/export_game_data.mjs` | Game data © Grinding Gear Games | Since 1.0 in place of repoe-fork/dat-export's copies; Acts 5-6 are built from the quest objectives | `data/QuestData.h`, `data/CampaignData.h` |
+| PoE2 1.0 game tables (`Quest`, `QuestStates`, `QuestFlags`, `WorldAreas`, `NPCs`, `MapPins`, `PassiveSkillQuestStaticRewards`, `PassiveSkills`, `Stats`), exported by `scripts/export_game_data.mjs` | Game data © Grinding Gear Games | Since 1.0 in place of repoe-fork/dat-export's copies; Acts 5-6 are built from the quest objectives, and permanent rewards are the game's bonus passives | `data/QuestData.h`, `data/CampaignData.h` |
 | [POEFixer/FixerWiki](https://github.com/POEFixer/FixerWiki) | No licence file | Feature reference for the official Radar | — |
 
 ## Other campaign and quest projects (not used)
