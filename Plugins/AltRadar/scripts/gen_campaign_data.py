@@ -24,6 +24,18 @@ CHAPTERS = ['act1', 'act2', 'act3', 'act4', 'interludes']
 # the game itself requires before "Travel East". Candlemass is left out: two Ogham Manor boss flags
 # exist and which is his is not known.
 DONE_FLAGS = {
+    # Talk and pick-up steps: the flag the next QuestStates step needs, i.e. the one this step sets.
+    'act1.riverbank.speak-wounded-man': ['SamuelDyingWords'],
+    'act1.grelwood.summon-and-speak-una': ['UnaTreeQuestGiveSeen'],
+    'act1.clearfell-town.collect-runed-spikes': ['TreeOfSoulsRunesTakenFromRenly'],
+    'act1.grelwood.activate-runic-seals': ['TreeOfSoulsMentorReleased'],
+    'act1.grelwood.speak-una-after-seals': ['TreeOfSoulsReturnToUnaInClearfell'],
+    'act1.clearfell-town.speak-una-after-seals': ['UnaHoodedOneInjuredGoToGrimTangle'],
+    'act1.cemetery.speak-lachlann': ['BitterGuyQuestReceived'],
+    'act1.cemetery.open-memorial-gate': ['GraveyardKeysUsed'],
+    'act1.clearfell-town.speak-finn': ['CanopyQuestReceived'],
+    'act1.ogham-village.collect-smithing-tools': ['CraftingBenchToolsHeld'],
+    'act1.ogham-village.free-leitis': ['ExecutionerFemaleNPCReturnToClearfell'],
     'act1.riverbank.defeat-bloated-miller': ['MillerDefeated'],
     'act1.clearfell.defeat-beira': ['G1_2UrchinHagBossKilled'],
     'act1.mud-burrow.defeat-devourer': ['G1_3MudBurrowerHeadBossKilled', 'MudBurrowerQuestDefeatedMudBurrower'],

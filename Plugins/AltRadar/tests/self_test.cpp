@@ -1093,9 +1093,10 @@ struct FakeMemory {
 
 static void TestQuestLog() {
     using namespace RadarQuest;
-    const auto& proof = QuestLogReader::proofRows();
-    assert(proof[0] == 11 && FlagRow("EnteredHideout") == 46);  // the export's rows match the game's (immo-poe)
-    assert(proof[1] == 45 * 64 + 54);  // MillerDefeated
+    const auto& proof = QuestLogReader::proofs();
+    assert(FlagRow("CompletedSkillGemTutorial") == 11 && FlagRow("EnteredHideout") == 46);  // the export's rows match the game's (immo-poe)
+    assert(proof.size() == 2 && proof[0] == std::vector<uint32_t>{45 * 64 + 9});  // Visited-G1_1
+    assert((proof[1] == std::vector<uint32_t>{11, 45 * 64 + 54}));               // MillerDefeated
     const uint64_t tutorials = (1ull << 11) | (1ull << 22) | (1ull << 46);
     const std::pair<uint8_t, uint64_t> millerRec{45, 1ull << 54};
     const ChainOffsets expected;
@@ -1107,7 +1108,7 @@ static void TestQuestLog() {
     mem.Chain(expected, {{0, tutorials}, {0x1B, 1ull << 3}, millerRec});
     FlagRead r = ReadFlags(reader(mem), 0x100000, expected, known);
     assert(r.status == ReadStatus::Ok && r.records == 3 && r.hops.size() == 7);
-    assert((r.rows == std::vector<uint32_t>{11, 22, 46, 0x1B * 64 + 3, proof[1]}));
+    assert((r.rows == std::vector<uint32_t>{11, 22, 46, 0x1B * 64 + 3, 45 * 64 + 54}));
     ChainOffsets found;
     assert(FindFlags(reader(mem), 0x100000, expected, known, proof, found).status == ReadStatus::Ok && found == expected);
 
@@ -1149,10 +1150,33 @@ static void TestQuestLog() {
         assert(patchedLog.Get().last.status == ReadStatus::NewerGame && !patchedLog.Get().any && !patchedLog.Has(11));
         assert(patchedLog.Get().offsets == shifted);
     }
-    // Without MillerDefeated (rows moved, or a character before the first boss) nothing is used.
+    // Without a proof group (rows moved, or not the flag set) nothing is used.
     FakeMemory noMiller;
     noMiller.Chain(expected, {{0, tutorials}});
     assert(Proven(ReadFlags(reader(noMiller), 0x100000, expected, known), proof).status == ReadStatus::BadRecords);
+    // A new character still in The Riverbank, before any tutorial or boss: Visited-G1_1 proves it.
+    const uint32_t samuel = FlagRow("SamuelDyingWords");
+    FakeMemory fresh;
+    fresh.Chain(expected, {{static_cast<uint8_t>(samuel / 64), 1ull << (samuel % 64)}, {45, 1ull << 9}});  // 43 before 45
+    assert(Proven(ReadFlags(reader(fresh), 0x100000, expected, known), proof).status == ReadStatus::Ok);
+
+    // A patch grows QuestFlagOwner, QuestFlagSet and the records' object at once (two or more hops
+    // move): the one-hop search misses, the tail search finds it.
+    {
+        ChainOffsets tail = expected;
+        tail.flagOwner += 0x10;
+        tail.flagSet += 0x40;
+        tail.records += 0x18;
+        FakeMemory grown;
+        grown.Chain(tail, {{45, 1ull << 9}});
+        ChainOffsets at;
+        assert(FindFlags(reader(grown), 0x100000, expected, known, proof, at).status == ReadStatus::Ok && at == tail);
+        // The same layout without a proof flag: refused, and the failure names where the list is.
+        FakeMemory unproven;
+        unproven.Chain(tail, {{3, 0xFF}});
+        const FlagRead miss = FindFlags(reader(unproven), 0x100000, expected, known, proof, at);
+        assert(miss.status != ReadStatus::Ok && miss.why.find("owner +0x70, set +0x1C8, records +0x260") != std::string::npos);
+    }
 
     // A patch moved ServerData by 8: found, and reported as corrected.
     ChainOffsets moved = expected;
@@ -2311,6 +2335,12 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             Progress landed;
             Advance(landed, in({"G5_1"}));
             assert(Current(landed, all, 1, "G5_1") == static_cast<int>(harbour));
+            // Talking to the Wounded Man sets SamuelDyingWords: a character started after it is past it.
+            const size_t wounded = idx("act1.riverbank.speak-wounded-man");
+            const int samuel = static_cast<int>(RadarQuest::FlagRow("SamuelDyingWords"));
+            Progress started;
+            assert(kSteps[wounded].doneFlags[0] == samuel);
+            assert(TickFlagged(started, [&](int row) { return row == samuel; }) && Done(started, wounded));
             Progress oriath;
             assert(TickFlagged(oriath, [&](int row) { return row == kSteps[odyg].doneFlags[0]; }));
             assert(Done(oriath, odyg) && Done(oriath, harbour) && !Done(oriath, odyg + 2));

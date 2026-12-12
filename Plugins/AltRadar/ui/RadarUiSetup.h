@@ -144,7 +144,7 @@ inline std::string QuestLogReport(const RadarQuest::QuestLogReader::State& st) {
     std::snprintf(line, sizeof(line), "records %zu, flags set %zu, unknown %zu, lost since last read %zu\n", st.last.records,
                   st.rows.size(), st.last.unknownRows, st.cleared);
     out += line;
-    for (const char* id : {"CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
+    for (const char* id : {"Visited-G1_1", "CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
         const uint32_t row = FlagRow(id);
         std::snprintf(line, sizeof(line), "  %s (row %u): %s\n", id, row, HasRow(st.rows, row) ? "set" : "not set");
         out += line;
@@ -216,9 +216,10 @@ inline void DrawQuestLogDiagnostics(RadarData::RadarConfig& cfg, RadarRender::Ra
 
     ImGui::Spacing();
     ImGui::TextDisabled("Check flags");
-    PluginUi::Tip("The two tutorial flags are set on any character past its first skill gem and flask; EnteredHideout\n"
-                  "once you have visited a hideout. Set means the read lines up with the game's flag table.");
-    for (const char* id : {"CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
+    PluginUi::Tip("Visited-G1_1 is set on any character (everyone starts in The Riverbank); the two tutorial flags\n"
+                  "after the first skill gem and flask; EnteredHideout once you have visited a hideout. Set means the\n"
+                  "read lines up with the game's flag table.");
+    for (const char* id : {"Visited-G1_1", "CompletedSkillGemTutorial", "CompletedLifeFlaskTutorial", "EnteredHideout"}) {
         const bool set = overlay.questLog.Has(FlagRow(id));
         ImGui::TextColored(set ? good : pal.TextDisabled, "%s %s", set ? ICON_FA_CHECK : "-", id);
     }
