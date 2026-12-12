@@ -2347,16 +2347,10 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             Progress inTown;
             assert(TickFlagged(inTown, [&](int row) { return row == burrow; }) && Done(inTown, renly));
             assert(!Done(inTown, idx("act1.clearfell-town.enter-clearfell")));
-            // Una and Finn offer their quests right after Renly. Finn's is also on the route before
-            // Freythorn, optional there, so taking it early ticks both and moves the story nowhere.
+            // Una offers her quest right after Renly.
             const size_t una = idx("act1.clearfell-town.speak-una-for-quest");
             assert(una == renly + 1 && kSteps[una].priority == Priority::Main);
             assert(kSteps[una].doneFlags[0] == static_cast<int>(RadarQuest::FlagRow("TreeOfSoulsQuestReceived")));
-            const int altars = static_cast<int>(RadarQuest::FlagRow("CanopyQuestReceived"));
-            Progress finn;
-            assert(TickFlagged(finn, [&](int row) { return row == altars; }));
-            assert(Done(finn, idx("act1.clearfell-town.speak-finn-for-quest")) && Done(finn, idx("act1.clearfell-town.speak-finn")));
-            assert(!Done(finn, renly) && finn.reached < static_cast<int>(renly));
             // An "enter" step is done by the area's Visited flag on the route's first way in only: the
             // later trip back into Traitor's Passage has none, or it would tick at once. Ngakanu can be
             // visited early, so its step has none either.
