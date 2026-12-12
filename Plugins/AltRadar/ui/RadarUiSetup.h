@@ -4,6 +4,7 @@
 // quest log reader with its memory compare, game panels).
 
 #include "data/ActionChecks.h"
+#include "data/UiAutofind.h"
 #include "data/OffsetChecks.h"
 #include "data/OffsetFinder.h"
 #include "data/OffsetLibrary.h"
@@ -1015,6 +1016,39 @@ inline ActionWatchState& UiActionWatch() {
     return state;
 }
 
+// InGameState, which the UI root hangs off: from the quest log's chain, else a fresh read of it.
+inline uintptr_t InGameStateNow(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay) {
+    const auto& hops = overlay.questLog.Get().last.hops;
+    if (hops.size() >= 3) return hops[2];
+    const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+    const auto fresh = RadarQuest::ReadFlags(read, ctx->Memory.GetPatternAddress("Game States"), RadarQuest::ChainOffsets{}, 0).hops;
+    return fresh.size() >= 3 ? fresh[2] : 0;
+}
+
+inline uintptr_t UiRootOf(const RadarQuest::ReadFn& read, uintptr_t inGameState) {
+    return inGameState ? RadarData::OffsetChecks::detail::U64(read, inGameState + RadarData::ActionChecks::detail::LibraryOffset("InGameState", "UI root"))
+                       : 0;
+}
+
+// One autofind run (data/UiAutofind.h): names and rects from the SDK, the map rects from the snapshot.
+inline RadarData::UiAutofind::Result AutofindOffsets(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay) {
+    namespace Auto = RadarData::UiAutofind;
+    if (!ctx || !ctx->Game.IsInGame()) return {};
+    const auto snap = ctx->Game.GetSnapshot();
+    Auto::Sources s;
+    s.read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+    s.name = [ctx](uintptr_t a) { return ctx->Ui.GetControlName(a); };
+    s.rect = [ctx](uintptr_t a, Auto::Rect& r) { return ctx->Ui.ComputeScreenRect(a, r.x, r.y, r.w, r.h); };
+    s.uiRoot = UiRootOf(s.read, InGameStateNow(ctx, overlay));
+    const auto drawn = [](const auto& m) -> std::optional<Auto::Rect> {
+        if (!m.IsVisible || m.SizeX <= 0.f || m.SizeY <= 0.f) return std::nullopt;
+        return Auto::Rect{m.CenterX - m.SizeX * 0.5f, m.CenterY - m.SizeY * 0.5f, m.SizeX, m.SizeY};
+    };
+    s.minimap = drawn(snap.MiniMap);
+    s.largeMap = drawn(snap.LargeMap);
+    return Auto::Run(s);
+}
+
 // The watcher's frame: the anchors, which probe keys went down, then the watcher itself.
 inline void WatchKeys(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay, UiState& ui, const PluginSDK::Snapshot& snap,
                       ActionWatchState& st) {
@@ -1022,20 +1056,15 @@ inline void WatchKeys(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& 
     using namespace RadarData::Hotkeys;
     const auto now = std::chrono::steady_clock::now();
     const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
-    // The UI root hangs off InGameState: from the quest log's chain, else a fresh read of it each second.
-    const auto& hops = overlay.questLog.Get().last.hops;
-    if (hops.size() >= 3) st.inGameState = hops[2];
-    else if (now - st.rootAt > std::chrono::seconds(1)) {
+    // A fresh read of the chain at most once a second when the quest log has none.
+    if (overlay.questLog.Get().last.hops.size() >= 3 || now - st.rootAt > std::chrono::seconds(1)) {
         st.rootAt = now;
-        const auto fresh = RadarQuest::ReadFlags(read, ctx->Memory.GetPatternAddress("Game States"), RadarQuest::ChainOffsets{}, 0).hops;
-        st.inGameState = fresh.size() >= 3 ? fresh[2] : 0;
+        st.inGameState = InGameStateNow(ctx, overlay);
     }
     Act::Anchors anchors;
     anchors.stats = snap.Player.IsValid ? snap.Player.Components.Stats : 0;
     anchors.buffs = snap.Player.IsValid ? snap.Player.Components.Buffs : 0;
-    anchors.uiRoot = st.inGameState ? RadarData::OffsetChecks::detail::U64(
-                                          read, st.inGameState + RadarData::ActionChecks::detail::LibraryOffset("InGameState", "UI root"))
-                                    : 0;
+    anchors.uiRoot = UiRootOf(read, st.inGameState);
     ui.gameKeys.Refresh(now);
     const auto& down = KeyStateSource();
     st.chat.Update(ui.gameKeys.ChatKey(), down);
@@ -1162,6 +1191,18 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
     }
     Tip("Checks the offsets it can against the game's own structure, now. Read-only; best in a busy area.");
     ImGui::SameLine();
+    static RadarData::UiAutofind::Result autofound;
+    if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES "  Autofind offsets")) {
+        try {
+            autofound = AutofindOffsets(ctx, overlay);
+        } catch (...) {
+            autofound = {};
+        }
+    }
+    Tip("Finds the UI root's panels and the map parent's minimap and large map with no key pressed:\n"
+        "each field the UI root points at is matched by the game's own name for that element, and the\n"
+        "minimap by where it is drawn. Open the large map (Tab) first to find it too. Read-only.");
+    ImGui::SameLine();
     auto& watch = UiActionWatch();
     if (ImGui::Checkbox("Watch my keys", &watch.on) && !watch.on) watch.watcher.Reset();
     Tip("While ticked, each time you press one of the game keys below in game, AltRadar reads the\n"
@@ -1174,7 +1215,6 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
     ImGui::SameLine();
     if (SubtleButton(ICON_FA_COPY "  Copy as Markdown")) ImGui::SetClipboardText(Lib::ExportMarkdown(filter).c_str());
     Tip("Copies the rows shown as a Markdown table.");
-    ImGui::SameLine();
     ImGui::TextDisabled("%zu fields: %d agree, %d differ", std::size(Lib::kFields), same, differ);
     const Palette pal = Colors();
     const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY;
@@ -1185,7 +1225,17 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
         for (const auto& [key, o] : checked) passed += o.passed;
         ImGui::TextDisabled("Self-check: %d passed, %d failed", passed, static_cast<int>(checked.size()) - passed);
     }
-    if (!ImGui::BeginTable("offsetLibrary", 8, flags, ImVec2(0.f, 420.f))) return;
+    if (!autofound.rootSlots.empty()) {
+        int found = 0;
+        for (const auto& [key, o] : autofound.outcomes) found += o.passed;
+        ImGui::TextDisabled("Autofind: %d agree, %d moved, from %zu UI root fields", found, static_cast<int>(autofound.outcomes.size()) - found,
+                            autofound.rootSlots.size());
+        ImGui::SameLine();
+        if (SubtleButton(ICON_FA_COPY "  Copy the fields")) ImGui::SetClipboardText(RadarData::UiAutofind::Describe(autofound).c_str());
+        Tip("Copies each UI root field with the game's name for what it holds, to paste back when a\n"
+            "panel was not found: its name tells which row it is.");
+    }
+    if (!ImGui::BeginTable("offsetLibrary", 9, flags, ImVec2(0.f, 420.f))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("Field");
     ImGui::TableSetupColumn("Type");
@@ -1194,6 +1244,7 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
     ImGui::TableSetupColumn("Agree");
     ImGui::TableSetupColumn("Found here");
     ImGui::TableSetupColumn("Self-check");
+    ImGui::TableSetupColumn("Autofind");
     ImGui::TableSetupColumn("Your keys");
     ImGui::TableHeadersRow();
     static const Off::Learned kEmpty;
@@ -1232,7 +1283,7 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
             ImGui::TextUnformatted(Off::DescribePath(it == st.store.paths.end() ? kNoPath : it->second).c_str());
         }
         const std::string key = RadarData::OffsetChecks::Key(f.object, f.field);
-        const RadarData::OffsetChecks::Outcomes* const columns[] = {&checked, &acted};
+        const RadarData::OffsetChecks::Outcomes* const columns[] = {&checked, &autofound.outcomes, &acted};
         for (const auto* outcomes : columns) {
             ImGui::TableNextColumn();
             const auto it = outcomes->find(key);

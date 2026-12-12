@@ -26,6 +26,7 @@
 #include "data/CampaignRewards.h"
 #include "data/OffsetFinder.h"
 #include "data/ActionChecks.h"
+#include "data/UiAutofind.h"
 #include "data/AreaCensus.h"
 #include "data/OffsetChecks.h"
 #include "data/OffsetLibrary.h"
@@ -1963,6 +1964,73 @@ static void TestOffsetChecks() {
 
 // Action checks: your own presses prove an offset that changes on every press and never by
 // itself, and find where a field went when the published offset does not follow.
+// Autofind: UI root fields matched by control name, the minimap by where the SDK draws it.
+static void TestUiAutofind() {
+    namespace Auto = RadarData::UiAutofind;
+    std::map<uintptr_t, std::vector<uint8_t>> mem;
+    const auto put = [&](uintptr_t a, const void* v, size_t n) {
+        auto& m = mem[a & ~uintptr_t(0xFFF)];
+        m.resize(0x1000);
+        std::memcpy(&m[a & 0xFFF], v, n);
+    };
+    const auto p64 = [&](uintptr_t a, uint64_t v) { put(a, &v, 8); };
+    std::map<uintptr_t, std::string> names;
+    std::map<uintptr_t, Auto::Rect> rects;
+    const auto element = [&](uintptr_t e, const char* name, Auto::Rect r = {}) {
+        p64(e + 8, e);
+        names[e] = name;
+        rects[e] = r;
+    };
+    Auto::Sources s;
+    s.read = [&](uintptr_t a, void* out, size_t n) {
+        const auto it = mem.find(a & ~uintptr_t(0xFFF));
+        if (it == mem.end() || (a & 0xFFF) + n > 0x1000) return false;
+        std::memcpy(out, &it->second[a & 0xFFF], n);
+        return true;
+    };
+    s.name = [&](uintptr_t a) { return names.count(a) ? names[a] : std::string{}; };
+    s.rect = [&](uintptr_t a, Auto::Rect& r) {
+        if (!rects.count(a)) return false;
+        r = rects[a];
+        return true;
+    };
+    const uintptr_t root = 0x7300000000, parent = 0x7400000000;
+    s.uiRoot = root;
+    p64(root + 8, root);
+    element(0x7500000000, "passive_skill_tree_panel");
+    element(0x7500001000, "atlas_passive_tree");
+    element(0x7500002000, "InventoryPanel");
+    element(0x7500003000, "support_gemcutting_panel");
+    p64(root + 0x770, 0x7500000000);  // where GameHelper2 has it
+    p64(root + 0x778, 0x7500001000);
+    p64(root + 0x720, 0x7500002000);  // GameHelper2 has the right panel at 0x718
+    p64(root + 0x7B8, 0x7500003000);
+    p64(root + 0x810, 0x1234);        // not a UI element
+    // The map parent where both sources put it; the minimap at imkk000's 0x370, unnamed, found by
+    // its rect; a decoy at 0x30 elsewhere on screen.
+    element(parent, "");
+    p64(root + 0x808, parent);
+    element(0x7500004000, "", {2200, 40, 320, 320});
+    element(0x7500005000, "", {0, 0, 50, 50});
+    p64(parent + 0x370, 0x7500004000);
+    p64(parent + 0x30, 0x7500005000);
+    s.minimap = Auto::Rect{2210, 50, 300, 300};
+
+    const auto r = Auto::Run(s);
+    const auto at = [&](const char* o, const char* f) { return r.outcomes.count(RadarData::OffsetChecks::Key(o, f)); };
+    const auto ok = [&](const char* o, const char* f) { return r.outcomes.at(RadarData::OffsetChecks::Key(o, f)).passed; };
+    assert((at("UI root", "Passive tree") && ok("UI root", "Passive tree")) && "autofind: passive tree by name at the published offset");
+    assert((at("UI root", "Atlas skills") && ok("UI root", "Atlas skills")) && "autofind: the atlas tree is not the passive tree");
+    assert((at("UI root", "Right panel") && !ok("UI root", "Right panel")
+              && r.outcomes.at(RadarData::OffsetChecks::Key("UI root", "Right panel")).detail.find("0x720") != std::string::npos) && "autofind: a moved field says where it went");
+    assert((at("UI root", "Support gemcutting") && ok("UI root", "Support gemcutting") && !at("UI root", "Gemcutting")) && "autofind: support gemcutting is not gemcutting");
+    assert((!at("UI root", "Chat")) && "autofind: no outcome for a name not seen");
+    assert((r.mapParentAt == 0x808 && ok("UI root", "Map parent")) && "autofind: map parent holds the minimap");
+    assert((at("Map parent", "Minimap") && ok("Map parent", "Minimap")) && "autofind: minimap by where it is drawn");
+    assert((!at("Map parent", "Large map")) && "autofind: no large map while it is not shown");
+    assert((Auto::Describe(r).find("0x720  InventoryPanel") != std::string::npos) && "autofind: the fields list for pasting back");
+}
+
 static void TestActionChecks() {
     namespace Act = RadarData::ActionChecks;
     std::map<uintptr_t, std::vector<uint8_t>> mem;  // 0x1000-byte objects
@@ -2645,6 +2713,7 @@ int main() {
     TestOffsetLibrary();
     TestOffsetChecks();
     TestActionChecks();
+    TestUiAutofind();
     TestOffsetToolsOnGarbage();
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
