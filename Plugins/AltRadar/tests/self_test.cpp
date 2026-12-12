@@ -2347,6 +2347,18 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             Progress inTown;
             assert(TickFlagged(inTown, [&](int row) { return row == burrow; }) && Done(inTown, renly));
             assert(!Done(inTown, idx("act1.clearfell-town.enter-clearfell")));
+            // An "enter" step is done by the area's Visited flag on the route's first way in only: the
+            // later trip back into Traitor's Passage has none, or it would tick at once. Ngakanu can be
+            // visited early, so its step has none either.
+            const int traitors = static_cast<int>(RadarQuest::FlagRow("Visited-G2_2"));
+            assert(kSteps[idx("act2.the-ardura-caravan.travel-to-traitor-s-passage")].doneFlags[0] == traitors);
+            assert(kSteps[idx("act2.the-ardura-caravan.travel-to-traitor-s-passage-don-t-enter")].doneFlags[0] == -1);
+            assert(kSteps[idx("act4.the-excavation.sail-to-ngakanu")].doneFlags[0] == -1);
+            // A talk anchor ticks the steps before it: Asala's horn talk passes the Titan Grotto.
+            const size_t horn = idx("act2.the-ardura-caravan.talk-to-zarka-sekhema-asala");
+            Progress desert;
+            assert(TickFlagged(desert, [&](int row) { return row == kSteps[horn].doneFlags[0]; }));
+            assert(Done(desert, idx("act2.the-titan-grotto.tp-back-to-town")) && !Done(desert, horn + 1));
             Progress oriath;
             assert(TickFlagged(oriath, [&](int row) { return row == kSteps[odyg].doneFlags[0]; }));
             assert(Done(oriath, odyg) && Done(oriath, harbour) && !Done(oriath, odyg + 2));

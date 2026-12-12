@@ -27,6 +27,80 @@ DONE_FLAGS = {
     # Talk and pick-up steps: the flag the next QuestStates step needs, i.e. the one this step sets.
     'act1.riverbank.speak-wounded-man': ['SamuelDyingWords'],
     'act1.clearfell-town.speak-renly-for-gem': ['MillerRewardTaken', 'MudBurrowerQuestReceived'],
+    'act1.clearfell-town.speak-una-after-cemetery': ['RingOfTheCountUsed'],
+    'act1.clearfell-town.speak-hooded-one-after-cemetery': ['UnaFindTheSeedSeen'],
+    'act1.freythorn.activate-small-altars': ['CanopyQuestBossAltarSeen'],
+    'act1.clearfell-town.claim-ominous-charm': ['OminousAltarsQuestRewardTaken'],
+    # Acts 2-4: lined up against the main quest chains by position, one anchor per stretch (a ticked
+    # step ticks the steps before it). The Trials of the Sekhemas and of Chaos get none: players run
+    # them at different points, and a flag would skip what the guide puts before them. In Act 4 the
+    # islands come in any order, so only Kingsmarch and the talks after a flagged boss have one.
+    'act2.vastiri-outskirts.talk-to-zarka-uncut-skill-gem-lv5': ['MarakethMysticVastiriOutskirtsArduraCaravanUnlocked'],
+    'act2.the-ardura-caravan.talk-to-hooded-one-sekhema-asala-2': ['CaravanMatriarchSeen'],
+    'act2.the-ardura-caravan.enter-halani-gates': ['LockedGateSeen'],
+    'act2.the-ardura-caravan.talk-to-sekhema-asala': ['AsalaClosedGatesChatSeen'],
+    'act2.mawdun-mine.talk-to-risu-in-cage': ['DefectorTalkedToAtGates'],
+    'act2.the-ardura-caravan.talk-to-risu-sekhema-asala': ['AsalaResponseAboutBurialSpiresSeen'],
+    'act2.the-halani-gates.summon-asala-to-open-gates': ['G2_3FirstGateOpened'],
+    'act2.the-ardura-caravan.talk-to-shambrin-zarka-sekhema-asala': ['AsalaA2HornOfVastiriQuestGiveSeen'],
+    'act2.the-ardura-caravan.talk-to-zarka': ['MastodonTusksRewardSeen'],
+    'act2.the-heart-of-keth.everburning-cinders': ['WaterGoddessBurned'],
+    'act2.the-heart-of-keth.ignite-goddess-essence-of-water': ['EssenceOfTheWaterGodHeld'],
+    'act2.the-ardura-caravan.talk-to-zarka-part-2': ['EssenceOfTheWaterGodRewardSeen'],
+    'act2.valley-of-the-titans.find-3-ancient-seals-perimeter': ['TitanGrottoEntranceOpen'],
+    'act2.the-ardura-caravan.talk-to-zarka-sekhema-asala': ['AncientGateKeyHeld'],
+    'act2.the-ardura-caravan.sound-horn-at-top-of-caravan': ['SandstormHornUsed'],
+    'act2.the-ardura-caravan.talk-to-sekhema-asala-part-3': ['MatriarchSpiresGossipSeen'],
+    'act2.the-spires-of-deshar.speak-with-sekhema-asala-2': ['MatriarchGrantedArea_G2_12_1'],
+    'act2.the-ardura-caravan.talk-hooded-one': ['HoodedOneA2Revealed'],
+    'act2.the-ardura-caravan.talk-sekhema-asala': ['TravelledToAct3'],
+    'act3.sandswept-marsh.talk-to-the-hooded-one': ['MetHoodedOneSandsweptMarsh'],
+    'act3.ziggurat-encampment.talk-alva-oswald-the-hooded-one': ['MentorG3WaterLevelSeen'],
+    'act3.the-venom-crypts-area.find-corpse': ['CrazySnakeLadyChestOpened'],
+    'act3.the-venom-crypts-area.loot-orok-poison': ['CrazySnakeLadyPotionAcquired'],
+    'act3.ziggurat-encampment.hand-orok-poison-to-servi-permanent-choice-artificer-s-orb': ['CrazySnakeLadyPotionDelivered'],
+    'act3.infested-barrens.find-talk-alva-take-wp-near-her': ['AlvaG3TheSearchSeen'],
+    'act3.jiquani-s-machinarium.summon-talk-alva': ['AlvaG3MachinariumSeen'],
+    'act3.jiquani-s-machinarium.use-on-stone-altar-next-to-alva': ['UpperMachinariumDoorOpen'],
+    'act3.jiquani-s-sanctum.summon-talk-alva': ['AlvaG3GeneratorsSeen'],
+    'act3.jiquani-s-sanctum.loot-2-medium-soul-cores-place-in-generators': ['MachinariumAll3GeneratorsActive'],
+    'act3.jiquani-s-sanctum.loot-core': ['VaalCrystalHeld'],
+    'act3.jungle-ruins.use-the-large-soul-core-on-the-stone-altar': ['G3_2_2EntranceOpened'],
+    'act3.the-matlan-waterways.walk-over-pressure-pads-6-8-per-layout-auto-activate-on-contact': ['WaterLevelLowered'],
+    'act3.ziggurat-encampment.talk-alva': ['AlvaG3BarrierQuestSeen'],
+    'act3.the-drowned-city.find-apex-of-filth': ['AggoratEntranceSeen'],
+    'act3.the-drowned-city.find-the-molten-vault': ['TreasureVaultOswaldSummonAllySeen'],
+    'act3.ziggurat-encampment.talk-to-oswald': ['TreasureVaultHamerDelivered'],
+    'act3.apex-of-filth.loot-temple-door-idol': ['ZigguratDoorKeyHeld'],
+    'act3.ziggurat-encampment.talk-alva-part-2': ['AlvaG3ZigguratDoorKeySeen'],
+    'act3.ziggurat-encampment.door-behind-her': ['G3_12EntranceOpened'],
+    'act3.temple-of-kopec.talk-alva-wait-for-lore': ['MakeTimePortalVisible'],
+    'act3.ziggurat-encampment.take-the-gateway': ['TimePortalEntered'],
+    'act3.ziggurat-encampment.talk-to-doryani': ['DoryaniGoToZigguratPresentSeen'],
+    'act3.ziggurat-encampment.talk-doryani-again': ['DoryaniPresentRuinedUtzaalSeen'],
+    'act3.ziggurat-encampment.alva-part-2': ['AlvaA3GoToAct4Unlock'],
+    'act4.kingsmarch-hub.talk-to-doryani': ['KingsmarchDoryaniTheSearchSeen'],
+    'act4.kingsmarch-hub.continue-to-town-talk-to-alva-with-rog': ['AlvaKingsmarchCharterGiveSeen'],
+    'act4.kingsmarch-hub.accept-quest': ['A4DarkMistsQuestStarted'],
+    'act4.kingsmarch-hub.talk-to-farrow': ['Met-Farrow'],
+    'act4.kingsmarch-hub.talk-to-makoru-on-ship-choose-destination': ['MakoruSetSail'],
+    'act4.singing-caverns.talk-to-hooded-one-tp-to-town': ['Act4SirenHoodedMentorSeenBefore'],
+    'act4.kingsmarch-hideout.talk-to-ange': ['AngeOnSingingCavernsSeen'],
+    'act4.kingsmarch-hideout.clear-hideout-talk-to-ange-hideout-trading': ['ThisIsMyHideout'],
+    'act4.shrike-island-frag-matiki-map.kill-scourge-of-the-skies-fragment': ['G4_7ScourgeKilled'],
+    'act4.shrike-island-frag-matiki-map.talk-to-hooded-one-tp-sail-next': ['Act4ShrikeIslandHoodedMentorSeenBefore'],
+    'act4.solitary-confinement.talk-to-hooded-one-sail-to-isle-of-kin': ['Act4PrisonerHoodedMentorSeenBefore'],
+    'act4.journey-s-end.talk-to-tujen': ['TujenJE_IntroSeen'],
+    'act4.journey-s-end.dannig': ['Act4KalguuranVerisiumGiven'],
+    'act4.journey-s-end.verisium-spikes': ['Act4DannigRuneSpikesHeld'],
+    'act4.journey-s-end.freya': ['Act4FreyaSpokenToWithRuneSpikes'],
+    'act4.journey-s-end.kill-omniphobia': ['Act4DeliriumEncounterComplete'],
+    'act4.journey-s-end.talk-to-tujen-in-town-for-reward-2-skill-points': ['TujenA4DarkMistsCompleteSeen'],
+    'act4.arastas.missionari-lorandis': ['TwilightOrderOnTheSpearSeen'],
+    'act4.arastas.follow': ['TwilightOrderCommotionHeard'],
+    'act4.arastas.destroy-shield': ['AratasAmbushComplete'],
+    'act4.arastas.kill-torvian': ['ArastasGuardBossKilled'],
+    'act4.heart-of-the-tribe.return-talk-to-hooded-one': ['Act4HoodedMentorOnTavakaiCured'],
     'act1.grelwood.summon-and-speak-una': ['UnaTreeQuestGiveSeen'],
     'act1.clearfell-town.collect-runed-spikes': ['TreeOfSoulsRunesTakenFromRenly'],
     'act1.grelwood.activate-runic-seals': ['TreeOfSoulsMentorReleased'],
@@ -797,6 +871,19 @@ def main(objdir, csvdir, dst, domistae):
                 reward_flag=flag_row[REWARD_FLAGS.get(o['id']) or o.get('rewardFlag')] if REWARD_FLAGS.get(o['id']) or o.get('rewardFlag') else -1,
                 missed_flag=flag_row[MISSED_FLAGS[o['id']]] if o['id'] in MISSED_FLAGS else -1))
 
+    # An "enter X" step is done by X's Visited flag, but only on the route's first way into X: a later
+    # step back into X would tick at once, and take the steps before it along.
+    # Ngakanu's first form can be visited early for Kaimana, before the islands the route puts first.
+    no_visited = {'act4.the-excavation.sail-to-ngakanu'}
+    seen = set()
+    for s in steps:
+        seen.add(s['area'])
+        d = s['destination']
+        if (s['kind'] == 'AreaTransition' and d and d not in seen and s['flags'][0] == -1 and f'Visited-{d}' in flag_row
+                and s['id'] not in no_visited):
+            s['flags'] = [flag_row[f'Visited-{d}'], -1]
+        if d:
+            seen.add(d)
     assert not stale, f'0.5.5 changes for steps the objectives no longer have: {sorted(stale)}'
     # The other tattoo of each trial is the choice not made (MISSED_FLAGS).
     unused = set(passives) - bonus_used - set(MISSED_FLAGS.values())
