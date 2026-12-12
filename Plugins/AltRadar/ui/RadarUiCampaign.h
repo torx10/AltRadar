@@ -174,9 +174,9 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     using namespace PluginUi;
     const Palette pal = Colors();
     Card("##cMain", ICON_FA_FLAG, "Campaign guide",
-         "Acts 1-4 and the Interludes from domistae's 0.5.5 levelling route, later acts from the game's\n"
-         "own quest objectives: the next step, its rewards and a path to it. Progress is kept per character\n"
-         "and only moves forward.", [&] {
+         "Acts 1-4 from domistae's 0.5.5 levelling route, Acts 5-6 from the game's own quest objectives:\n"
+         "the next step, its rewards and a path to it. Progress is kept per character and only moves\n"
+         "forward.", [&] {
         Check("Guide me through the campaign", "campaign", &cfg.CampaignEnabled);
     });
     ImGui::BeginDisabled(!cfg.CampaignEnabled);

@@ -5,7 +5,9 @@
 <objectives dir>: Campaign/Data/Objectives of FurkanCodes/POE2Radar (MIT), itself built from
 domistae/poe2-leveling (MIT) at its patch-0.5 commit 90739c2: act1..act4.json and interludes.json,
 in route order. PATCH_055 brings those up to domistae's 0.5.5 route.
-<PoE2 csv dir>: repoe-fork/dat-export current/poe2/heuristics/csv (WorldAreas, QuestFlags, NPCs).
+<PoE2 csv dir>: the game's tables as CSV, from scripts/export_game_data.mjs or repoe-fork/dat-export
+(current/poe2/heuristics/csv). From 1.0 the Interludes are left out and Acts 5-6 are built from
+the quest objectives.
 <domistae dir>: a checkout of domistae/poe2-leveling; its act pages give each zone's visual cue.
 """
 import csv
@@ -342,6 +344,38 @@ def slug(text):
     return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')[:80]
 
 
+def campaign_quests(csvdir):
+    return [q for q in csv.DictReader(open(f'{csvdir}/Quest.csv', encoding='utf-8')) if q['Type'] in ('0', '1')
+            and not q['Id'].startswith('Interlude') and 'League' not in q['Id'] and not q['Id'].startswith('Conquerors')]
+
+
+def release_campaign(csvdir):
+    """Whether the export is from 1.0 on, which has Acts 5-6 and no Interludes. An export without
+    Act 6 quests predates it: its Act 5 quests ("The Siege of Oriath") are the Interludes' ending."""
+    return any(q['Act'] == '6' for q in campaign_quests(csvdir))
+
+
+# Steps 1.0 takes away with the Interludes.
+DROPPED_10 = {'act4.heart-of-the-tribe.unlocks-interludes'}
+
+
+# Permanent rewards on quest-built steps, by (quest, objective): the reward and the flag that says it
+# was taken. The four books are the Interludes' (the same flag rows); Gemcrust Skull and the Molten
+# One's Gift were Interlude rewards too.
+QUEST_REWARDS = {
+    ('Act5WaterWheel', "Use the Molten One's Gift"): ('+5% Maximum Life', 'WaterWheelVial-TitansHeadUsed'),
+    ('Act5BlightedGraveyard', 'Consume the Gemcrust Skull'): ('+40 Spirit', 'GemcrustSkullUsed'),
+    ('Act5TrarthanGladiator', 'Use the Book of Specialisation'): ('+2 Skill Points', 'CyclopsBoss-InterludePart1SkillBookUsed'),
+    ('Act5DenOfPleasure', 'Use the Book of Specialisation'): ('+2 Skill Points', 'DwarvenPipeBoss-InterludePart2SkillBookUsed'),
+    ('A6Beast', 'Defeat Oriana, the Fractured'): ('+2 Skill Points', 'Oriana-InterludePart3SkillBookUsed'),
+    ('A6Beast', 'Defeat the Beast'): ('+2 Skill Points', 'BeastKilled-InterludeFinalSkillBookUsed'),
+}
+
+# Main quests done inside another one, by the objective they follow: Act 6's three Dreams are freed
+# while finding a way into Oriana's (in any order; listed as Quest has them).
+QUEST_INSIDE = {q: ('A6Beast', "Find a way to access Oriana's Dream") for q in ('A6Asala', 'A6Doryani', 'A6Tavakai')}
+
+
 def quest_objectives(csvdir, act, flag_names):
     """One act's steps from QuestStates, in the route's objective format: each state's objective in
     order, done when the flags of the state after it are set. Main quests in Quest order; a side
@@ -352,17 +386,17 @@ def quest_objectives(csvdir, act, flag_names):
     with a hand-made route (domistae's) once one covers the act."""
     rows = lambda name: list(csv.DictReader(open(f'{csvdir}/{name}.csv', encoding='utf-8')))
     nums = lambda v: [int(x) for x in re.findall(r'\d+', v or '')]
-    campaign = [q for q in rows('Quest') if q['Type'] in ('0', '1')
-                and not q['Id'].startswith('Interlude') and 'League' not in q['Id']]
-    # An export without Act 6 quests predates 1.0: its Act 5 quests ("The Siege of Oriath") are the
-    # Interludes' ending, which 1.0 disables, not the real Act 5.
-    if not any(q['Act'] == '6' for q in campaign):
+    areas_by_row = {int(a['rownum']): a['Id'] for a in rows('WorldAreas')}
+    if not release_campaign(csvdir):
         return [], {}
-    quests = [q for q in campaign if q['Act'] == act]
+    quests = [q for q in campaign_quests(csvdir) if q['Act'] == act]
     by_quest = {}
     for st in rows('QuestStates'):
         by_quest.setdefault(st['Quest'], []).append(st)
-    names, main, side, seen = {}, [], [], set()
+    connected = {}
+    for a in rows('WorldAreas'):
+        connected[a['Id']] = {a['Id']} | {areas_by_row[i] for i in nums(a['Connections']) if i in areas_by_row}
+    names, main, side, inside, seen, rewarded = {}, [], [], {}, set(), set()
     # Before its first "Visited-" flag a quest is where the act starts: Act 5 opens on the Harbour.
     first = f'G{act}_1' if f'Visited-G{act}_1' in flag_names.values() else ''
     for q in quests:
@@ -388,14 +422,22 @@ def quest_objectives(csvdir, act, flag_names):
                 target.update(kind='AreaTransition', destinationAreaCode=reached[0])
             elif boss:
                 target.update(kind='Boss', label=boss.group(2))
+            if reached:
+                here = reached[0]
+            if text == 'Quest Complete':
+                continue
+            if out and out[-1]['text'] == text:  # a count ("Search the Estate for Busts" x4): done at the last
+                out[-1]['doneFlags'] = done[:2]
+                continue
             sid = f'act{act}.{slug(q["Id"])}.{slug(text)}'
             while sid in seen:
                 sid += '-again'
             seen.add(sid)
+            reward, reward_flag = QUEST_REWARDS.get((q['Id'], text), (None, None))
+            rewarded |= {(q['Id'], text)} if reward else set()
             out.append(dict(id=sid, areaName='', text=text, optional=q['Type'] != '0', target=target,
-                            rewards=['Quest reward'] if 'reward' in text.lower() else [], doneFlags=done[:2]))
-            if reached:
-                here = reached[0]
+                            rewards=[reward] if reward else ['Quest reward'] if 'reward' in text.lower() else [],
+                            doneFlags=done[:2], rewardFlag=reward_flag))
         # A side quest's opening steps, before it names an area, are in the first area it does name.
         start = next((a for o in out for a in o['target']['allowedAreaCodes']), '') or \
             next((o['target']['destinationAreaCode'] for o in out if 'destinationAreaCode' in o['target']), '')
@@ -405,22 +447,46 @@ def quest_objectives(csvdir, act, flag_names):
             if t.get('destinationAreaCode') in t['allowedAreaCodes']:
                 t['kind'] = 'NonSpatial'
                 del t['destinationAreaCode']
-        (main if q['Type'] == '0' else side).append(out)
+        if not start.startswith('G'):  # a league's quest ("The Rat Eater" in a Conquerors area)
+            continue
+        if q['Id'] in QUEST_INSIDE:
+            inside[q['Id']] = out
+        else:
+            (main if q['Type'] == '0' else side).append(out)
     route = [o for objectives in main for o in objectives]
+    after = {}  # where the next quest inside the same objective goes
+    for qid, (host, text) in QUEST_INSIDE.items():
+        if qid in inside:
+            at = after.get((host, text))
+            if at is None:
+                at = next(i for i, o in enumerate(route) if o['id'].split('.')[1] == slug(host) and o['text'] == text)
+            route[at + 1:at + 1] = inside[qid]
+            after[(host, text)] = at + len(inside[qid])
+    # A side quest follows the last main step in its area, or else in an area next to it (the Grand
+    # Arena's quest follows the Plaza of Patrons).
     for objectives in side:
         start = next((o['target']['allowedAreaCodes'][0] for o in objectives if o['target']['allowedAreaCodes']), '')
-        at = max((i for i, o in enumerate(route) if start and start in o['target']['allowedAreaCodes']), default=len(route) - 1)
+        at = max((i for i, o in enumerate(route) if start in o['target']['allowedAreaCodes']), default=None)
+        if at is None:
+            near = connected.get(start, set())
+            at = max((i for i, o in enumerate(route) if not o['optional'] and near & set(o['target']['allowedAreaCodes'])),
+                     default=len(route) - 1)
         route[at + 1:at + 1] = objectives
+    missing = {k for k in QUEST_REWARDS if k[0] in {q['Id'] for q in quests}} - rewarded
+    assert not missing, f'quest rewards with no objective: {sorted(missing)}'
     return route, names
 
 
 def main(objdir, csvdir, dst, domistae):
     areas = list(csv.DictReader(open(f'{csvdir}/WorldAreas.csv', encoding='utf-8')))
     flag_row = {r['Id']: int(r['rownum']) for r in csv.DictReader(open(f'{csvdir}/QuestFlags.csv', encoding='utf-8'))}
+    release = release_campaign(csvdir)
+    chapters_used = [c for c in CHAPTERS if not (release and c == 'interludes')]
+    in_use = lambda step: step.split('.')[0] in chapters_used
     for step, names in DONE_FLAGS.items():
-        assert all(n in flag_row for n in names), (step, names)
+        assert not in_use(step) or all(n in flag_row for n in names), (step, names)
     for step, name in [*REWARD_FLAGS.items(), *MISSED_FLAGS.items()]:
-        assert name in flag_row, (step, name)
+        assert not in_use(step) or name in flag_row, (step, name)
     nums = lambda s: [int(x) for x in re.findall(r'\d+', s or '')]
     code_of = {int(a['rownum']): a['Id'] for a in areas}
     by_code = {a['Id']: a for a in areas}
@@ -469,8 +535,9 @@ def main(objdir, csvdir, dst, domistae):
     stale = set()
     flag_names = {int(r['rownum']): r['Id'] for r in csv.DictReader(open(f'{csvdir}/QuestFlags.csv', encoding='utf-8'))}
     chapters, quest_names = [], {}
-    for chapter in CHAPTERS:
+    for chapter in chapters_used:
         objectives, missing = apply_055(json.load(open(f'{objdir}/{chapter}.json', encoding='utf-8-sig'))['objectives'])
+        objectives = [o for o in objectives if not (release and o['id'] in DROPPED_10)]
         stale |= {m for m in missing if m.startswith(chapter + '.')}
         chapters.append((CHAPTERS.index(chapter), objectives))
     for index, act in QUEST_ROUTE_ACTS.items():
@@ -512,7 +579,7 @@ def main(objdir, csvdir, dst, domistae):
                 boss=completion == 'BossDefeated', rewards=rewards, guidance=fix(t.get('guidance', '')),
                 priority=priority,
                 flags=([flag_row[n] for n in DONE_FLAGS.get(o['id'], o.get('doneFlags', []))] + [-1, -1])[:2],
-                reward_flag=flag_row[REWARD_FLAGS[o['id']]] if o['id'] in REWARD_FLAGS else -1,
+                reward_flag=flag_row[REWARD_FLAGS.get(o['id']) or o.get('rewardFlag')] if REWARD_FLAGS.get(o['id']) or o.get('rewardFlag') else -1,
                 missed_flag=flag_row[MISSED_FLAGS[o['id']]] if o['id'] in MISSED_FLAGS else -1))
 
     assert not stale, f'0.5.5 changes for steps the objectives no longer have: {sorted(stale)}'
@@ -597,7 +664,7 @@ def main(objdir, csvdir, dst, domistae):
     out += ['};', '', '} // namespace RadarCampaignData', '']
     open(dst, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
     missing = sorted(c for c in used if c and c not in by_code and c not in quest_names)
-    unused = sorted((set(DONE_FLAGS) | set(REWARD_FLAGS)) - {s['id'] for s in steps})
+    unused = sorted({s for s in set(DONE_FLAGS) | set(REWARD_FLAGS) if in_use(s)} - {s['id'] for s in steps})
     assert not unused, unused
     print(f'steps={len(steps)} areas={len(campaign)} area-by-name-or-inherited={unresolved} unknown-codes={missing} '
           f'tips={len(tips)}')

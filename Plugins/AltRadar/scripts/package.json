@@ -1,0 +1,8 @@
+{
+  "name": "altradar-scripts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pathofexile-dat": "16.1.0"
+  }
+}

@@ -1001,7 +1001,7 @@ static void TestQuestLog() {
     // Flags past the table are a patched game: its rows may all have moved, so none is used, and
     // no other offsets are tried (the chain is right).
     FakeMemory newer;
-    newer.Chain(expected, {{0, tutorials}, millerRec, {110, 1}});
+    newer.Chain(expected, {{0, tutorials}, millerRec, {RadarQuestData::kFlagCount / 64 + 1, 1}});
     const FlagRead patched = ReadFlags(reader(newer), 0x100000, expected, known);
     assert(patched.status == ReadStatus::Ok && patched.unknownRows == 1);
     assert(Proven(patched, proof).status == ReadStatus::NewerGame && Proven(patched, proof).rows.empty());
@@ -1010,7 +1010,7 @@ static void TestQuestLog() {
         ChainOffsets shifted = expected;
         shifted.serverData += 8;
         FakeMemory both;
-        both.Chain(shifted, {{0, tutorials}, millerRec, {110, 1}});
+        both.Chain(shifted, {{0, tutorials}, millerRec, {RadarQuestData::kFlagCount / 64 + 1, 1}});
         ChainOffsets at;
         assert(FindFlags(reader(both), 0x100000, expected, known, proof, at).status == ReadStatus::NewerGame && at == shifted);
         QuestLogReader patchedLog;
@@ -1746,26 +1746,14 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         if (kSteps[i].priority == Priority::Skippable) gray = static_cast<int>(i);
     assert(gray >= 0 && !Shown(gray, all, 1) && Shown(gray, all, 2));
     Progress fresh;
-    assert(kSteps[Current(fresh, 1u << 4, 1)].chapter == 4);  // Interludes only
+    assert(kSteps[Current(fresh, 1u << 5, 1)].chapter == 5);  // Act 5 only
 
-    // Interlude parts move on by themselves: entering a part's area finishes Acts 1-4 and that
-    // part's earlier steps, not the other parts'.
-    std::vector<std::string> parts;
-    for (const auto& s : kSteps)
-        if (*s.branch && std::find(parts.begin(), parts.end(), s.branch) == parts.end()) parts.emplace_back(s.branch);
-    assert(parts.size() >= 2);
-    int lastOfA = -1;
-    for (size_t i = 0; i < n; ++i)
-        if (kSteps[i].branch == parts[0]) lastOfA = static_cast<int>(i);
+    // 1.0 has no Interludes: no step is in a part, and entering an Act 5 area finishes Acts 1-4.
+    assert(!ChapterHasSteps(kInterludes) && std::none_of(std::begin(kSteps), std::end(kSteps), [](const auto& s) { return *s.branch; }));
     Progress inter;
-    const Anchor* bAnchor = nullptr;
-    for (const auto& a : Anchors())
-        if (a.part == parts[1]) bAnchor = &a;  // the part's last new area
-    assert(bAnchor);
-    Advance(inter, [&](std::string_view a) { return a == bAnchor->area; });
-    assert(Done(inter, idx("act1.riverbank.speak-wounded-man")));  // Acts 1-4 are behind
-    assert(!Done(inter, lastOfA));                                  // another part is not
-    assert(Current(inter, all, 1) >= 0 && kSteps[Current(inter, all, 1)].chapter == 4);
+    Advance(inter, in({"G5_2"}));
+    assert(Done(inter, idx("act4.heart-of-the-tribe.kill-tavakai-final-act-4-boss-talk-to-him")));
+    assert(kSteps[Current(inter, all, 1)].chapter == 5 && std::string_view(kSteps[Current(inter, all, 1)].area) == "G5_2");
 
     // The way between areas: from the Riverbank to the Grelwood, first to Clearfell Encampment.
     assert(NextArea("G1_1", "G1_4") == "G1_town");
@@ -1822,7 +1810,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(kSteps[Current(act1, all, 1)].chapter == 1);
 
         // Before and after: a later main-story flag proves the route before it done, an optional
-        // step's flag only itself; Interlude parts move on by themselves.
+        // step's flag only itself.
         {
             Progress fresh;
             const int rathbreaker = static_cast<int>(RadarQuest::FlagRow("G2_1RathbreakerBossKilled"));
@@ -1835,10 +1823,6 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             const int balbala = static_cast<int>(RadarQuest::FlagRow("G2_2BalbalaKilled"));
             assert(TickFlagged(opt, [&](int row) { return row == balbala; }));
             assert(opt.reached == -1 && !Done(opt, idx("act1.riverbank.equip-starter-weapon")));
-            Progress part;
-            const int lythara = static_cast<int>(RadarQuest::FlagRow("P3_2BossDefeated"));
-            assert(TickFlagged(part, [&](int row) { return row == lythara; }));
-            assert(part.reached == -1 && part.parts.size() == 1);
             // Talking to The Hooded One on arriving in Act 2 ticks that step.
             Progress hooded;
             const int met = static_cast<int>(RadarQuest::FlagRow("Met-HoodedOneA2"));
@@ -1862,24 +1846,38 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             const int used = static_cast<int>(RadarQuest::FlagRow("WellOfSoulsUsed"));
             assert(TickFlagged(abyss, [&](int row) { return row == used; }));
             assert(Done(abyss, well) && Done(abyss, passage) && !Done(abyss, idx("act2.mastodon-badlands.enter-the-bone-pits")));
-            // No Act 5 until an export from 1.0: the 0.5 export's Act 5 quests are the Interludes'
-            // ending, which 1.0 disables. When this fails, test the real Act 5 here: it opens in its
-            // first area, and there the guide is on it rather than on the Interludes behind it.
-            assert(!ChapterHasSteps(5) && !ChapterHasSteps(6));
-            // A character in maps: each part's town step and the steps after the Interludes are
-            // done by their flags, though no area further on passes them.
+            // Acts 5-6 come from the game's quest objectives: Act 5 opens on the Harbour, where the
+            // guide is on it; a step is done by the flags of the quest state after it.
+            const size_t harbour = idx("act5.act5siegeoforiath.travel-inland");
+            const size_t odyg = idx("act5.act5siegeoforiath.defeat-odyg-the-watch-sergeant");
+            assert(ChapterHasSteps(5) && ChapterHasSteps(6) && std::string_view(kSteps[harbour].area) == "G5_1");
+            assert(harbour == idx("act4.heart-of-the-tribe.return-talk-to-hooded-one") + 1);
+            assert(kSteps[odyg].kind == RadarCampaignData::Kind::Boss && kSteps[odyg].priority == Priority::Main);
+            Progress landed;
+            Advance(landed, in({"G5_1"}));
+            assert(Current(landed, all, 1, "G5_1") == static_cast<int>(harbour));
+            Progress oriath;
+            assert(TickFlagged(oriath, [&](int row) { return row == kSteps[odyg].doneFlags[0]; }));
+            assert(Done(oriath, odyg) && Done(oriath, harbour) && !Done(oriath, odyg + 2));
+            // A side quest is skippable apart from its rewards, and follows the main story next to
+            // it: the Grand Arena's after the way into the Eternal Pantheon from the Plaza of Patrons.
+            const size_t thrax = idx("act5.act5trarthangladiator.defeat-thrax-cyclops-of-trarthus");
+            const size_t book = idx("act5.act5trarthangladiator.use-the-book-of-specialisation");
+            assert(kSteps[thrax].priority == Priority::Skippable && kSteps[book].priority == Priority::Useful);
+            assert(thrax > idx("act5.act5siegeoforiath.enter-the-eternal-pantheon"));
+            assert(kSteps[book].rewardFlag == static_cast<int>(RadarQuest::FlagRow("CyclopsBoss-InterludePart1SkillBookUsed")));
+            // A count is one step; Act 6's Dreams are freed while finding a way into Oriana's.
+            assert(std::count_if(std::begin(kSteps), std::end(kSteps), [](const auto& s) {
+                       return std::string_view(s.text) == "Search the Estate for Busts"; }) == 1);
+            const size_t asala = idx("act6.a6asala.enter-asala-s-dream");
+            assert(asala == idx("act6.a6beast.find-a-way-to-access-oriana-s-dream") + 1);
+            assert(idx("act6.a6tavakai.speak-to-tavakai") < idx("act6.a6beast.enter-oriana-s-dream"));
+            // A character in maps: the Beast's flag puts the whole campaign behind it.
             Progress maps;
-            std::vector<int> endgame;
-            for (const char* id : {"RenlyEndOfInterludePart1Seen", "AsalaEndOfInterludePart2Seen", "P3_7BossDefeated",
-                                   "Act4HoodedMentor_InterludeComplete", "TravelledToOriath",
-                                   "PlayerWokeUpEndGameHoodedOneCheckedOn", "EndGameEnabled"})
-                endgame.push_back(static_cast<int>(RadarQuest::FlagRow(id)));
-            assert(TickFlagged(maps, [&](int row) { return std::find(endgame.begin(), endgame.end(), row) != endgame.end(); }));
-            for (const char* id : {"interludes.interlude-5-1-ogham-the-refuge.complete-interlude-5-1-return-to-town",
-                                   "interludes.interlude-5-2-khari-bazaar.jado-asala",
-                                   "interludes.maps-endgame.travel-to-oriath",
-                                   "interludes.maps-endgame.endgame-atlas-maps-unlock-start-your-first-map-lvl-58-60-endgame-begins",
-                                   "act4.heart-of-the-tribe.kill-tavakai-final-act-4-boss-talk-to-him"})
+            const size_t beast = idx("act6.a6beast.defeat-the-beast");
+            assert(TickFlagged(maps, [&](int row) { return row == kSteps[beast].doneFlags[0]; }));
+            for (const char* id : {"act4.heart-of-the-tribe.kill-tavakai-final-act-4-boss-talk-to-him",
+                                   "act5.act5siegeoforiath.defeat-lumerius-the-saviour", "act6.a6asala.speak-to-asala"})
                 assert(Done(maps, idx(id)));
         }
         // "TP back to start of zone" leads to Zarka, in the same area; a step that is not an
@@ -1919,27 +1917,6 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(matches(farrow.globs, "Metadata/NPC/Four_Act4/FarrowAct4"));
     }
 
-    // Interlude parts are done in any order: inside one, the guide follows it, then resumes the rest.
-    {
-        const auto firstOf = [](std::string_view part) {
-            for (size_t i = 0; i < std::size(kSteps); ++i)
-                if (kSteps[i].branch == part) return static_cast<int>(i);
-            return -1;
-        };
-        const int p53 = firstOf("interlude-5.3"), p52 = firstOf("interlude-5.2");
-        assert(p53 >= 0 && p52 > p53);
-        Progress inter52;
-        for (int i = 0; i < p53; ++i) inter52.ticked.push_back(kSteps[i].id);  // Acts 1-4 done
-        const char* in52 = kSteps[p52].area;
-        assert(PartOfArea(in52) == "interlude-5.2" && PartOfArea("G1_4").empty());
-        assert(Current(inter52, all, 2) == p53);              // not in a part: route order (5.3 first)
-        assert(Current(inter52, all, 2, in52) == p52);         // in 5.2: its first step
-        assert(Current(inter52, all, 2, "G1_4") == p53);       // an area outside the Interludes
-        for (size_t i = 0; i < std::size(kSteps); ++i)
-            if (kSteps[i].branch == std::string_view("interlude-5.2")) inter52.ticked.push_back(kSteps[i].id);
-        assert(Current(inter52, all, 2, in52) == p53);         // 5.2 finished: back to 5.3
-    }
-
     // Detail levels: the main story only, also reward steps (the default), everything.
     {
         int useful = -1, gray2 = -1;
@@ -1970,7 +1947,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(!AddPermanent("Support Gem Lv1, Artificer's Orb", t) && !AddPermanent("", t));
         RewardTotals got, everything;
         SumRewards(Progress{}, -1, got, everything);
-        assert(got.QuestPoints() == 0 && everything.QuestPoints() == 24);  // 4 per act, 8 in the Interludes
+        assert(got.QuestPoints() == 0 && everything.QuestPoints() == 24);  // 4 per act in Acts 1-4, 8 in Acts 5-6
         assert(everything.spirit == 100 && everything.AscendancyCount() == 2);
         Progress act1Done;
         for (size_t i = 0; i < std::size(kSteps); ++i)
@@ -1987,7 +1964,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             assert(crowbell >= 0 && trial1 >= 0 && kSteps[idx("act1.freythorn.defeat-king-in-mists")].rewardFlag < 0);
             int mapped = 0;
             for (const auto& st : kSteps) mapped += st.rewardFlag >= 0;
-            assert(mapped == 13);
+            assert(mapped == 17);  // 6 of them in Acts 5-6
             const std::set<int> set = {crowbell, trial1};
             const std::function<bool(int)> flagged = [&](int row) { return set.count(row) > 0; };
             RewardTotals flagGot, flagAll;
@@ -2039,19 +2016,14 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(XpOffBy(12, 14) == 0 && XpOffBy(20, 14) == 2 && XpOffBy(10, 15) == -2 && XpOffBy(17, 13) == 0);
     }
 
-    // The 0.5.5 route (domistae 66eb88d): Interlude entrances are main story again, their optional
-    // halves are steps of their own inside the area entered, the Torn Maps are required, Runes of
-    // Aldur's Act 1 and Act 3 Farrow steps are gone, and zones carry their visual cue.
+    // The 0.5.5 route (domistae 66eb88d): the Torn Maps are required, Runes of Aldur's Act 1 and
+    // Act 3 Farrow steps are gone, and zones carry their visual cue. 1.0 drops the Interludes.
     {
         const auto has = [&](std::string_view id) {
             return std::any_of(std::begin(kSteps), std::end(kSteps), [&](const auto& st) { return id == st.id; });
         };
         assert(!has("act1.clearfell.speak-farrow") && !has("act3.azak-bog.runes-of-aldur-runeseeker"));
-        const auto& scorched = kSteps[idx("interludes.interlude-5-1-ogham-the-refuge.enter-scorched-farmlands-wp-the-blackwood-entrance-n-is-sealed-by-darkne")];
-        assert(scorched.priority == Priority::Main);
-        const auto& duo = kSteps[idx("interludes.interlude-5-1-ogham-the-refuge.opt-boss-duo-isolde-heldra")];
-        assert(duo.priority == Priority::Skippable && std::string_view(duo.area) == scorched.destination);
-        assert(kSteps[idx("interludes.interlude-5-3-mount-kriar-the-glad.opt-ancient-treasures")].priority == Priority::Useful);
+        assert(!has("act4.heart-of-the-tribe.unlocks-interludes"));
         assert(kSteps[idx("act4.kedge-bay-map.opt-dead-man-s-chest-smuggler-s-stash-torn-map-4-in-total")].priority == Priority::Main);
         assert(kSteps[idx("act1.hunting-grounds.speak-delwyn")].priority == Priority::Skippable);
         const auto* grelwood = FindArea("G1_4");
@@ -2061,6 +2033,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
 
     // Per-character progress survives a save; a broken file loads as nothing, not a crash.
     p.waypoints = {"G1_town", "G1_4"};
+    inter.parts["interlude-5.2"] = 3;  // saved before 1.0
     std::map<std::string, Progress> all2{{"Torx", p}, {"Alt", inter}};
     assert(Save(pluginDir, all2));
     const auto back = Load(pluginDir);

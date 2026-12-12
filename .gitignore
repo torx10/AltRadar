@@ -14,3 +14,6 @@ obj/
 *.sdf
 *.opensdf
 *.suo
+
+# npm packages of the data exporter (scripts/package.json)
+Plugins/AltRadar/scripts/node_modules/

@@ -653,7 +653,7 @@ inline void DrawEditRoomModal(UiState& ui, RadarRender::RadarOverlay& overlay,
 // ---------------------------------------------------------------------------
 // Landmarks: one view at a time instead of one long tree.
 //   Here     - the area you are in: its landmarks, the ones for every area, its room targets
-//   Acts     - by act (Act 1-4, Interludes), areas in the order the campaign visits them
+//   Acts     - by act, areas in the order the campaign visits them
 //   Endgame  - maps by name
 //   Mine     - the landmarks you picked
 //   Rooms    - room targets
@@ -668,8 +668,8 @@ inline std::string LandmarkAreaLabel(const RadarData::TargetDatabase& db, const 
     return label;
 }
 
-// Where the campaign first goes to an area: its chapter (0-3 Acts, 4 Interludes; -1 not on the
-// route) and the step's place in the route, to list areas in the order they are played.
+// Where the campaign first goes to an area: its chapter (RadarCampaign::kChapterNames; -1 not on
+// the route) and the step's place in the route, to list areas in the order they are played.
 struct RouteSpot {
     int chapter = -1;
     int order = std::numeric_limits<int>::max();
@@ -766,15 +766,15 @@ inline void DrawLandmarksActs(RadarData::TargetDatabase& db, const std::string& 
         DrawAreaSubNode(db, "*", "Every campaign area", false, false, ui, overlay, pluginDir, false, {}, "Acts");
     }
     const int currentChapter = RouteSpotOf(RadarData::NormalizeAreaKey(currentArea)).chapter;
-    static constexpr const char* kGroups[] = {"Act 1", "Act 2", "Act 3", "Act 4", "Interludes", "Other areas"};
-    for (int g = 0; g < 6; ++g) {
-        const int chapter = g < 5 ? g : -1;
+    for (int g = 0; g <= RadarCampaign::kChapterCount; ++g) {  // the chapters as played, then the rest
+        const int chapter = g < RadarCampaign::kChapterCount ? RadarCampaign::kChapterOrder[g] : -1;
         std::vector<const AreaRow*> inGroup;
         for (const auto& row : rows)
             if (row.spot.chapter == chapter) inGroup.push_back(&row);
         if (inGroup.empty()) continue;
-        ImGui::PushID(g);
-        const bool open = DrawPoiCategoryHeader("group", kGroups[g], chapter == currentChapter);
+        ImGui::PushID(chapter);
+        const char* title = chapter >= 0 ? RadarCampaign::kChapterNames[chapter] : "Other areas";
+        const bool open = DrawPoiCategoryHeader("group", title, chapter == currentChapter);
         if (open) {
             for (const auto* row : inGroup) DrawAreaRow(db, *row, currentArea, "Acts", ui, overlay, pluginDir);
             ImGui::TreePop();
