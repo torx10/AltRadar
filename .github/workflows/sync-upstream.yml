@@ -85,7 +85,8 @@ jobs:
 
       # X.Y.Z: X is the main version, set by hand; Y.Z counts updates from 00 to 99 (the host allows
       # one digit for each), raised here on every push that changes what goes into the DLL, so
-      # POE2Fixer offers the update. After X.9.9 comes X+1.0.0. A push that already raised the
+      # POE2Fixer offers the update. X never changes here: at X.9.9 the version stays (the release is
+      # rebuilt in place, installed copies do not update) until X is raised by hand. A push that already raised the
       # version, or changes only docs, tests and scripts, keeps it.
       - name: Bump the version
         id: bump
@@ -109,7 +110,10 @@ jobs:
           fi
           IFS=. read -r x y z <<< "$ver"
           n=$((y * 10 + z + 1))
-          if [ "$n" -gt 99 ]; then x=$((x + 1)); n=0; fi
+          if [ "$n" -gt 99 ]; then
+            echo "::warning::Version $ver is the last update of main version $x. POE2Fixer sees no more updates until data/AltRadarVersion.h is raised by hand to $((x + 1)).0.0."
+            exit 0
+          fi
           new="$x.$((n / 10)).$((n % 10))"
           re=${ver//./\\.}
           sed -i "s/\"$re\"/\"$new\"/; s/AltRadar v$re\"/AltRadar v$new\"/" "$vf"

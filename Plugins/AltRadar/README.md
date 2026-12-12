@@ -26,7 +26,8 @@ Measured with the real DrawUI against a simulated host (2600x2600 area, ~8000 en
 In POE2Fixer, open **Add from GitHub**, paste `https://github.com/torx10/AltRadar` and press **Add**.
 POE2Fixer installs the `AltRadar.zip` of the newest release, tagged with the version (`vX.Y.Z`), and
 updates when the version rises. X is the main version; Y.Z counts updates from 00 to 99, raised by CI
-on every push to `main` that changes the DLL (after X.9.9 comes X+1.0.0). The repository must be public for this; POE2Fixer has no GitHub login.
+on every push to `main` that changes the DLL. X changes only by hand: at X.9.9 updates stop (CI warns) until
+X is raised in `data/AltRadarVersion.h`. The repository must be public for this; POE2Fixer has no GitHub login.
 
 By hand:
 
