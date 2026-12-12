@@ -99,6 +99,7 @@
     <ClInclude Include="data\ActionChecks.h" />
     <ClInclude Include="data\RuleGroups.h" />
     <ClInclude Include="data\AltRadarVersion.h" />
+    <ClInclude Include="data\AreaCensus.h" />
     <ClInclude Include="data\CampaignData.h" />
     <ClInclude Include="data\CampaignGuide.h" />
     <ClInclude Include="data\DisplayRulesStore.h" />
@@ -146,6 +147,7 @@
     <ClInclude Include="ui\RadarUiCampaign.h" />
     <ClInclude Include="ui\RadarUiCommon.h" />
     <ClInclude Include="ui\RadarUiSetup.h" />
+    <ClInclude Include="ui\RadarUiTheme.h" />
     <ClInclude Include="ui\RadarUiHotkeys.h" />
     <ClInclude Include="ui\RadarUiLandmarks.h" />
     <ClInclude Include="ui\RadarUiMap.h" />

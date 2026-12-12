@@ -12,12 +12,14 @@
 #include "ui/RadarUiLeagues.h"
 #include "ui/RadarUiCampaign.h"
 #include "ui/RadarUiSetup.h"
+#include "ui/RadarUiTheme.h"
 
 namespace RadarUi {
 
 inline void DrawSettings(RadarRender::RadarOverlay& overlay, UiState& ui,
                          PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
                          const std::filesystem::path& pluginDir) {
+    const ThemeScope theme(overlay.cfg.OwnColours);
     if (ImGui::BeginTabBar("AltRadarTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
         const auto tab = [](const char* label, auto&& body) {
             if (!ImGui::BeginTabItem(label)) return;

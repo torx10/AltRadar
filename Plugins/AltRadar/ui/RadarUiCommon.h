@@ -5,6 +5,7 @@
 
 #include "data/RadarConfig.h"
 #include "data/AltRadarVersion.h"
+#include "data/AreaCensus.h"
 #include "data/DisplayRulesStore.h"
 #include "data/IconTables.h"
 #include "data/TargetDatabase.h"
@@ -36,6 +37,17 @@
 
 namespace RadarUi {
 
+// One kind of entity near the player (Markers > In this area).
+struct HereRow {
+    std::string path;
+    std::string name;
+    RadarData::DisplayRule seed;  // the entity as a rule: category, rarity, chest state
+    size_t ruleIndex = SIZE_MAX;  // the rule that decides it; SIZE_MAX: none
+    bool drawn = false;
+    int count = 0;
+    int group = 0;                // RadarData::RuleGroups::Group
+};
+
 struct UiState {
     char        rulePickerSearch[128]{};
     int         rulePickerCategory = 0;
@@ -59,6 +71,8 @@ struct UiState {
     std::chrono::steady_clock::time_point rulesCheckedAt{};
     char        landmarkSearch[128]{};
     char        ruleSearch[128]{};
+    std::vector<HereRow> hereRows;  // re-counted twice a second while the Markers tab is open
+    std::chrono::steady_clock::time_point hereAt{};
     int         landmarkView = 0;  // LandmarkView
 
     bool        editModalOpen = false;

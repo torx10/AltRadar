@@ -2961,7 +2961,7 @@
             ],
             "Mods": [],
             "Name": "Expedition",
-            "Navigable": true,
+            "Navigable": false,
             "Poi": "",
             "Rarity": "",
             "Reaction": "",
@@ -3041,5 +3041,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 9
+    "SchemaVersion": 10
 }

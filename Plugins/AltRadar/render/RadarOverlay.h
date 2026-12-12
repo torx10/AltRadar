@@ -846,7 +846,8 @@ public:
     std::vector<PathTargetSpec>   pathTargets;
     std::chrono::steady_clock::time_point pathTargetsAt{};
 
-    // What PathFinder draws a way to: POIs marked Draw Path (landmarks, room targets) and, with
+    // What PathFinder draws a way to: POIs marked Draw Path (landmarks, room targets), the nearest
+    // entity of each marker rule with Path ticked, and, with
     // RuneShapePathToBest, the unfinished Runeshape(s) with the best weight (ties each get one).
     std::vector<PathTargetSpec> CollectPathTargets(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) const {
         std::vector<PathTargetSpec> out;
@@ -865,6 +866,9 @@ public:
                                CampaignColor(s.priority), std::string("Campaign: ") + s.text});
             }
         }
+        for (const auto& h : cache.entities.pathHits)  // marker rules with Path ticked
+            out.push_back({0x6000000000000000ull | (static_cast<uint64_t>(h.ruleIndex & 0xFFFFFF) << 32) | h.id,
+                           h.gridX, h.gridY, h.color, h.label});
         if (cfg.DropPath && cfg.ValuableDrops) {
             if (const auto* best = drops.Best())
                 out.push_back({0x5000000000000000ull | (best->key & 0x0FFFFFFFFFFFFFFFull), best->gridX, best->gridY,

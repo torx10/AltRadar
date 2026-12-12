@@ -44,6 +44,15 @@ struct EntityDrawCache {
         float size = 1.f;  // RadarData::WispSizeScale
     };
     std::vector<WispDeposit> wispDeposits;  // for the harvest route
+    // The nearest drawn entity of each rule with Path ticked (DisplayRule::navigable).
+    struct PathHit {
+        size_t ruleIndex = SIZE_MAX;
+        uint32_t id = 0;
+        float gridX = 0.f, gridY = 0.f, dist2 = 0.f;
+        ImU32 color = 0;
+        std::string label;
+    };
+    std::vector<PathHit> pathHits;
     // Monster mods by entity address, re-read once a second: the spirit rules read every
     // monster's mods, and mods rarely change (a possession is caught within a second).
     // shortcut: an address reused by a new entity in the same area keeps the old mods for up to
@@ -61,6 +70,7 @@ struct EntityDrawCache {
         cmds.clear();
         wispCounts.fill(0);
         wispDeposits.clear();
+        pathHits.clear();
         modCache.clear();
         remembered.clear();
         liveRememberedKeys.clear();
@@ -147,6 +157,7 @@ struct EntityDrawCache {
         cmds.clear();
         wispCounts.fill(0);
         wispDeposits.clear();
+        pathHits.clear();
         liveRememberedKeys.clear();
         const auto now = std::chrono::steady_clock::now();
         const MonsterModsLookup modsLookup = [&](const PluginSDK::Entity& e) -> const std::vector<PluginSDK::MonsterMod>& {
@@ -212,6 +223,23 @@ struct EntityDrawCache {
             if (marker.useRuneshapeColor && e.Id != 0) {
                 if (const auto it = runeshapeColors.find(e.Id); it != runeshapeColors.end())
                     cmd.markerColor = it->second;
+            }
+
+            if (marker.matchedRule && marker.matchedRule->navigable && snap.Player.IsValid) {
+                const float dx = e.GridPositionX - snap.Player.GridPositionX, dy = e.GridPositionY - snap.Player.GridPositionY;
+                const float d2 = dx * dx + dy * dy;
+                auto hit = std::find_if(pathHits.begin(), pathHits.end(),
+                                        [&](const PathHit& h) { return h.ruleIndex == marker.matchedRuleIndex; });
+                if (hit == pathHits.end()) hit = pathHits.insert(pathHits.end(), PathHit{marker.matchedRuleIndex});
+                else if (hit->dist2 <= d2) hit = pathHits.end();
+                if (hit != pathHits.end()) {
+                    hit->id = e.Id;
+                    hit->gridX = e.GridPositionX;
+                    hit->gridY = e.GridPositionY;
+                    hit->dist2 = d2;
+                    hit->color = cmd.markerColor;
+                    hit->label = !cmd.label.empty() ? cmd.label : marker.matchedRule->name;
+                }
             }
 
             if (!cfg.UseLegacyClassifier && marker.matchedRule

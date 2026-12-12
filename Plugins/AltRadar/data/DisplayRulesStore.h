@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 9;
+    static constexpr int kSchemaVersion = 10;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -31,6 +31,7 @@ public:
         std::vector<std::string_view> fixed;  // matching conditions corrected; colour, size, label kept
         std::vector<std::string_view> moved;  // moved to where a fresh install has them
         std::vector<Rename> renamed;          // plain names, unless the user renamed the rule
+        std::vector<std::string_view> unpathed;  // Path (navigable) cleared
     };
     static inline const std::vector<StockRuleChange> kStockRuleChanges = {
         {2, {"stock.vaal_strongbox", "stock.ezomyte_strongbox", "stock.ventors_strongbox",
@@ -102,6 +103,9 @@ public:
              {"stock.delirium_bomb", "Delirium Bomb"},
              {"stock.hide_guard", "Guard"},
          }},
+        // Path on a marker rule now draws a path (the In this area list); the Expedition rule had it
+        // set while it did nothing.
+        {10, {}, {}, {}, {}, {"stock.expedition"}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
@@ -146,6 +150,11 @@ public:
                         it->name = def->name;
                         ++changed;
                     }
+            for (const auto id : change.unpathed)
+                if (auto it = findIn(rules, id); it != rules.end() && it->navigable) {
+                    it->navigable = false;
+                    ++changed;
+                }
             // Take out the moved rules, then put them and the added ones back in default order,
             // each just before the next default rule the file has.
             std::vector<DisplayRule> pending;

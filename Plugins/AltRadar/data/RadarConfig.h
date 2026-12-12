@@ -62,6 +62,7 @@ struct RadarConfig {
     int   PlayerNameStyle = 0;          // 0 = character name, 1 = the word "Player"
     float PlayerNameTextScale = 1.f;
     bool  PlayerNameIncludeSelf = false;
+    bool  OwnColours = true;            // AltRadar's palette in its settings; off follows the POE2Fixer theme
     bool  ScaleWispsBySize = true;
     bool  ScanFarWisps = false;   // read sleeping entities where wisps are, so far deposits show (costly)
     int   EntityUpdateIntervalMs = 33;  // at most this often: full snapshot + entity marker rebuild
@@ -184,6 +185,7 @@ struct RadarConfig {
         PlayerNameStyle = std::clamp(j.value("PlayerNameStyle", PlayerNameStyle), 0, 1);
         PlayerNameTextScale = std::clamp(j.value("PlayerNameTextScale", PlayerNameTextScale), 0.5f, 3.f);
         PlayerNameIncludeSelf = j.value("PlayerNameIncludeSelf", PlayerNameIncludeSelf);
+        OwnColours = j.value("OwnColours", OwnColours);
         ScaleWispsBySize = j.value("ScaleWispsBySize", ScaleWispsBySize);
         ScanFarWisps = j.value("ScanFarWisps", ScanFarWisps);
         EntityUpdateIntervalMs = std::clamp(j.value("EntityUpdateIntervalMs", EntityUpdateIntervalMs), 0, 250);
@@ -306,6 +308,7 @@ struct RadarConfig {
         j["DrawPoiIcons"] = DrawPoiIcons;
         j["EnablePOIBackground"] = EnablePOIBackground;
         j["ShowPlayerNames"] = ShowPlayerNames;
+        j["OwnColours"] = OwnColours;
         j["PlayerNameStyle"] = PlayerNameStyle;
         j["PlayerNameTextScale"] = PlayerNameTextScale;
         j["PlayerNameIncludeSelf"] = PlayerNameIncludeSelf;

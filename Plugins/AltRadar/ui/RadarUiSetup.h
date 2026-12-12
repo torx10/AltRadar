@@ -1398,6 +1398,10 @@ inline void DrawSetupTab(RadarData::RadarConfig& cfg, UiState& ui, RadarRender::
                               "Deletes config/targets/overrides.json."))
                 ui.requestResetLandmarkOverrides = true;
         });
+        Card("##gLook", ICON_FA_PALETTE, "Look", nullptr, [&] {
+            Check("AltRadar's own colours", "ownColours", &cfg.OwnColours,
+                  "Off: these settings follow your POE2Fixer theme, like its other tabs.");
+        });
     });
 
     DrawDiagnostics(cfg, overlay, ctx, snap);

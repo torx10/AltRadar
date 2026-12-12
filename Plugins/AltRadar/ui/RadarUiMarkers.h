@@ -654,7 +654,8 @@ inline void DrawDisplayRuleStyleRow(bool hideEditable, bool& hideValue,
                                     float& size,
                                     bool* rememberUntilZone = nullptr,
                                     bool showRuneshapeColorSource = false,
-                                    bool* useRuneshapeColor = nullptr) {
+                                    bool* useRuneshapeColor = nullptr,
+                                    bool* navigable = nullptr) {
     ImGui::BeginGroup();
     DrawRuleEditorTextLabel("Marker", 132.f);
     DrawMarkerShapeCombo("##Marker", shape);
@@ -687,6 +688,13 @@ inline void DrawDisplayRuleStyleRow(bool hideEditable, bool& hideValue,
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("When this rule matches an entity, keep showing its last known marker location until you change zone.");
         }
+    }
+    if (navigable) {
+        ImGui::SameLine();
+        ImGui::BeginDisabled(hideValue);
+        ImGui::Checkbox("Path to the nearest", navigable);
+        ImGui::EndDisabled();
+        PluginUi::Tip("The PathFinder leads you to the nearest thing this rule draws (Draw paths on the Paths tab).");
     }
 
     ImGui::EndGroup();
@@ -755,7 +763,7 @@ inline void DrawDisplayRuleRow(size_t index, RadarData::IconTables& icons, RuleS
         const bool runeshapeEligible = RadarData::IsRuneshapeColourEligible(rule);
         DrawDisplayRuleStyleRow(true, rule.hide, rule.markerShape, rule.markerColor, rule.size,
                                 &rule.rememberUntilZone,
-                                runeshapeEligible, &rule.useRuneshapeColor);
+                                runeshapeEligible, &rule.useRuneshapeColor, &rule.navigable);
         ImGui::TreePop();
     }
     PopRuleCardStyle();
@@ -1118,6 +1126,178 @@ inline void DrawValuableDropsCard(RadarData::RadarConfig& cfg, PluginSDK::Contex
 }
 
 // Markers: the display rules (top-down, first match wins) and the entities never drawn.
+// Markers > In this area: every kind of thing near you, with whether it is drawn and a path to it.
+inline bool InterestingWhenUndrawn(PluginSDK::EntityType type) {
+    using ET = PluginSDK::EntityType;
+    switch (type) {
+    case ET::Monster: case ET::Chest: case ET::NPC: case ET::Shrine: case ET::AreaTransition:
+    case ET::OtherImportant: case ET::ExpeditionMarker: case ET::ExpeditionRemnant: case ET::AzmeriWisp:
+    case ET::DeliriumSpawner: case ET::Player:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Counts with the same filters and rules as the map, so a row says what the map shows. The
+// settings get a snapshot without entities, so this takes its own, at most twice a second.
+inline void CountHere(UiState& ui, PluginSDK::Context* ctx, const PluginSDK::Snapshot& light,
+                      RadarRender::RadarOverlay& overlay) {
+    const auto now = std::chrono::steady_clock::now();
+    if (ui.hereAt != std::chrono::steady_clock::time_point{} && now - ui.hereAt < std::chrono::milliseconds(500)) return;
+    ui.hereAt = now;
+    ui.hereRows.clear();
+    if (!ctx || !light.IsAttached || light.State != PluginSDK::GameState::InGame) return;
+    const PluginSDK::Snapshot snap = ctx->Game.GetSnapshot();
+    const auto& cfg = overlay.cfg;
+    auto& modCache = overlay.cache.entities.modCache;
+    const RadarRender::MonsterModsLookup mods = [&](const PluginSDK::Entity& e) -> const std::vector<PluginSDK::MonsterMod>& {
+        auto& cached = modCache[e.Address];
+        if (cached.readAt == std::chrono::steady_clock::time_point{} || now - cached.readAt >= std::chrono::seconds(1)) {
+            cached.mods = ctx->Components.EnumerateMonsterMods(e.Components.OMP);
+            cached.readAt = now;
+        }
+        return cached.mods;
+    };
+    std::unordered_map<std::string, size_t> rowOf;
+    for (const auto& e : snap.Entities) {
+        if (!e.IsValid || RadarRender::EntityDrawCache::IsSelfEntity(e, snap)) continue;
+        if (e.EntityState == PluginSDK::EntityState::Useless) continue;
+        const bool wisp = e.EntityType == PluginSDK::EntityType::AzmeriWisp;
+        if (e.IsSleeping && !wisp) continue;
+        if (cfg.HideOutsideNetworkBubble && e.Zone == PluginSDK::NearbyZone::Far && !wisp) continue;
+        if (e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0) continue;
+        const std::string path = RadarData::NarrowPath(e.Path);
+        if (path.empty() || overlay.targets.ignorePatterns.MatchesAny(path)) continue;
+        const auto marker = RadarRender::ClassifyEntity(ctx, e, path, overlay.icons, cfg, &mods);
+        const bool drawn = marker.matched && !marker.hidden && marker.style.size > 0.f
+                           && marker.style.shape != RadarData::MarkerShape::None;
+        if (!drawn && !InterestingWhenUndrawn(e.EntityType)) continue;
+        RadarData::DisplayRule seed = SeedRuleFromEntity(e);
+        const size_t ruleIndex = marker.matched ? marker.matchedRuleIndex : SIZE_MAX;
+        const std::string key = path + '|' + seed.rarity + '|' + std::to_string(ruleIndex);
+        auto [it, fresh] = rowOf.try_emplace(key, ui.hereRows.size());
+        if (fresh) {
+            HereRow row;
+            row.path = path;
+            row.name = RadarData::AreaCensus::PrettyEntityName(path);
+            if (!seed.rarity.empty() && seed.rarity != "Normal" && seed.categories == std::vector<std::string>{"Monster"})
+                row.name += " (" + seed.rarity + ")";
+            row.ruleIndex = ruleIndex < overlay.icons.displayRules.size() ? ruleIndex : SIZE_MAX;
+            row.drawn = drawn;
+            row.group = static_cast<int>(RadarData::RuleGroups::Of(
+                row.ruleIndex != SIZE_MAX ? overlay.icons.displayRules[row.ruleIndex] : seed));
+            row.seed = std::move(seed);
+            ui.hereRows.push_back(std::move(row));
+        }
+        ++ui.hereRows[it->second].count;
+    }
+    std::stable_sort(ui.hereRows.begin(), ui.hereRows.end(), [](const HereRow& a, const HereRow& b) {
+        if (a.group != b.group) return a.group < b.group;
+        if (a.drawn != b.drawn) return a.drawn;
+        if (a.count != b.count) return a.count > b.count;
+        return a.name < b.name;
+    });
+}
+
+inline void DrawHereCard(UiState& ui, RadarData::IconTables& icons, PluginSDK::Context* ctx,
+                         const PluginSDK::Snapshot& snap, RadarRender::RadarOverlay& overlay) {
+    using namespace PluginUi;
+    Card("##mkHere", ICON_FA_LOCATION_CROSSHAIRS, "In this area",
+         "Every kind of monster, chest and object near you, as the map treats it now.\n"
+         "Show and Path write a rule for that kind under My rules, so they apply in every area;\n"
+         "the reset button takes that rule away again. Path needs Draw paths (Paths tab).", [&] {
+        CountHere(ui, ctx, snap, overlay);
+        if (ui.hereRows.empty()) {
+            Hint("Nothing near you yet. Stand in an area with the game running.");
+            return;
+        }
+        auto& rules = icons.displayRules;
+        const float rowH = ImGui::GetFrameHeightWithSpacing();
+        int groups = 0;
+        for (size_t i = 0; i < ui.hereRows.size(); ++i)
+            groups += i == 0 || ui.hereRows[i].group != ui.hereRows[i - 1].group;
+        const float wanted = rowH * static_cast<float>(ui.hereRows.size() + groups * 2);
+        const bool scroll = wanted > rowH * 16.f;
+        if (scroll) ImGui::BeginChild("##hereList", ImVec2(0.f, rowH * 16.f));
+        bool changed = false;
+        const Palette pal = Colors();
+        for (size_t start = 0; start < ui.hereRows.size();) {
+            const int group = ui.hereRows[start].group;
+            size_t end = start;
+            int things = 0;
+            while (end < ui.hereRows.size() && ui.hereRows[end].group == group) things += ui.hereRows[end++].count;
+            char header[96];
+            std::snprintf(header, sizeof(header), "%s   %d here###hereGroup%d",
+                          RadarData::RuleGroups::kNames[group], things, group);
+            const bool open = ImGui::CollapsingHeader(header, group == static_cast<int>(RadarData::RuleGroups::Group::Hidden)
+                                                                  ? 0 : ImGuiTreeNodeFlags_DefaultOpen);
+            if (open && ImGui::BeginTable("##here", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+                const float cell = ImGui::GetFrameHeight();
+                ImGui::TableSetupColumn("##look", ImGuiTableColumnFlags_WidthFixed, 18.f);
+                ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1.f);
+                ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Count").x);
+                ImGui::TableSetupColumn("Show", ImGuiTableColumnFlags_WidthFixed, std::max(cell, ImGui::CalcTextSize("Show").x));
+                ImGui::TableSetupColumn("Path", ImGuiTableColumnFlags_WidthFixed, std::max(cell, ImGui::CalcTextSize("Path").x));
+                ImGui::TableSetupColumn("Decided by", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+                ImGui::TableHeadersRow();
+                for (size_t i = start; i < end; ++i) {
+                    const HereRow& row = ui.hereRows[i];
+                    const RadarData::DisplayRule* rule = row.ruleIndex < rules.size() && !changed ? &rules[row.ruleIndex] : nullptr;
+                    const bool own = rule && RadarData::AreaCensus::FindOwnRule(rules, row.path, row.seed) == row.ruleIndex;
+                    ImGui::PushID(static_cast<int>(i));
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    if (row.drawn && rule) DrawRuleMarkerPreview(rule->markerShape, rule->markerColor, 5.f);
+                    ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
+                    if (row.drawn) ImGui::TextUnformatted(row.name.c_str());
+                    else ImGui::TextDisabled("%s", row.name.c_str());
+                    Tip(row.path.c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::Text("%d", row.count);
+                    ImGui::TableNextColumn();
+                    bool show = row.drawn;
+                    ImGui::BeginDisabled(changed);
+                    if (ImGui::Checkbox("##show", &show))
+                        changed = RadarData::AreaCensus::SetShown(rules, row.path, row.seed, rule, show, UserRuleInsertIndex(rules));
+                    Tip(show ? "Drawn. Untick to leave this kind off the map everywhere."
+                             : "Not drawn. Tick to draw this kind everywhere.");
+                    ImGui::TableNextColumn();
+                    bool path = row.drawn && rule && rule->navigable;
+                    if (ImGui::Checkbox("##path", &path))
+                        changed = RadarData::AreaCensus::SetPath(rules, row.path, row.seed, rule, path, UserRuleInsertIndex(rules));
+                    Tip("A path to the nearest one of this kind.");
+                    ImGui::EndDisabled();
+                    ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
+                    if (own) {
+                        ImGui::TextColored(pal.Accent, "Your rule");
+                        ImGui::SameLine();
+                        if (SubtleButton(ICON_FA_ROTATE_LEFT "##reset") && !changed)
+                            changed = RadarData::AreaCensus::Reset(rules, row.path, row.seed);
+                        Tip("Take your rule for this kind away; the other rules decide again.");
+                    } else if (rule) {
+                        ImGui::TextDisabled("%s", rule->name.empty() ? "a rule" : rule->name.c_str());
+                    } else {
+                        ImGui::TextDisabled("no rule");
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+            }
+            start = end;
+        }
+        if (scroll) ImGui::EndChild();
+        if (changed) {
+            RadarData::DisplayRulesStore::EnsureStableIds(rules);
+            MarkDisplayRulesDirty(ui);
+            ui.hereAt = {};
+        }
+    });
+}
+
 inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& icons,
                                 UiState& ui, PluginSDK::Context* ctx,
                                 const PluginSDK::Snapshot& snap,
@@ -1159,6 +1339,7 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
         }
     });
 
+    DrawHereCard(ui, icons, ctx, snap, overlay);
     DrawValuableDropsCard(cfg, ctx, overlay);
 
     ImGui::SetNextItemWidth(-1.f);

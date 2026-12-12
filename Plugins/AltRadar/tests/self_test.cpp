@@ -26,6 +26,7 @@
 #include "data/CampaignRewards.h"
 #include "data/OffsetFinder.h"
 #include "data/ActionChecks.h"
+#include "data/AreaCensus.h"
 #include "data/OffsetChecks.h"
 #include "data/OffsetLibrary.h"
 #include "data/PathMatcher.h"
@@ -137,12 +138,14 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.PathToExits = true;
     cfg.ExitPathColor = ImVec4(1.f, 0.5f, 0.25f, 1.f);
     cfg.CampaignRewardColor = ImVec4(0.1f, 0.2f, 0.3f, 1.f);
+    cfg.OwnColours = false;
     cfg.Save(pluginDir);
     RadarConfig back;
     back.Load(pluginDir);
     assert(back.PathLineWidth == 2.5f && back.PathArrowSpacing == 40 && back.PathArrowSpeed == 0);
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
     assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
+    assert(!back.OwnColours && RadarConfig{}.OwnColours);
     assert(back.CampaignRewardColor.z == 0.3f && back.CampaignMainColor.x == RadarConfig{}.CampaignMainColor.x);
     assert(!RadarConfig{}.PathToExits);  // off unless asked for
 
@@ -309,6 +312,57 @@ static void TestChestPathsReachTheRightRule() {
 
 // Every built-in rule is placed in a Markers group on purpose, every group has rules, and the
 // list names no rule that is gone.
+// Markers > In this area: readable names, and Show / Path / Reset on one kind's own rule.
+static void TestAreaCensus() {
+    namespace AC = RadarData::AreaCensus;
+    assert(AC::PrettyEntityName("Metadata/Monsters/Wolves/RottenWolf1") == "Rotten Wolf");
+    assert(AC::PrettyEntityName("Metadata/NPC/Town/NPCGuard") == "NPC Guard");
+    assert(AC::PrettyEntityName("Metadata/Chests/Conquerors/Act1MissionsSpoilsEpic") == "Act1 Missions Spoils Epic");
+    assert(AC::PrettyEntityName("Metadata/Monsters/Thing/Spider_Large@71") == "Spider Large");
+    assert(AC::PrettyEntityName("Metadata/MiscellaneousObjects/Waypoint") == "Waypoint");
+    assert(AC::PrettyEntityName("12") == "12");
+
+    const std::string wolf = "Metadata/Monsters/Wolves/RottenWolf1";
+    DisplayRule seed;
+    seed.categories = {"Monster"};
+    seed.rarity = "Rare";
+    DisplayRule stateHide;  // stands for the rules that come before the player's
+    stateHide.id = "stock.hide_dead_monsters";
+    stateHide.source = "Seeded";
+    DisplayRule rares;
+    rares.id = "stock.rare";
+    rares.source = "Seeded";
+    rares.categories = {"Monster"};
+    rares.rarity = "Rare";
+    rares.markerColor = {9, 8, 7, 255};
+    rares.size = 4.f;
+    std::vector<DisplayRule> rules = {stateHide, rares};
+
+    // Hiding a kind drawn by a built-in rule adds the player's own rule, after the state hides.
+    assert(AC::SetShown(rules, wolf, seed, &rules[1], false, 1));
+    assert(rules.size() == 3 && rules[1].source == "User" && rules[1].hide);
+    assert(rules[1].matchTerms == std::vector<std::string>{wolf} && rules[1].rarity == "Rare");
+    assert(rules[1].name == "Rotten Wolf" && rules[1].markerColor.r == 9);  // keeps the look it had
+    assert(AC::FindOwnRule(rules, wolf, seed) == 1u);
+    assert(!AC::SetShown(rules, wolf, seed, &rules[1], false, 1));  // already hidden
+
+    // Path shows it again and marks it; another rarity of the same monster is a different kind.
+    assert(AC::SetPath(rules, wolf, seed, &rules[1], true, 1));
+    assert(rules.size() == 3 && !rules[1].hide && rules[1].navigable);
+    DisplayRule normal = seed;
+    normal.rarity = "Normal";
+    assert(!AC::FindOwnRule(rules, wolf, normal));
+    assert(!AC::SetPath(rules, wolf, normal, nullptr, false, 1));  // nothing to turn off
+    // Hiding drops the path; reset takes the rule away.
+    assert(AC::SetShown(rules, wolf, seed, &rules[1], false, 1) && !rules[1].navigable);
+    assert(AC::Reset(rules, wolf, seed) && rules.size() == 2 && !AC::Reset(rules, wolf, seed));
+
+    // Showing an undrawn kind starts from the seed's look.
+    seed.markerColor = {1, 1, 1, 255};
+    assert(AC::SetShown(rules, wolf, seed, nullptr, true, 1));
+    assert(!rules[1].hide && rules[1].markerColor.r == 1);
+}
+
 static void TestRuleGroups() {
     using RadarData::RuleGroups::Group;
     const auto rules = IconTables::DefaultDisplayRules();
@@ -347,6 +401,7 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     old[IndexOf(old, "stock.omen_chest")].matchTerms = {"Chests\\LeagueAzmeri\\OmenChest"};
     old[IndexOf(old, "stock.hide_no_flame_urn")].name = "NoFlameUrn";  // as it shipped
     old[IndexOf(old, "stock.player_self")].name = "Me";                // renamed by the user
+    old[IndexOf(old, "stock.expedition")].navigable = true;            // set while Path did nothing
     for (const char* id : {"stock.strongbox_large", "stock.breach_chest", "stock.expedition_chest", "stock.expedition"}) {
         const auto rule = old[IndexOf(old, id)];  // where the old defaults had them
         old.erase(old.begin() + IndexOf(old, id));
@@ -368,6 +423,7 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     assert(rules[IndexOf(rules, "stock.omen_chest")].matchTerms == std::vector<std::string>{"OmenChest"});
     assert(rules[IndexOf(rules, "stock.hide_no_flame_urn")].name == "Unlit urns");
     assert(rules[IndexOf(rules, "stock.player_self")].name == "Me");
+    assert(!rules[IndexOf(rules, "stock.expedition")].navigable);
     assert(IndexOf(rules, "user.my_rule") == 0);
     assert(nlohmann::json::parse(ReadAll(DisplayRulesStore::PathFor(pluginDir)))["SchemaVersion"] == DisplayRulesStore::kSchemaVersion);
 
@@ -2450,6 +2506,7 @@ int main() {
     TestUniqueStrongboxDefaults();
     TestStockRuleOrder();
     TestRuleGroups();
+    TestAreaCensus();
     TestChestPathsReachTheRightRule();
     TestDisplayRulesUpgrade(dir / "plugin4");
     TestRestoreDefaultsKeepsUserRules(dir / "plugin15");

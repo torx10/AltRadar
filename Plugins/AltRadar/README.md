@@ -67,7 +67,12 @@ grouped by what you are doing:
 - **Map** — the radar on or off, edge arrows for marked targets off the minimap or the large
   map, when it hides (towns, pause, alt-tab, large game panels), the terrain look, player names
   (character name or "Player", text size, optionally yourself) and performance limits
-- **Markers** — the display rules (generated vector markers and sizes, with a search): your own
+- **Markers** — **In this area** first: every kind of monster, chest and object near you, grouped like
+  the built-in rules, with how many there are, whether the map draws it and which rule decides. Show
+  and Path on a row write your own rule for that kind (applied in every area; Path has the
+  PathFinder lead you to the nearest one), and a reset button takes that rule away. Below it the
+  display rules (generated vector markers and sizes, with a search; any rule can also have
+  **Path to the nearest**): your own
   rules first (checked before the built-in ones, and the only ones you reorder), then the built-in
   rules in groups (Monsters, Strongboxes and chests, Encounters, Travel and town, Quests and NPCs,
   Players, Hidden from the map), each with a count and All on / All off; rules can also match an entity's model (`Model`), which is how the Vaal, Ezomyte, Ventor's
@@ -121,7 +126,8 @@ grouped by what you are doing:
   Act 4 tattoo count from the game's own reward flags), and lists what is left in this act; the step
   window can show your level against the area's (green with full experience, red outside the band,
   which is PoE1's and reported for PoE2). Progress is kept per character
-- **Setup** — **Hotkeys**, **Presets**, resets and **Diagnostics**. Hotkeys (none bound until you pick keys):
+- **Setup** — **Hotkeys**, **Presets**, resets, **Look** and **Diagnostics**. Look: AltRadar's own
+  colours (warm charcoal, copper headings, sage green for what is on) or your POE2Fixer theme. Hotkeys (none bound until you pick keys):
   radar on/off, paths on/off, campaign step done, campaign back one step; each a key plus
   Ctrl/Shift/Alt. They are checked against the game's own bindings (both click-to-move and WASD,
   read from `Documents\My Games\Path of Exile 2\poe2_production_Config.ini`): a key the game uses is

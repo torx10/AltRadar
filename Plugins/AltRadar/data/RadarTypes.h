@@ -216,8 +216,7 @@ struct DisplayRule {
     float                    size = 6.f;
     std::string              label;
     bool                     rememberUntilZone = false;
-    // Persisted/exposed for future GPS/pathing work; runtime matching does not use this yet.
-    bool                     navigable = false;
+    bool                     navigable = false;  // Path: the PathFinder leads to the nearest match
 };
 
 // Called for every rule term of every entity on each refresh, so kept cheap: find the term's first

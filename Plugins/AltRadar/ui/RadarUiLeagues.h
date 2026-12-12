@@ -19,7 +19,6 @@ inline RadarData::DisplayRule BuildExpeditionRuleDefault() {
     rule.markerColor = {38, 230, 217, 255};
     rule.size = 7.f;
     rule.label = "Expedition";
-    rule.navigable = true;
     rule.useRuneshapeColor = true;
     return rule;
 }
