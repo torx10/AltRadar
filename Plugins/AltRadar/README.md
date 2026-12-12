@@ -117,9 +117,10 @@ Seven tabs, grouped by what you are doing:
   uniques in the unique colour (optionally every unique, whatever its price), names and values on
   the large map, and an optional path to the most valuable. Each item is read once, nearest first,
   for at most 1 ms per entity update.
-- **Campaign** — off by default: a guide through Acts 1–4 and the Interludes (domistae's 0.5.5
-  route, via FurkanCodes/POE2Radar and brought up to date with domistae's 0.5.5 changes; in zones
-  that have a tell, domistae's tip for finding the way): the next step in a small window with its
+- **Campaign** — off by default: a guide through Acts 1–6. Acts 1–4 follow domistae's 0.5.5
+  route (via FurkanCodes/POE2Radar, brought up to date with domistae's 0.5.5 changes and checked
+  against the 1.0 game data; in zones that have a tell, domistae's tip for finding the way), Acts 5–6
+  the game's own quest objectives: the next step in a small window with its
   rewards, and a path to it through the PathFinder — vermillion for the main story, pink for a step
   worth a reward, gray for skippable ones (hidden by default; all three colours can be changed). It
   moves on by itself, forward only: from the areas the character has entered and the areas the main

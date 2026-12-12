@@ -2382,7 +2382,23 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             const size_t well = idx("act2.the-well-of-souls.use-well-of-souls");
             const size_t kaimana = idx("act4.ngakanu.opt-give-shark-fin-to-kaimana");
             assert(passage == idx("act2.mastodon-badlands.opt-shrine-of-bones-effigy-near-checkpoint-support-gem-lv2") + 1);
-            assert(well == passage + 1 && kaimana == idx("act4.ngakanu.opt-mad-butcher-in-the-large-hut-loot") + 1);
+            assert(well == passage + 1 && kaimana == idx("act4.heart-of-the-tribe.return-talk-to-hooded-one") + 1);
+            assert(kSteps[kaimana].area == std::string_view("G4_town"));
+            // 1.0's second Arastas and Ngakanu are the route's (the first are early visits it skips),
+            // and the Water Goddess is in Buried Shrines.
+            assert(kSteps[idx("act4.arastas.kill-torvian")].area == std::string_view("G4_8b"));
+            assert(kSteps[idx("act4.arastas.enter-excavation")].destination == std::string_view("G4_10"));
+            assert(kSteps[idx("act4.the-excavation.sail-to-ngakanu")].destination == std::string_view("G4_11_1b"));
+            assert(kSteps[idx("act4.ngakanu.enter-heart-of-the-tribe")].area == std::string_view("G4_11_1b"));
+            assert(kSteps[idx("act2.the-heart-of-keth.everburning-cinders")].area == std::string_view("G2_4_3"));
+            const size_t rog = idx("act4.kingsmarch-hub.take-boat-charter-from-rog");
+            assert(rog == idx("act4.kingsmarch-hub.continue-to-town-talk-to-alva-with-rog") + 1
+                   && kSteps[rog].doneFlags[0] == static_cast<int>(RadarQuest::FlagRow("BoatCharterHeld")));
+            // Talk steps find NPCs by their game path, which is not always their name.
+            assert(std::string_view(kSteps[idx("act4.kingsmarch-hub.talk-to-makoru-on-ship-choose-destination")].globs)
+                       .find("BoatCaptainFemale") != std::string_view::npos);
+            assert(std::string_view(kSteps[idx("act4.eye-of-hinekora.talk-to-matiki-at-the-well-he-s-at-the-well-not-in-town-click-well")].globs)
+                       .find("KaruiElder") != std::string_view::npos);
             assert(kSteps[passage].priority == Priority::Main && kSteps[well].priority == Priority::Main);
             assert(kSteps[kaimana].priority == Priority::Useful && kSteps[kaimana].kind == RadarCampaignData::Kind::Npc);
             Progress side;
@@ -2398,7 +2414,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             const size_t harbour = idx("act5.act5siegeoforiath.travel-inland");
             const size_t odyg = idx("act5.act5siegeoforiath.defeat-odyg-the-watch-sergeant");
             assert(ChapterHasSteps(5) && ChapterHasSteps(6) && std::string_view(kSteps[harbour].area) == "G5_1");
-            assert(harbour == idx("act4.heart-of-the-tribe.return-talk-to-hooded-one") + 1);
+            assert(harbour == idx("act4.ngakanu.opt-give-shark-fin-to-kaimana") + 1);
             assert(kSteps[odyg].kind == RadarCampaignData::Kind::Boss && kSteps[odyg].priority == Priority::Main);
             Progress landed;
             Advance(landed, in({"G5_1"}));
@@ -2420,12 +2436,13 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             assert(una == renly + 1 && kSteps[una].priority == Priority::Main);
             assert(kSteps[una].doneFlags[0] == static_cast<int>(RadarQuest::FlagRow("TreeOfSoulsQuestReceived")));
             // An "enter" step is done by the area's Visited flag on the route's first way in only: the
-            // later trip back into Traitor's Passage has none, or it would tick at once. Ngakanu can be
-            // visited early, so its step has none either.
+            // later trip back into Traitor's Passage has none, or it would tick at once. The route's
+            // Ngakanu is the second one (G4_11_1b), entered only after the Excavation.
             const int traitors = static_cast<int>(RadarQuest::FlagRow("Visited-G2_2"));
             assert(kSteps[idx("act2.the-ardura-caravan.travel-to-traitor-s-passage")].doneFlags[0] == traitors);
             assert(kSteps[idx("act2.the-ardura-caravan.travel-to-traitor-s-passage-don-t-enter")].doneFlags[0] == -1);
-            assert(kSteps[idx("act4.the-excavation.sail-to-ngakanu")].doneFlags[0] == -1);
+            assert(kSteps[idx("act4.the-excavation.sail-to-ngakanu")].doneFlags[0] ==
+                   static_cast<int>(RadarQuest::FlagRow("Visited-G4_11_1b")));
             // The flag is the area's own: Mawdun Quarry (G2_10_1) sets Visited-G2_10.
             assert(kSteps[idx("act2.the-ardura-caravan.travel-to-mawdun-quarry")].doneFlags[0] ==
                    static_cast<int>(RadarQuest::FlagRow("Visited-G2_10")));
@@ -2531,7 +2548,7 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(matches(zarka.globs, "Metadata/NPC/Four_Act2/MarakethMystic@60"));
         assert(!matches(zarka.globs, "Metadata/NPC/Four_Act2/MarakethTrader"));  // Shambrin
         const auto& farrow = kSteps[idx("act4.kingsmarch-hub.talk-to-farrow")];
-        assert(matches(farrow.globs, "Metadata/NPC/Four_Act4/FarrowAct4"));
+        assert(matches(farrow.globs, "Metadata/NPC/League/Expedition/FarrowTown_Sitting_Kingsmarch"));
     }
 
     // Detail levels: the main story only, also reward steps (the default), everything.

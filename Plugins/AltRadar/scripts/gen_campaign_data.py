@@ -179,6 +179,7 @@ DONE_FLAGS = {
     'act4.journey-s-end.kill-captain-harlin-loot-verisium': ['G4_2_2CaptainRothBossKilled'],
     'act4.whakapanu-island-frag-matiki-map.opt-shark-pit-great-white-one-shark-fin': ['Act4GreatWhiteOneDefeated', 'GreatWhiteOneDropHeld'],
     'act4.ngakanu.opt-give-shark-fin-to-kaimana': ['Act4MedicineWomanSharkFinTurnedIn', 'Act4MedicineWomanSharkFinTurnedIn2'],
+    'act4.kingsmarch-hub.take-boat-charter-from-rog': ['BoatCharterHeld', 'BoatCharterUsed'],
     'act4.halls-of-the-dead.tawhoa-s-test-tattoo': ['Tattoo1UsedMaster'],
     'act4.halls-of-the-dead.tasalio-s-test-tattoo': ['Tattoo2UsedMaster'],
     'act4.halls-of-the-dead.ngamahu-s-test-tattoo': ['Tattoo3UsedMaster'],
@@ -218,6 +219,7 @@ TORN_MAPS = [
     'act4.kedge-bay-map.opt-dead-man-s-chest-smuggler-s-stash-torn-map-4-in-total',
 ]
 CHANGED_055 = {
+    'act2.buried-shrines.enter-the-heart-of-keth': dict(text='Head for the shrine at the heart of the Buried Shrines.'),
     'act1.praetor-mausoleum.defeat-draven': dict(text="Kill Draven and take Draven's Memorial Key Piece."),
     'act1.consort-tomb.defeat-asinia': dict(text="Kill Asinia and take Asinia's Memorial Key Piece."),
     'act1.hunting-grounds.speak-delwyn': dict(text='(Opt) Talk to Delwyn: it only starts the wisp mechanic.', optional=True),
@@ -281,14 +283,48 @@ ADDED_055 = {
         tattoo_step('Tasalio', 'Cold', 'Intelligence'),
         tattoo_step('Ngamahu', 'Fire', 'Strength'),
     ],
-    'act4.ngakanu.opt-mad-butcher-in-the-large-hut-loot': [
-        dict(id='act4.ngakanu.opt-give-shark-fin-to-kaimana', areaName='Ngakanu',
-             text="(Opt) Talk to Kaimana and give her the Great White One's Shark Fin (missed here, she is in "
-                  'Kingsmarch after the act).', optional=True, rewards=["Kaom's Lesson or Rakiata's Lesson"],
-             target=dict(kind='Npc', label='Kaimana', allowedAreaCodes=['G4_11_1a'],
-                         metadataGlobs=['Metadata/NPC/Four_Act4/KaruiMedicineWoman*'])),
+    # Rog hands over the charter Makoru's ship needs (QuestStates: "Take the Boat Charter from Rog").
+    'act4.kingsmarch-hub.continue-to-town-talk-to-alva-with-rog': [
+        dict(id='act4.kingsmarch-hub.take-boat-charter-from-rog', areaName='Kingsmarch',
+             text='Take the Boat Charter from Rog.', optional=False,
+             target=dict(kind='Npc', label='Rog', allowedAreaCodes=['G4_town'],
+                         metadataGlobs=['Metadata/NPC/League/Expedition/Dealer'])),
+    ],
+    # Kaimana is in the first Ngakanu (G4_11_1a), which the route never visits, and in Kingsmarch
+    # once she is back from the second.
+    'act4.heart-of-the-tribe.return-talk-to-hooded-one': [
+        dict(id='act4.ngakanu.opt-give-shark-fin-to-kaimana', areaName='Kingsmarch',
+             text="(Opt) Once Kaimana is back in Kingsmarch, give her the Great White One's Shark Fin.",
+             optional=True, rewards=["Kaom's Lesson or Rakiata's Lesson"],
+             target=dict(kind='Npc', label='Kaimana', allowedAreaCodes=['G4_town'],
+                         metadataGlobs=['Metadata/NPC/Four_Act4/KaruiMedicineWomanKingsmarch'])),
     ],
 }
+
+
+# The route's areas where 1.0 has two of the same name, or none: the route's Arastas and Ngakanu are
+# the second ones (G4_8b after the weapon pieces, G4_11_1b after the Excavation; the first are
+# early visits it skips), and Azarian and the Water Goddess are in Buried Shrines, at its heart.
+AREAS_10 = {'act2.the-heart-of-keth.': ('G2_4_1', 'G2_4_3'), 'act4.arastas.': ('G4_8a', 'G4_8b'),
+            'act4.ngakanu.': ('G4_11_1a', 'G4_11_1b'), 'act4.the-excavation.sail-to-ngakanu': ('G4_11_1a', 'G4_11_1b')}
+TARGETS_10 = {
+    'act2.buried-shrines.enter-the-heart-of-keth': dict(kind='NonSpatial', label='Campaign instruction',
+                                                        allowedAreaCodes=['G2_4_3'], destinationAreaCode=''),
+    'act4.arastas.enter-excavation': dict(kind='AreaTransition', label='The Excavation', allowedAreaCodes=['G4_8b'],
+                                          destinationAreaCode='G4_10'),
+}
+
+
+def fix_areas_10(o):
+    t = o.setdefault('target', {})
+    if o['id'] in TARGETS_10:
+        t.update(TARGETS_10[o['id']])
+    for prefix, (old, new) in AREAS_10.items():
+        if o['id'].startswith(prefix):
+            t['allowedAreaCodes'] = [new if c == old else c for c in t.get('allowedAreaCodes') or [new]]
+            if t.get('destinationAreaCode') == old:
+                t['destinationAreaCode'] = new
+    return o
 
 
 def split_area(o):
@@ -321,7 +357,7 @@ def apply_055(objectives):
             out.append(dict(id=o['id'][:o['id'].rfind('.') + 1] + sp['suffix'], areaName=o['areaName'],
                             branch=o.get('branch'), text=sp['text'], optional=True, rewards=sp.get('rewards', []),
                             target=dict(kind='NonSpatial', allowedAreaCodes=split_area(o), guidance=sp['text'])))
-    out = [step for o in out for step in [o] + ADDED_055.get(o['id'], [])]
+    out = [fix_areas_10(step) for o in out for step in [o] + ADDED_055.get(o['id'], [])]
     missing = (REMOVED_055 | set(CHANGED_055) | set(ADDED_055)) - {o['id'] for o in objectives}
     return out, missing
 
@@ -799,17 +835,17 @@ def main(objdir, csvdir, dst, domistae):
     npc_paths, npc_display = {}, {}
     # An NPC with no path of its own there (Farrow, Matiki) is matched by its name inside the path
     # (Act 1's Farrow is .../npc/farrowact1dungeon).
+    # The entity is the row's Id (trailing underscores tell duplicate rows apart), or for one that is
+    # summoned, the monster in Metadata; Metadata is the base type, Metadata/NPC/NPC, for most.
     for r in csv.DictReader(open(f'{csvdir}/NPCs.csv', encoding='utf-8')):
-        path = r['Metadata']
-        usable = path and path != 'Metadata/NPC/NPC' and 'HideoutDecorations' not in path
+        found = {p.rstrip('_') for p in (r['Id'], r['Metadata'])
+                 if p.startswith('Metadata/') and p != 'Metadata/NPC/NPC' and 'HideoutDecorations' not in p}
         for name in {r['Name'], r['ShortName']}:
             name = (name or '').split(',')[0].strip()
             if len(name) < 3:
                 continue
             for n in {name, name[4:] if name.startswith('The ') else name}:
-                paths = npc_paths.setdefault(n.lower(), set())
-                if usable:
-                    paths.add(path)
+                npc_paths.setdefault(n.lower(), set()).update(found)
                 npc_display.setdefault(n.lower(), name)
     for n, paths in npc_paths.items():
         if not paths and len(n) >= 5 and ' ' not in n:
@@ -892,10 +928,8 @@ def main(objdir, csvdir, dst, domistae):
 
     # An "enter X" step is done by X's Visited flag, but only on the route's first way into X: a later
     # step back into X would tick at once, and take the steps before it along.
-    # Ngakanu's first form can be visited early for Kaimana, before the islands the route puts first.
     # The flag is the area's own FlagOnEntered (Mawdun Quarry, G2_10_1, sets Visited-G2_10), not one
     # areas share (EnteredHideout).
-    no_visited = {'act4.the-excavation.sail-to-ngakanu'}
     entered = [(a['Id'], (nums(a['FlagOnEntered']) or [None])[0]) for a in areas]
     shared = Counter(f for _, f in entered)
     enter_flag = {code: f for code, f in entered if f is not None and shared[f] == 1}
@@ -904,8 +938,7 @@ def main(objdir, csvdir, dst, domistae):
         seen.add(s['area'])
         d = s['destination']
         flag = enter_flag.get(d, flag_row.get(f'Visited-{d}'))
-        if (s['kind'] == 'AreaTransition' and d and d not in seen and s['flags'][0] == -1 and flag is not None
-                and s['id'] not in no_visited):
+        if s['kind'] == 'AreaTransition' and d and d not in seen and s['flags'][0] == -1 and flag is not None:
             s['flags'] = [flag, -1]
         if d:
             seen.add(d)
