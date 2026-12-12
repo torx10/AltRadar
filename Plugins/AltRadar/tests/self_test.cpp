@@ -2024,6 +2024,28 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     for (const auto& s : kSteps) assert(*s.area && FindArea(s.area));
     assert(std::string_view(kSteps[0].area) == "G1_1" && Anchors().front().step == 0);
 
+    // The route can be followed: each main step is where the last one left you (its exit's
+    // destination, else its area), one area on, or a waypoint or town away, walking at most one
+    // area from there. A step in the wrong act or a misspelled area fails here.
+    {
+        auto teleport = [](const RadarCampaignData::Area& a) { return a.town || a.waypoint; };
+        auto nextTo = [](std::string_view a, std::string_view b) { return RouteAreas(a, b).size() == 1; };
+        const RadarCampaignData::Step* prev = nullptr;
+        for (const auto& s : kSteps) {
+            if (s.priority != Priority::Main) continue;
+            assert(!*s.destination || FindArea(s.destination));
+            if (prev) {
+                const std::string_view at = *prev->destination ? prev->destination : prev->area;
+                const auto* to = FindArea(s.area);
+                bool ok = at == s.area || nextTo(at, s.area) || teleport(*to);
+                for (const auto& a : kAreas) ok = ok || (teleport(a) && nextTo(a.code, s.area));
+                if (!ok) std::fprintf(stderr, "unwalkable: %s -> %s\n", prev->id, s.id);
+                assert(ok);
+            }
+            prev = &s;
+        }
+    }
+
     // A new character on the Riverbank: nothing done, the first step is current.
     Progress p;
     Advance(p, in({"G1_1"}));

@@ -360,6 +360,13 @@ def bonus_passives(csvdir):
     return out
 
 
+def bonus_hints(csvdir):
+    """Where the game says each bonus passive's item is found ("Find Beira in Clearfell"), by flag."""
+    passives = list(csv.DictReader(open(f'{csvdir}/PassiveSkills.csv', encoding='utf-8')))
+    return {passives[int(r['PassiveSkill1'])]['Id'][len('QuestFlagRewardPassive'):].rstrip('_'): r['string_56']
+            for r in csv.DictReader(open(f'{csvdir}/PassiveSkillQuestStaticRewards.csv', encoding='utf-8'))}
+
+
 def bonus_text(passives, flags):
     """One reward, or a choice of them ("A (+x) or B (+y)"), with what every option gives apart."""
     options = [passives[f] for f in flags]
@@ -781,6 +788,20 @@ def main(objdir, csvdir, dst, domistae):
     # The other tattoo of each trial is the choice not made (MISSED_FLAGS).
     unused = set(passives) - bonus_used - set(MISSED_FLAGS.values())
     assert not unused, f'bonus passives no step gives: {sorted(unused)}'
+    # The place the game's hint names is on the route, in the same act, by the step that gives the
+    # reward: a reward step moved to the wrong act or zone fails here.
+    # The Goddess of Justice stands in the Abandoned Prison chapel (every route guide); the hint
+    # names Solitary Confinement, the zone behind it.
+    hint_wrong = {'act4.abandoned-prison-frag-matiki.open-chapel-kill-forael-use-goddess-of-justice-flask-choice'}
+    hints = bonus_hints(csvdir) if passives else {}
+    for at, s in enumerate(steps):
+        if s['id'] not in BONUS_REWARDS or s['id'] in hint_wrong or not hints:
+            continue
+        seen = {norm(by_code[c]['Name']) for t in steps[:at + 1] if t['chapter'] == s['chapter']
+                for c in (t['area'], t['destination']) if c in by_code}
+        for flag in BONUS_REWARDS[s['id']][1]:
+            hint = f' {norm(hints[flag])} '
+            assert any(n and f' {n} ' in hint for n in seen), f'{s["id"]}: the game says {hints[flag]!r}'
 
     # Each zone's visual cue, by its name on the act page (a zone visited twice has it once).
     tips = {}
