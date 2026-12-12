@@ -23,6 +23,12 @@ Measured with the real DrawUI against a simulated host (2600x2600 area, ~8000 en
 
 ## Install
 
+In POE2Fixer, open **Add from GitHub**, paste `https://github.com/torx10/AltRadar` and press **Add**.
+POE2Fixer installs the `AltRadar.zip` of the `latest` release (rebuilt on every push to `main`) and
+updates from it. The repository must be public for this; POE2Fixer has no GitHub login.
+
+By hand:
+
 1. Build `AltRadar.sln` (repo root) Release|x64 → `Plugins/AltRadar/bin/Release/AltRadar.dll`
 2. Copy into POE2Fixer:
 

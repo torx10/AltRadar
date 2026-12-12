@@ -123,7 +123,7 @@ jobs:
           prev=$(gh release view latest --json targetCommitish --jq .targetCommitish 2>/dev/null || true)
           if [ -n "$prev" ] && git merge-base --is-ancestor "$prev" "$sha" 2>/dev/null; then range=("$prev..$sha"); else range=(-10 "$sha"); fi
           {
-            echo "AltRadar v$ver, built from \`$BRANCH\` at $sha. Copy AltRadar.dll into POE2Fixer/Plugins/AltRadar/."
+            echo "AltRadar v$ver, built from \`$BRANCH\` at $sha. In POE2Fixer, Add from GitHub with https://github.com/torx10/AltRadar to install and update it, or copy AltRadar.dll into POE2Fixer/Plugins/AltRadar/."
             echo
             echo "## Changes"
             echo
@@ -132,8 +132,13 @@ jobs:
             echo
             echo "To build an older commit: Actions → Build and sync upstream → Run workflow, and enter the commit."
           } > release-notes.md
+          # POE2Fixer's "Add from GitHub" installs <Repo>.zip holding Plugins/<Repo>/<Repo>.dll.
+          mkdir -p pkg/Plugins/AltRadar
+          cp Plugins/AltRadar/bin/Release/AltRadar.dll pkg/Plugins/AltRadar/
+          (cd pkg && 7z a -tzip ../AltRadar.zip Plugins >/dev/null)
+          7z l -slt AltRadar.zip | tr -d '\r' | grep -qx 'Path = Plugins[/\\]AltRadar[/\\]AltRadar.dll' || { echo "::error::AltRadar.zip lacks Plugins/AltRadar/AltRadar.dll"; 7z l AltRadar.zip; exit 1; }
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest Plugins/AltRadar/bin/Release/AltRadar.dll \
+          gh release create latest AltRadar.zip Plugins/AltRadar/bin/Release/AltRadar.dll \
             --target "$sha" --latest \
             --title "AltRadar v$ver ($BRANCH, ${sha:0:7})" \
             --notes-file release-notes.md
