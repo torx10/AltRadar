@@ -120,6 +120,8 @@ DONE_FLAGS = {
     'act1.cemetery.speak-lachlann': ['BitterGuyQuestReceived'],
     'act1.cemetery.open-memorial-gate': ['GraveyardKeysUsed'],
     'act1.clearfell-town.speak-finn': ['CanopyQuestReceived'],
+    'act1.clearfell-town.speak-una-for-quest': ['TreeOfSoulsQuestReceived'],
+    'act1.clearfell-town.speak-finn-for-quest': ['CanopyQuestReceived'],
     'act1.ogham-village.collect-smithing-tools': ['CraftingBenchToolsHeld'],
     'act1.ogham-village.free-leitis': ['ExecutionerFemaleNPCReturnToClearfell'],
     'act1.riverbank.defeat-bloated-miller': ['MillerDefeated'],
@@ -217,6 +219,10 @@ TORN_MAPS = [
     'act4.kedge-bay-map.opt-dead-man-s-chest-smuggler-s-stash-torn-map-4-in-total',
 ]
 CHANGED_055 = {
+    # Finn gives Ominous Altars from the start (ours, not the route's: it is also offered right after
+    # Renly). Optional here, so talking to Finn early does not take the main story past this step.
+    'act1.clearfell-town.speak-finn': dict(text='(Opt) Talk to Finn for the Ominous Altars quest, if not done yet.',
+                                          optional=True, rewards=['Ominous Altars quest']),
     'act1.praetor-mausoleum.defeat-draven': dict(text="Kill Draven and take Draven's Memorial Key Piece."),
     'act1.consort-tomb.defeat-asinia': dict(text="Kill Asinia and take Asinia's Memorial Key Piece."),
     'act1.hunting-grounds.speak-delwyn': dict(text='(Opt) Talk to Delwyn: it only starts the wisp mechanic.', optional=True),
@@ -258,6 +264,16 @@ def tattoo_step(god, element, attribute):
 # Kaimana (quest Act4RescueMedicineWoman) waits in Ngakanu once the Excavation is done and in
 # Kingsmarch after the act. The three tattoo tests replace the one row that held them.
 ADDED_055 = {
+    # The two quests on offer in Clearfell Encampment once Renly has spoken (ours, not the route's).
+    'act1.clearfell-town.speak-renly-for-gem': [
+        dict(id='act1.clearfell-town.speak-una-for-quest', areaName='Clearfell Encampment',
+             text='Talk to Una for the Secrets in the Dark quest.', optional=False,
+             target=dict(kind='Npc', label='Una', allowedAreaCodes=['G1_town'], metadataGlobs=['Metadata/npc/four_act1/una*'])),
+        dict(id='act1.clearfell-town.speak-finn-for-quest', areaName='Clearfell Encampment',
+             text='(Opt) Talk to Finn for the Ominous Altars quest (Freythorn, later in the act).', optional=True,
+             rewards=['Ominous Altars quest'],
+             target=dict(kind='Npc', label='Finn', allowedAreaCodes=['G1_town'], metadataGlobs=['Metadata/npc/four_act1/finn'])),
+    ],
     'act2.mastodon-badlands.opt-shrine-of-bones-effigy-near-checkpoint-support-gem-lv2': [
         dict(id='act2.mastodon-badlands.enter-lightless-passage', areaName='Mastodon Badlands',
              text='Follow the abyssal cracks in the ground into the Lightless Passage.', optional=False,

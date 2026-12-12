@@ -41,13 +41,15 @@ struct Area {
     const char* tip;          // how to find the way in this zone (domistae's visual cue), or ""
 };
 
-inline constexpr Step kSteps[533] = {
+inline constexpr Step kSteps[535] = {
     {"act1.riverbank.speak-wounded-man", 0, "", "G1_1", "Talk to the Wounded Man.", Kind::Npc, "Wounded Man", "Metadata/npc/wounded", "", false, "", "", Priority::Main, {2801, -1}, -1, -1},
     {"act1.riverbank.equip-starter-weapon", 0, "", "G1_1", "Equip your starter weapon.", Kind::None, "", "", "", false, "", "", Priority::Main, {-1, -1}, -1, -1},
     {"act1.riverbank.loot-large-chests", 0, "", "G1_1", "Loot the Large Chests; equip useful items and skills.", Kind::QuestObject, "Large Chest", "Metadata/chests/*large*", "", false, "", "Follow the Riverbank route and open the tutorial chests.", Priority::Main, {-1, -1}, -1, -1},
     {"act1.riverbank.defeat-bloated-miller", 0, "", "G1_1", "Kill The Bloated Miller.", Kind::Boss, "The Bloated Miller", "Metadata/monsters/swollenmiller/swollenmiller", "", true, "", "", Priority::Main, {2934, -1}, -1, -1},
     {"act1.riverbank.enter-clearfell-encampment", 0, "", "G1_1", "Enter Clearfell Encampment behind the boss.", Kind::AreaTransition, "Clearfell Encampment", "", "G1_town", false, "", "The entrance opens beyond The Bloated Miller.", Priority::Main, {2890, -1}, -1, -1},
     {"act1.clearfell-town.speak-renly-for-gem", 0, "", "G1_town", "Talk to Renly and take the level 1 Skill Gem.", Kind::Npc, "Renly", "Metadata/npc/four_act1/renly*", "", false, "Skill Gem Lv1", "", Priority::Main, {2936, 2925}, -1, -1},
+    {"act1.clearfell-town.speak-una-for-quest", 0, "", "G1_town", "Talk to Una for the Secrets in the Dark quest.", Kind::Npc, "Una", "Metadata/npc/four_act1/una*", "", false, "", "", Priority::Main, {2941, -1}, -1, -1},
+    {"act1.clearfell-town.speak-finn-for-quest", 0, "", "G1_town", "(Opt) Talk to Finn for the Ominous Altars quest (Freythorn, later in the act).", Kind::Npc, "Finn", "Metadata/npc/four_act1/finn", "", false, "Ominous Altars quest", "", Priority::Useful, {2987, -1}, -1, -1},
     {"act1.clearfell-town.enter-clearfell", 0, "", "G1_town", "Enter Clearfell.", Kind::AreaTransition, "Clearfell", "", "G1_2", false, "", "", Priority::Main, {2891, -1}, -1, -1},
     {"act1.clearfell.defeat-beira", 0, "", "G1_2", "Kill Beira of the Rotten Pack in the north.", Kind::Boss, "Beira of the Rotten Pack", "", "", false, "+10% Cold Resistance", "Search the northern edge of Clearfell.", Priority::Main, {4595, -1}, 3733, -1},
     {"act1.clearfell.enter-mud-burrow", 0, "", "G1_2", "Enter the optional Mud Burrow.", Kind::AreaTransition, "Mud Burrow", "", "G1_3", false, "", "", Priority::Skippable, {2892, -1}, -1, -1},
@@ -85,7 +87,7 @@ inline constexpr Step kSteps[533] = {
     {"act1.cemetery.defeat-lachlann", 0, "", "G1_7", "Kill Lachlann and loot the ring.", Kind::Boss, "Lachlann", "", "", false, "Skill Gem Lv3", "", Priority::Main, {4599, 2980}, -1, -1},
     {"act1.cemetery.enter-hunting-grounds", 0, "", "G1_7", "Enter Hunting Grounds and activate its waypoint.", Kind::AreaTransition, "Hunting Grounds", "", "G1_11", false, "", "", Priority::Main, {2900, -1}, -1, -1},
     {"act1.hunting-grounds.return-town", 0, "", "G1_11", "Return to Clearfell Encampment.", Kind::None, "", "", "", false, "", "", Priority::Main, {-1, -1}, -1, -1},
-    {"act1.clearfell-town.speak-finn", 0, "", "G1_town", "Talk to Finn.", Kind::Npc, "Finn", "Metadata/npc/four_act1/finn", "", false, "", "", Priority::Main, {2987, -1}, -1, -1},
+    {"act1.clearfell-town.speak-finn", 0, "", "G1_town", "(Opt) Talk to Finn for the Ominous Altars quest, if not done yet.", Kind::Npc, "Finn", "Metadata/npc/four_act1/finn", "", false, "Ominous Altars quest", "(Opt) Talk to Finn for the Ominous Altars quest, if not done yet.", Priority::Useful, {2987, -1}, -1, -1},
     {"act1.clearfell-town.speak-una-after-cemetery", 0, "", "G1_town", "Talk to Una.", Kind::Npc, "Una", "Metadata/npc/four_act1/una*", "", false, "", "", Priority::Main, {4707, -1}, -1, -1},
     {"act1.clearfell-town.speak-hooded-one-after-cemetery", 0, "", "G1_town", "Talk to The Hooded One.", Kind::Npc, "The Hooded One", "Metadata/npc/four_act1/hoodedmentor*", "", false, "", "", Priority::Main, {4710, -1}, -1, -1},
     {"act1.hunting-grounds.speak-delwyn", 0, "", "G1_11", "(Opt) Talk to Delwyn: it only starts the wisp mechanic.", Kind::Npc, "Delwyn", "Metadata/Monsters/NPC/Torment/TormentNPC", "", false, "", "(Opt) Talk to Delwyn: it only starts the wisp mechanic.", Priority::Skippable, {-1, -1}, -1, -1},

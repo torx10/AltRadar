@@ -791,15 +791,23 @@ public:
             }
             return found;
         };
-        auto exitTo = [&](std::string_view code) {  // the exit of this area that leads to `code`
-            bool found = false;
+        // The exit of this area that leads to `code`: the nearest one that can be clicked. Clearfell
+        // Encampment has three ways into Clearfell and only the north gate is open.
+        auto exitTo = [&](std::string_view code) {
+            bool found = false, bestOpen = false;
             float bestDist = 0.f;
             for (const auto& e : snap.Entities) {
                 if (!e.IsValid || e.EntityType != PluginSDK::EntityType::AreaTransition) continue;
                 if (ExitLeadsTo(ctx, snap, e) != code) continue;
+                bool open = true;  // when the host cannot say
+                if (ctx && e.Components.Targetable) {
+                    const auto t = ctx->Components.ReadTargetable(e.Components.Targetable);
+                    if (t.Valid) open = t.IsTargetable && !t.HiddenFromPlayer;
+                }
                 const float d = std::hypot(e.GridPositionX - px, e.GridPositionY - py);
-                if (!found || d < bestDist) {
+                if (!found || (open && !bestOpen) || (open == bestOpen && d < bestDist)) {
                     found = true;
+                    bestOpen = open;
                     bestDist = d;
                     gx = e.GridPositionX;
                     gy = e.GridPositionY;

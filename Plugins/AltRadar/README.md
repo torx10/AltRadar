@@ -130,7 +130,8 @@ Seven tabs, grouped by what you are doing:
   where it goes (only while it is the current step), and steps you tick. In the step's area the path goes to
   what the step names: the boss, the quest object, the exit, or for a "talk to" step the NPC (named
   from the game's NPC table). Away from the step's area, the path goes to the exit that leads toward
-  it (read from the exit itself), or to this area's waypoint when a waypoint further along has been
+  it (read from the exit itself; an open one first, as Clearfell Encampment also has closed gates
+  to Clearfell), or to this area's waypoint when a waypoint further along has been
   visited. Chapters switch on and off, and the steps it walks through are the main story only, also
   side steps worth a reward (the default), or everything. A Permanent rewards card counts the quest
   skill points, spirit, resistances, life, mana, charm slots and ascendancy trials collected out of
