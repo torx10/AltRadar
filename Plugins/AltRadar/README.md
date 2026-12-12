@@ -2,7 +2,7 @@
 
 Self-contained radar overlay for Path of Exile 2: walkable terrain map, entity icons, POI labels and a pathfinder. This fork stays distinct from the official POE2Fixer Radar release.
 
-Current version: **AltRadar v0.9.1**. CI raises it with every update (see Install).
+Current version: **AltRadar v0.9.2**. CI raises it with every update (see Install).
 After 1.0: patch versions for fixes, minor for features, major when old settings no longer carry over.
 
 ## Performance
