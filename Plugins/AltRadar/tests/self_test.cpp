@@ -25,6 +25,7 @@
 #include "data/CampaignGuide.h"
 #include "data/CampaignRewards.h"
 #include "data/OffsetFinder.h"
+#include "data/OffsetChecks.h"
 #include "data/OffsetLibrary.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
@@ -1709,6 +1710,104 @@ static void TestOffsetLibrary() {
     assert(md.find("Life") == std::string::npos && ExportMarkdown().size() > md.size());
 }
 
+// The self-checks prove offsets from the game's own structure: back-pointers, the entity tree,
+// the area id; a broken back-pointer fails its row.
+static void TestOffsetChecks() {
+    namespace Chk = RadarData::OffsetChecks;
+    std::map<uintptr_t, std::vector<uint8_t>> mem;  // 0x1000-byte objects
+    const auto put = [&](uintptr_t a, const void* v, size_t n) {
+        auto& m = mem[a & ~uintptr_t(0xFFF)];
+        m.resize(0x1000);
+        std::memcpy(&m[a & 0xFFF], v, n);
+    };
+    const auto p64 = [&](uintptr_t a, uint64_t v) { put(a, &v, 8); };
+    const auto p32 = [&](uintptr_t a, uint32_t v) { put(a, &v, 4); };
+    const RadarQuest::ReadFn read = [&](uintptr_t a, void* out, size_t n) {
+        const auto it = mem.find(a & ~uintptr_t(0xFFF));
+        if (it == mem.end() || (a & 0xFFF) + n > 0x1000) return false;
+        std::memcpy(out, &it->second[a & 0xFFF], n);
+        return true;
+    };
+    Chk::Inputs in;
+    const uintptr_t ai = 0x7000000000, igs = 0x7000100000, head = 0x7000200000;
+    for (uint32_t i = 0; i < 10; ++i) {
+        const uintptr_t e = 0x7100000000 + i * 0x1000, life = 0x7200000000 + i * 0x1000, list = 0x7300000000 + i * 0x1000;
+        p64(life + 0x08, e);
+        for (uint32_t v : {0x1B0u, 0x208u, 0x248u, 0x338u, 0x388u}) p64(life + v + 8, life);
+        p64(e + 0x10, list);
+        p64(e + 0x18, list + 8);
+        p64(list, life);
+        p32(e + 0x88, 100 + i);
+        // A chain of map nodes: each the right child of the one before; the head is the nil end.
+        const uintptr_t node = 0x7400000000 + i * 0x1000;
+        p64(node, head);
+        p64(node + 0x10, i < 9 ? node + 0x1000 : head);
+        p32(node + 0x20, 100 + i);
+        p64(node + 0x28, e);
+        in.entities.push_back({e, 100 + i, life, {life}});
+    }
+    const uint8_t nil = 1;
+    put(head + 0x19, &nil, 1);
+    p64(head + 0x08, 0x7400000000);
+    p64(ai + 0x750, head);
+    p32(ai + 0x758, 10);
+    p64(ai + 0x5E8, in.entities[0].address);
+    // The UI root with three children; the world data down to the area's row; the area info.
+    const uintptr_t root = 0x7500000000, kids = 0x7500001000;
+    p64(igs + 0x308, root);
+    p64(root + 0x08, root);
+    p64(root + 0x10, kids);
+    p64(root + 0x18, kids + 3 * 8);
+    for (uint32_t i = 0; i < 3; ++i) {
+        const uintptr_t c = 0x7500010000 + i * 0x1000;
+        p64(kids + i * 8, c);
+        p64(c + 0x08, c);
+        p64(c + 0xB8, root);
+    }
+    const uintptr_t world = 0x7600000000, details = 0x7600001000, row = 0x7600002000, text = 0x7600003000, info = 0x7600004000;
+    p64(igs + 0x328, world);
+    p64(world + 0x98, details);
+    p64(details + 0xA8, row);
+    p64(row, text);
+    put(text, u"G1_4", 10);
+    p64(ai + 0xA8, info);
+    p64(info, text);
+    in.chainProven = true;
+    in.inGameState = igs;
+    in.areaInstance = ai;
+    in.player = in.entities[0].address;
+    in.areaId = u"G1_4";
+
+    // The world data's hops are fixed in the check; they must stay the library's.
+    assert(std::any_of(std::begin(RadarData::OffsetLibrary::kFields), std::end(RadarData::OffsetLibrary::kFields), [](const auto& f) {
+        return std::string_view(f.object) == "WorldData" && std::string_view(f.field) == "Area details"
+               && std::string_view(f.gameHelper2) == "0x98 -> 0xA8";
+    }));
+    const Chk::Outcomes ok = Chk::Run(read, in);
+    for (const auto& [key, o] : ok) {
+        const size_t bar = key.find('|');
+        const bool inLibrary = std::any_of(std::begin(RadarData::OffsetLibrary::kFields), std::end(RadarData::OffsetLibrary::kFields),
+                                           [&](const auto& f) { return key.substr(0, bar) == f.object && key.substr(bar + 1) == f.field; });
+        assert(inLibrary && o.passed);
+    }
+    for (const char* key : {"GameState|InGameState", "AreaInstance|Server data", "Component|Owner entity", "Entity|Components",
+                            "Life|Ward (vital)", "AreaInstance|Local player", "AreaInstance|Awake entities", "Entity map node|Entity id",
+                            "Entity|Id", "UI element|Parent", "InGameState|UI root", "WorldAreas row|Id", "AreaInstance|Area info"})
+        assert(ok.count(key));
+    assert(!ok.count("AreaInstance|Sleeping entities"));  // an empty map proves nothing
+
+    // A Ward that moved, a map one node short and another area's id fail their rows only.
+    for (const auto& e : in.entities) p64(e.life + 0x338 + 8, 0);
+    p32(ai + 0x758, 11);
+    in.areaId = u"G1_5";
+    in.chainProven = false;
+    const Chk::Outcomes bad = Chk::Run(read, in);
+    assert(!bad.at("Life|Ward (vital)").passed && bad.at("Life|Divinity (vital)").passed);
+    assert(!bad.at("AreaInstance|Awake entities").passed && bad.at("Entity map node|Entity id").passed);
+    assert(!bad.at("WorldData|Area details").passed && !bad.count("WorldAreas row|Id") && !bad.at("AreaInstance|Area info").passed);
+    assert(!bad.count("GameState|InGameState"));
+}
+
 static void TestExitDestination() {
     FakeMemory m;
     const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
@@ -2156,6 +2255,7 @@ int main() {
     TestValuableDrops(dir / "plugin17");
     TestOffsetFinder(dir / "plugin18");
     TestOffsetLibrary();
+    TestOffsetChecks();
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 

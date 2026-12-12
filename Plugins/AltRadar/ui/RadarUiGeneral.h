@@ -3,6 +3,7 @@
 // General tab: display, the radar's look, presets, Restore defaults and the Diagnostics card
 // (diagnostic report, frame times, quest log reader with its memory compare, game panels).
 
+#include "data/OffsetChecks.h"
 #include "data/OffsetFinder.h"
 #include "data/OffsetLibrary.h"
 #include "ui/RadarUiHotkeys.h"
@@ -992,9 +993,43 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
     }
 }
 
+// One run of the self-checks (data/OffsetChecks.h): the roots from the quest log chain, which
+// objects exist from the SDK.
+inline RadarData::OffsetChecks::Outcomes CheckOffsetStructure(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay) {
+    namespace Chk = RadarData::OffsetChecks;
+    if (!ctx || !ctx->Game.IsInGame()) return {};
+    const auto snap = ctx->Game.GetSnapshot();
+    const auto& ql = overlay.questLog.Get();
+    Chk::Inputs in;
+    const auto& hops = ql.last.hops;
+    in.chainProven = ql.last.status == RadarQuest::ReadStatus::Ok && hops.size() >= 4;
+    in.chain = ql.offsets;
+    in.inGameState = hops.size() >= 3 ? hops[2] : 0;
+    in.areaInstance = hops.size() >= 4 ? hops[3] : 0;
+    in.player = snap.Player.IsValid ? snap.Player.Address : 0;
+    in.areaId = RadarData::Offsets::Utf16(ctx->Game.GetAreaId());
+    const auto add = [&](const PluginSDK::Entity& e) {
+        if (!e.IsValid || !e.Address) return;
+        const auto& c = e.Components;
+        Chk::Inputs::Entity out{e.Address, e.Id, c.Life, {}};
+        for (uintptr_t a : {c.Render, c.Positioned, c.Life, c.Targetable, c.Chest, c.Shrine, c.Player, c.Npc, c.Buffs, c.WorldItem,
+                            c.AreaTransition, c.MinimapIcon, c.Stats, c.Actor, c.Animated, c.Base, c.Charges, c.Mods, c.Stack,
+                            c.Transitionable, c.StateMachine, c.DiesAfterTime, c.TriggerableBlockage, c.OMP})
+            if (a) out.components.push_back(a);
+        in.entities.push_back(std::move(out));
+    };
+    add(snap.Player);
+    for (const auto& e : snap.Entities) {
+        if (in.entities.size() >= 64) break;
+        add(e);
+    }
+    const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+    return Chk::Run(read, in);
+}
+
 // Debug: the published offsets a reader of the game needs (data/OffsetLibrary.h), with what the
-// offset finder found for the ones it checks.
-inline void DrawOffsetLibrary(const RadarRender::RadarOverlay& overlay) {
+// offset finder found for the ones it checks and what the self-checks proved.
+inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay) {
     using namespace PluginUi;
     namespace Lib = RadarData::OffsetLibrary;
     namespace Off = RadarData::Offsets;
@@ -1004,6 +1039,7 @@ inline void DrawOffsetLibrary(const RadarRender::RadarOverlay& overlay) {
         st.loaded = true;
     }
     static char filter[64] = "";
+    static RadarData::OffsetChecks::Outcomes checked;
     int same = 0, differ = 0;
     for (const Lib::Field& f : Lib::kFields) {
         const Lib::Agreement a = Lib::Compare(f);
@@ -1013,7 +1049,14 @@ inline void DrawOffsetLibrary(const RadarRender::RadarOverlay& overlay) {
     Hint("The offsets an overlay reads, from the game states down to entities, components, UI elements,\n"
          "inventories and game files, as GameHelper2 and imkk000/poe2-offsets publish them for 1.0. For\n"
          "building or checking a reader; AltRadar reads the game through the SDK, not these. \"Found here\"\n"
-         "is the offset finder's result (Offsets, above) where it checks that field.");
+         "is the offset finder's result (Offsets, above) where it checks that field. \"Self-check\" proves an\n"
+         "offset from the game's own structure, not from the SDK's values: back-pointers (a component to\n"
+         "its entity, a vital to its Life, a UI element to itself and its parent), a walk of the entity\n"
+         "tree against the size the map states, the area id in the game's area row, and the quest flags\n"
+         "read through the chain.");
+    if (ImGui::Button(ICON_FA_LIST_CHECK "  Self-check")) checked = CheckOffsetStructure(ctx, overlay);
+    Tip("Checks the offsets it can against the game's own structure, now. Read-only; best in a busy area.");
+    ImGui::SameLine();
     ImGui::SetNextItemWidth(220.f);
     ImGui::InputTextWithHint("##offsetLibraryFilter", ICON_FA_MAGNIFYING_GLASS "  Object or field", filter, sizeof(filter));
     ImGui::SameLine();
@@ -1023,7 +1066,12 @@ inline void DrawOffsetLibrary(const RadarRender::RadarOverlay& overlay) {
     ImGui::TextDisabled("%zu fields: %d agree, %d differ", std::size(Lib::kFields), same, differ);
     const Palette pal = Colors();
     const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY;
-    if (!ImGui::BeginTable("offsetLibrary", 6, flags, ImVec2(0.f, 420.f))) return;
+    if (!checked.empty()) {
+        int passed = 0;
+        for (const auto& [key, o] : checked) passed += o.passed;
+        ImGui::TextDisabled("Self-check: %d passed, %d failed", passed, static_cast<int>(checked.size()) - passed);
+    }
+    if (!ImGui::BeginTable("offsetLibrary", 7, flags, ImVec2(0.f, 420.f))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("Field");
     ImGui::TableSetupColumn("Type");
@@ -1031,6 +1079,7 @@ inline void DrawOffsetLibrary(const RadarRender::RadarOverlay& overlay) {
     ImGui::TableSetupColumn("imkk000");
     ImGui::TableSetupColumn("Agree");
     ImGui::TableSetupColumn("Found here");
+    ImGui::TableSetupColumn("Self-check");
     ImGui::TableHeadersRow();
     static const Off::Learned kEmpty;
     static const Off::LearnedPaths kNoPath;
@@ -1060,14 +1109,19 @@ inline void DrawOffsetLibrary(const RadarRender::RadarOverlay& overlay) {
             default: ImGui::TextDisabled("-"); break;
         }
         ImGui::TableNextColumn();
-        if (!f.finder) continue;
-        if (const Off::Target* t = Off::FindTarget(f.finder)) {
+        if (const Off::Target* t = f.finder ? Off::FindTarget(f.finder) : nullptr) {
             const auto it = st.store.byTarget.find(t->id);
             ImGui::TextUnformatted(Off::Describe(it == st.store.byTarget.end() ? kEmpty : it->second, t).c_str());
-        } else {
+        } else if (f.finder) {
             const auto it = st.store.paths.find(f.finder);
             ImGui::TextUnformatted(Off::DescribePath(it == st.store.paths.end() ? kNoPath : it->second).c_str());
         }
+        ImGui::TableNextColumn();
+        const auto it = checked.find(RadarData::OffsetChecks::Key(f.object, f.field));
+        if (it == checked.end()) continue;
+        if (it->second.passed) ImGui::TextColored(pal.Success, "passed");
+        else ImGui::TextColored(pal.Error, "failed");
+        Tip(it->second.detail.c_str());
     }
     ImGui::EndTable();
 }
@@ -1123,7 +1177,7 @@ inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     }
     if (Disclosure("Offset library", "diagOffsetLibrary")) {
         ImGui::Indent(indent);
-        DrawOffsetLibrary(overlay);
+        DrawOffsetLibrary(ctx, overlay);
         ImGui::Unindent(indent);
     }
     EndDiagnostics();

@@ -117,6 +117,7 @@
     <ClInclude Include="render\PathOverlay.h" />
     <ClInclude Include="data\CampaignRewards.h" />
     <ClInclude Include="data\Hotkeys.h" />
+    <ClInclude Include="data\OffsetChecks.h" />
     <ClInclude Include="data\OffsetFinder.h" />
     <ClInclude Include="data\OffsetLibrary.h" />
     <ClInclude Include="data\ValuableDrops.h" />
