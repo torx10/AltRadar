@@ -264,6 +264,7 @@ public:
         RadarUi::RunPanelCapture(const_cast<PluginSDK::Context*>(ctx()), snap);
         RadarUi::RunMemDiffIdle(const_cast<PluginSDK::Context*>(ctx()), m_overlay);
         RadarUi::RunOffsetFinderIdle(const_cast<PluginSDK::Context*>(ctx()), m_overlay, snap);
+        RadarUi::RunActionWatchIdle(const_cast<PluginSDK::Context*>(ctx()), m_overlay, m_ui, snap);
         RadarUi::SaveDisplayRulesIfDirty(m_ui, m_overlay.icons, DirectoryPath());
     }
 

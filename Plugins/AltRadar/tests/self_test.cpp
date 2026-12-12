@@ -25,6 +25,7 @@
 #include "data/CampaignGuide.h"
 #include "data/CampaignRewards.h"
 #include "data/OffsetFinder.h"
+#include "data/ActionChecks.h"
 #include "data/OffsetChecks.h"
 #include "data/OffsetLibrary.h"
 #include "data/PathMatcher.h"
@@ -1808,6 +1809,104 @@ static void TestOffsetChecks() {
     assert(!bad.count("GameState|InGameState"));
 }
 
+// Action checks: your own presses prove an offset that changes on every press and never by
+// itself, and find where a field went when the published offset does not follow.
+static void TestActionChecks() {
+    namespace Act = RadarData::ActionChecks;
+    std::map<uintptr_t, std::vector<uint8_t>> mem;  // 0x1000-byte objects
+    const auto put = [&](uintptr_t a, const void* v, size_t n) {
+        auto& m = mem[a & ~uintptr_t(0xFFF)];
+        m.resize(0x1000);
+        std::memcpy(&m[a & 0xFFF], v, n);
+    };
+    const auto p64 = [&](uintptr_t a, uint64_t v) { put(a, &v, 8); };
+    const auto p32 = [&](uintptr_t a, uint32_t v) { put(a, &v, 4); };
+    const RadarQuest::ReadFn read = [&](uintptr_t a, void* out, size_t n) {
+        const auto it = mem.find(a & ~uintptr_t(0xFFF));
+        if (it == mem.end() || (a & 0xFFF) + n > 0x1000) return false;
+        std::memcpy(out, &it->second[a & 0xFFF], n);
+        return true;
+    };
+    const uintptr_t stats = 0x7100000000, buffs = 0x7200000000, root = 0x7300000000, parent = 0x7400000000;
+    const auto element = [&](uintptr_t e, bool visible) {
+        p64(e + 8, e);
+        p32(e + 0x168, visible ? 1u << 0x0B : 0u);
+    };
+    const auto flip = [&](uintptr_t e) {
+        uint32_t f = 0;
+        read(e + 0x168, &f, 4);
+        p32(e + 0x168, f ^ (1u << 0x0B));
+    };
+    p32(stats + 0x168, 0);
+    p64(root + 8, root);
+    // The passive tree at the published 0x770; a decoy panel at 0x780 that blinks by itself.
+    const uintptr_t tree = 0x7500000000, decoy = 0x7500001000, large = 0x7500002000, ghost = 0x7500003000;
+    element(tree, false);
+    element(decoy, false);
+    p64(root + 0x770, tree);
+    p64(root + 0x780, decoy);
+    // The large map: imkk000's 0x368 is it; GameHelper2's 0x28 is an element that stays hidden.
+    p64(root + 0x808, parent);
+    element(large, false);
+    element(ghost, false);
+    p64(parent + 0x368, large);
+    p64(parent + 0x28, ghost);
+    // The status effects: a vector that grows by an entry on each flask.
+    const uintptr_t list = 0x7600000000;
+    uint64_t effects = 0;
+    p64(buffs + 0x160, list);
+    p64(buffs + 0x168, list);
+    const Act::Anchors anchors{stats, buffs, root};
+    const auto index = [](const char* binding) {
+        for (size_t i = 0; i < Act::kProbeCount; ++i)
+            if (std::string_view(Act::kProbes[i].binding) == binding) return i;
+        return Act::kProbeCount;
+    };
+    Act::Watcher w;
+    auto now = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+    // `ms` of frames; on the first, the key of `binding` goes down and the game does `act`.
+    const auto play = [&](int ms, const char* binding = nullptr, const std::function<void()>& act = {}) {
+        for (int t = 0; t < ms; t += 16) {
+            std::vector<bool> pressed(Act::kProbeCount);
+            if (t == 0 && binding) pressed[index(binding)] = true;
+            w.Tick(read, anchors, pressed, t == 0 && binding, now);
+            if (t == 0 && act) act();
+            now += std::chrono::milliseconds(16);
+        }
+    };
+    play(400);
+    for (int i = 0; i < 3; ++i) {
+        play(800, "weapon_swap", [&] { uint32_t v = 0; read(stats + 0x168, &v, 4); p32(stats + 0x168, v ^ 1); });
+        play(800, "open_passive_skills_panel", [&] { flip(tree); flip(decoy); });
+        play(800);
+        flip(decoy);  // the decoy changes with nothing pressed
+        play(1200);
+        play(800, "open_map", [&] { flip(large); });
+        play(800, "use_flask_in_slot1", [&] { effects += 0x58; p64(buffs + 0x168, list + effects); });
+    }
+    const auto results = w.Results();
+    assert(results.at("Stats|Weapon set").passed);
+    const auto& passive = Act::kProbes[index("open_passive_skills_panel")];
+    assert(passive.from == 0x600 && results.at("UI root|Passive tree").passed);
+    const auto& followed = w.State(index("open_passive_skills_panel")).offsets;
+    assert(followed.at(0x770).Proved() && followed.at(0x780).hits == 3 && followed.at(0x780).noise > 0);
+    const auto& map = results.at("Map parent|Large map");
+    assert(map.passed && map.detail.find("0x368") != std::string::npos && map.detail.find("not at 0x28") != std::string::npos);
+    assert(results.at("UI element|Flags").passed && results.at("UI root|Map parent").passed);
+    assert(results.at("Buffs|Status effects").passed);
+    assert(!results.count("UI root|Right panel"));  // never pressed
+
+    // A field that moved: the published offset fails, and the detail says where it went.
+    w.Reset();
+    p32(stats + 0x168, 7);
+    p32(stats + 0x170, 0);
+    play(400);
+    for (int i = 0; i < 2; ++i)
+        play(800, "weapon_swap", [&] { uint32_t v = 0; read(stats + 0x170, &v, 4); p32(stats + 0x170, v ^ 1); });
+    const auto moved = w.Results().at("Stats|Weapon set");
+    assert(!moved.passed && moved.detail.find("0x170 (not published)") != std::string::npos);
+}
+
 static void TestExitDestination() {
     FakeMemory m;
     const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
@@ -2256,6 +2355,7 @@ int main() {
     TestOffsetFinder(dir / "plugin18");
     TestOffsetLibrary();
     TestOffsetChecks();
+    TestActionChecks();
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 

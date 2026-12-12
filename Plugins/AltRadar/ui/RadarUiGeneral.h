@@ -3,6 +3,7 @@
 // General tab: display, the radar's look, presets, Restore defaults and the Diagnostics card
 // (diagnostic report, frame times, quest log reader with its memory compare, game panels).
 
+#include "data/ActionChecks.h"
 #include "data/OffsetChecks.h"
 #include "data/OffsetFinder.h"
 #include "data/OffsetLibrary.h"
@@ -993,6 +994,88 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
     }
 }
 
+// The action checks (data/ActionChecks.h): on while "Watch my keys" is ticked, never saved.
+struct ActionWatchState {
+    bool on = false;
+    RadarData::ActionChecks::Watcher watcher;
+    RadarData::Hotkeys::Trigger triggers[RadarData::ActionChecks::kProbeCount];
+    RadarData::Hotkeys::ChatGuard chat;
+    std::string keys[RadarData::ActionChecks::kProbeCount];  // the bound key's name, "" unbound
+    uintptr_t inGameState = 0;
+    std::chrono::steady_clock::time_point rootAt{};
+};
+
+inline ActionWatchState& UiActionWatch() {
+    static ActionWatchState state;
+    return state;
+}
+
+/// Once a frame in game: follows your presses of the probes' game keys. Reads only; sends nothing.
+inline void RunActionWatchIdle(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay, UiState& ui,
+                               const PluginSDK::Snapshot& snap) {
+    namespace Act = RadarData::ActionChecks;
+    using namespace RadarData::Hotkeys;
+    auto& st = UiActionWatch();
+    if (!st.on || !ctx) return;
+    const auto now = std::chrono::steady_clock::now();
+    const RadarQuest::ReadFn read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+    // The UI root hangs off InGameState: from the quest log's chain, else a fresh read of it each second.
+    const auto& hops = overlay.questLog.Get().last.hops;
+    if (hops.size() >= 3) st.inGameState = hops[2];
+    else if (now - st.rootAt > std::chrono::seconds(1)) {
+        st.rootAt = now;
+        const auto fresh = RadarQuest::ReadFlags(read, ctx->Memory.GetPatternAddress("Game States"), RadarQuest::ChainOffsets{}, 0).hops;
+        st.inGameState = fresh.size() >= 3 ? fresh[2] : 0;
+    }
+    Act::Anchors anchors;
+    anchors.stats = snap.Player.IsValid ? snap.Player.Components.Stats : 0;
+    anchors.buffs = snap.Player.IsValid ? snap.Player.Components.Buffs : 0;
+    anchors.uiRoot = st.inGameState ? RadarData::OffsetChecks::detail::U64(
+                                          read, st.inGameState + RadarData::ActionChecks::detail::LibraryOffset("InGameState", "UI root"))
+                                    : 0;
+    ui.gameKeys.Refresh(now);
+    const auto& down = KeyStateSource();
+    st.chat.Update(ui.gameKeys.ChatKey(), down);
+    const bool allowed = ctx->Game.IsForeground() && !ctx->Game.IsHostAutomationActive() && !st.chat.open;
+    std::vector<bool> pressed(Act::kProbeCount);
+    for (size_t i = 0; i < Act::kProbeCount; ++i) {
+        const auto binding = std::find_if(ui.gameKeys.bindings.begin(), ui.gameKeys.bindings.end(),
+                                          [&](const GameBinding& g) { return g.action == Act::kProbes[i].binding && !g.wasd; });
+        const bool bound = binding != ui.gameKeys.bindings.end();
+        st.keys[i] = bound ? ChordName(binding->chord) : std::string{};
+        pressed[i] = bound && st.triggers[i].Pressed(binding->chord, down) && allowed;
+    }
+    bool input = false;
+    for (int vk = 0x01; vk <= 0xFE && !input; ++vk) input = down(vk);
+    st.watcher.Tick(read, anchors, pressed, input, now);
+}
+
+// The keys to press and how far each has got.
+inline void DrawActionWatch(const ActionWatchState& watch, const RadarData::OffsetChecks::Outcomes& acted) {
+    namespace Act = RadarData::ActionChecks;
+    const PluginUi::Palette pal = PluginUi::Colors();
+    if (!ImGui::BeginTable("actionWatch", 4, ImGuiTableFlags_SizingFixedFit)) return;
+    for (size_t i = 0; i < Act::kProbeCount; ++i) {
+        const Act::Probe& p = Act::kProbes[i];
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(p.label);
+        ImGui::TableNextColumn();
+        if (watch.keys[i].empty()) ImGui::TextDisabled("not bound");
+        else ImGui::TextUnformatted(watch.keys[i].c_str());
+        ImGui::TableNextColumn();
+        const int presses = watch.watcher.State(i).presses;
+        ImGui::TextDisabled("%d presses", presses);
+        ImGui::TableNextColumn();
+        const auto it = acted.find(RadarData::OffsetChecks::Key(p.object, p.field));
+        if (presses < 2) ImGui::TextDisabled("press %d more", 2 - presses);
+        else if (it == acted.end()) ImGui::TextDisabled("-");
+        else if (it->second.passed) ImGui::TextColored(pal.Success, "%s %s proved", p.object, p.field);
+        else ImGui::TextColored(pal.Warning, "%s", it->second.detail.c_str());
+    }
+    ImGui::EndTable();
+}
+
 // One run of the self-checks (data/OffsetChecks.h): the roots from the quest log chain, which
 // objects exist from the SDK.
 inline RadarData::OffsetChecks::Outcomes CheckOffsetStructure(PluginSDK::Context* ctx, const RadarRender::RadarOverlay& overlay) {
@@ -1057,6 +1140,13 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
     if (ImGui::Button(ICON_FA_LIST_CHECK "  Self-check")) checked = CheckOffsetStructure(ctx, overlay);
     Tip("Checks the offsets it can against the game's own structure, now. Read-only; best in a busy area.");
     ImGui::SameLine();
+    auto& watch = UiActionWatch();
+    if (ImGui::Checkbox("Watch my keys", &watch.on) && !watch.on) watch.watcher.Reset();
+    Tip("While ticked, each time you press one of the game keys below in game, AltRadar reads the\n"
+        "object before and half a second after, and proves the offset that changed on every press and\n"
+        "never while you pressed nothing. It sends nothing to the game: the presses are yours. Press\n"
+        "each key at least twice (open and close a panel, swap and swap back). Unticking forgets.");
+    ImGui::SameLine();
     ImGui::SetNextItemWidth(220.f);
     ImGui::InputTextWithHint("##offsetLibraryFilter", ICON_FA_MAGNIFYING_GLASS "  Object or field", filter, sizeof(filter));
     ImGui::SameLine();
@@ -1066,12 +1156,14 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
     ImGui::TextDisabled("%zu fields: %d agree, %d differ", std::size(Lib::kFields), same, differ);
     const Palette pal = Colors();
     const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY;
+    const auto acted = watch.watcher.Results();
+    if (watch.on) DrawActionWatch(watch, acted);
     if (!checked.empty()) {
         int passed = 0;
         for (const auto& [key, o] : checked) passed += o.passed;
         ImGui::TextDisabled("Self-check: %d passed, %d failed", passed, static_cast<int>(checked.size()) - passed);
     }
-    if (!ImGui::BeginTable("offsetLibrary", 7, flags, ImVec2(0.f, 420.f))) return;
+    if (!ImGui::BeginTable("offsetLibrary", 8, flags, ImVec2(0.f, 420.f))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("Field");
     ImGui::TableSetupColumn("Type");
@@ -1080,6 +1172,7 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
     ImGui::TableSetupColumn("Agree");
     ImGui::TableSetupColumn("Found here");
     ImGui::TableSetupColumn("Self-check");
+    ImGui::TableSetupColumn("Your keys");
     ImGui::TableHeadersRow();
     static const Off::Learned kEmpty;
     static const Off::LearnedPaths kNoPath;
@@ -1116,12 +1209,16 @@ inline void DrawOffsetLibrary(PluginSDK::Context* ctx, const RadarRender::RadarO
             const auto it = st.store.paths.find(f.finder);
             ImGui::TextUnformatted(Off::DescribePath(it == st.store.paths.end() ? kNoPath : it->second).c_str());
         }
-        ImGui::TableNextColumn();
-        const auto it = checked.find(RadarData::OffsetChecks::Key(f.object, f.field));
-        if (it == checked.end()) continue;
-        if (it->second.passed) ImGui::TextColored(pal.Success, "passed");
-        else ImGui::TextColored(pal.Error, "failed");
-        Tip(it->second.detail.c_str());
+        const std::string key = RadarData::OffsetChecks::Key(f.object, f.field);
+        const RadarData::OffsetChecks::Outcomes* const columns[] = {&checked, &acted};
+        for (const auto* outcomes : columns) {
+            ImGui::TableNextColumn();
+            const auto it = outcomes->find(key);
+            if (it == outcomes->end()) continue;
+            if (it->second.passed) ImGui::TextColored(pal.Success, "passed");
+            else ImGui::TextColored(pal.Error, "failed");
+            Tip(it->second.detail.c_str());
+        }
     }
     ImGui::EndTable();
 }
