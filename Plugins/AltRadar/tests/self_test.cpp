@@ -244,13 +244,15 @@ static void TestStockRuleOrder() {
     for (const char* id : {"stock.legacy_of_the_order", "stock.researchers_strongbox", "stock.blacksmiths_strongbox",
                            "stock.cartographers_strongbox", "stock.corruption_strongbox", "stock.strongbox_large"})
         assert(before(id, "stock.strongbox_metadata"));
-    for (const char* id : {"stock.omen_chest", "stock.breach_chest", "stock.expedition_chest", "stock.abyssal_strongbox"})
+    for (const char* id : {"stock.omen_chest", "stock.breach_chest", "stock.expedition_chest", "stock.abyssal_strongbox",
+                           "stock.conquerors_supplies", "stock.conquerors_spoils"})
         assert(before(id, "stock.chest_generic"));
     assert(before("stock.expedition", "stock.delirium_bomb"));  // the size-0 catch-all hides everything after it
+    assert(before("stock.conquerors_supplies", "stock.conquerors_spoils"));
 }
 
-// Chest paths from the PoE2 0.5.5.10 Chests table and the rule each should reach. Only rules that
-// decide on path alone take part, which is how these chests are told apart.
+// Chest paths from the PoE2 0.5.5.10 and 1.0 Chests tables and the rule each should reach. Only
+// rules that decide on path alone take part, which is how these chests are told apart.
 static void TestChestPathsReachTheRightRule() {
     const auto rules = IconTables::DefaultDisplayRules();
     auto firstPathRule = [&](const std::string& path, const char* category = "Chest") -> std::string {
@@ -283,6 +285,12 @@ static void TestChestPathsReachTheRightRule() {
         {"LeagueAzmeri/OmenChest", "stock.omen_chest"},
         {"LeagueAzmeri/LandmarkOmenChest", "stock.omen_chest"},
         {"Barrels/Barrel1", "stock.chest_generic"},
+        // PoE2 1.0 (Conquerors of Wraeclast)
+        {"Conquerors/SuppliesChestCampaign", "stock.conquerors_supplies"},
+        {"Conquerors/Act1MissionsSpoilsEpic", "stock.conquerors_spoils"},
+        {"Conquerors/MarakethCastleSpoilsLarge", "stock.conquerors_spoils"},
+        {"Conquerors/VampireCastleSeviraChest", "stock.conquerors_spoils"},
+        {"Conquerors/ItemContainers/PickOneMagicCurrency", "stock.conquerors_spoils"},
     };
     for (const auto& [path, want] : cases) {
         const auto got = firstPathRule(std::string("Metadata/Chests/") + path);

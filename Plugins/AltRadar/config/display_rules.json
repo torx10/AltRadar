@@ -2707,6 +2707,74 @@
             "Categories": [
                 "Chest"
             ],
+            "Chest": "Unopened",
+            "Color": [
+                230,
+                57,
+                70,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.conquerors_supplies",
+            "Label": "Supplies",
+            "Life": "",
+            "MatchTerms": [
+                "Chests/Conquerors/SuppliesChestCampaign"
+            ],
+            "Mods": [],
+            "Name": "Chest - Conquerors supplies",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "",
+            "RememberUntilZone": false,
+            "Shape": "Chest",
+            "Size": 6.5,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Chest"
+            ],
+            "Chest": "Unopened",
+            "Color": [
+                255,
+                140,
+                66,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.conquerors_spoils",
+            "Label": "Spoils",
+            "Life": "",
+            "MatchTerms": [
+                "Chests/Conquerors/"
+            ],
+            "Mods": [],
+            "Name": "Chest - Conquerors spoils",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "",
+            "RememberUntilZone": false,
+            "Shape": "Chest",
+            "Size": 5.5,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Chest"
+            ],
             "Chest": "",
             "Color": [
                 255,
@@ -2973,5 +3041,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 7
+    "SchemaVersion": 8
 }

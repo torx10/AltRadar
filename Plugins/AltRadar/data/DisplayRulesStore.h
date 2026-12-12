@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 7;
+    static constexpr int kSchemaVersion = 8;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -54,6 +54,9 @@ public:
         // Rares with dangerous affixes (PoE2 0.5.5 Mods: rare-only monster mods), ahead of the
         // generic rarity rules.
         {7, {"stock.danger_slow", "stock.danger_drain", "stock.danger_immune", "stock.danger_hazard"}, {}, {}},
+        // Conquerors of Wraeclast (PoE2 1.0 Chests): the supply caches in every campaign zone, and the
+        // spoils of missions and castles.
+        {8, {"stock.conquerors_supplies", "stock.conquerors_spoils"}, {}, {}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
