@@ -2,7 +2,7 @@
 
 Self-contained radar overlay for Path of Exile 2: walkable terrain map, entity icons, POI labels and a pathfinder. This fork stays distinct from the official POE2Fixer Radar release.
 
-Current version: **AltRadar v0.9.0**, feature-complete and waiting on an in-game check before 1.0.0.
+Current version: **AltRadar v0.9.1**, feature-complete and waiting on an in-game check before 1.0.0.
 After 1.0: patch versions for fixes, minor for features, major when old settings no longer carry over.
 
 ## Performance
@@ -24,8 +24,9 @@ Measured with the real DrawUI against a simulated host (2600x2600 area, ~8000 en
 ## Install
 
 In POE2Fixer, open **Add from GitHub**, paste `https://github.com/torx10/AltRadar` and press **Add**.
-POE2Fixer installs the `AltRadar.zip` of the `latest` release (rebuilt on every push to `main`) and
-updates from it. The repository must be public for this; POE2Fixer has no GitHub login.
+POE2Fixer installs the `AltRadar.zip` of the newest release, tagged with the version (`v0.9.1`), and
+updates when a release with a higher version appears. Every push to `main` rebuilds the release; only
+a version bump in `data/AltRadarVersion.h` makes installed copies update. The repository must be public for this; POE2Fixer has no GitHub login.
 
 By hand:
 

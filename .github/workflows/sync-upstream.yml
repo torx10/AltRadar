@@ -110,8 +110,11 @@ jobs:
           path: "**/bin/Release/AltRadar.dll"
           if-no-files-found: error
 
-      # One rolling release. Pushes made by this workflow don't start new runs, so the sync releases here too.
-      - name: Replace the "latest" release
+      # One release, tagged with the plugin's version: POE2Fixer's "Add from GitHub" reads the newest
+      # release's tag as the version (vX.Y.Z) and updates when it rises, so a push without a version
+      # bump rebuilds that release in place and installed copies do not update.
+      # Pushes made by this workflow don't start new runs, so the sync releases here too.
+      - name: Replace the release
         if: steps.go.outputs.build == 'true' && env.MODE != 'old'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,8 +122,11 @@ jobs:
         run: |
           sha=$(git rev-parse HEAD)
           ver=$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' Plugins/AltRadar/data/AltRadarVersion.h)
+          tag="v$ver"
+          # The host's version rule: X is 1-3 digits, Y and Z one digit each.
+          [[ "$ver" =~ ^(0|[1-9][0-9]{0,2})\.[0-9]\.[0-9]$ ]] || { echo "::error::kVersion '$ver' is not X.Y.Z"; exit 1; }
           # Notes list the commits since the build the old release was made from (else the last 10).
-          prev=$(gh release view latest --json targetCommitish --jq .targetCommitish 2>/dev/null || true)
+          prev=$(gh release view --json targetCommitish --jq .targetCommitish 2>/dev/null || true)
           if [ -n "$prev" ] && git merge-base --is-ancestor "$prev" "$sha" 2>/dev/null; then range=("$prev..$sha"); else range=(-10 "$sha"); fi
           {
             echo "AltRadar v$ver, built from \`$BRANCH\` at $sha. In POE2Fixer, Add from GitHub with https://github.com/torx10/AltRadar to install and update it, or copy AltRadar.dll into POE2Fixer/Plugins/AltRadar/."
@@ -137,11 +143,11 @@ jobs:
           cp Plugins/AltRadar/bin/Release/AltRadar.dll pkg/Plugins/AltRadar/
           (cd pkg && 7z a -tzip ../AltRadar.zip Plugins >/dev/null)
           7z l -slt AltRadar.zip | tr -d '\r' | grep -qx 'Path = Plugins[/\\]AltRadar[/\\]AltRadar.dll' || { echo "::error::AltRadar.zip lacks Plugins/AltRadar/AltRadar.dll"; 7z l AltRadar.zip; exit 1; }
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest AltRadar.zip Plugins/AltRadar/bin/Release/AltRadar.dll \
+          gh release delete "$tag" --cleanup-tag --yes || true
+          gh release create "$tag" AltRadar.zip Plugins/AltRadar/bin/Release/AltRadar.dll \
             --target "$sha" --latest \
             --title "AltRadar v$ver ($BRANCH, ${sha:0:7})" \
             --notes-file release-notes.md
           for t in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
-            [ "$t" = latest ] || gh release delete "$t" --cleanup-tag --yes
+            [ "$t" = "$tag" ] || gh release delete "$t" --cleanup-tag --yes
           done
