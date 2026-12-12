@@ -78,8 +78,10 @@ hidden, and every reset asks first. Six tabs:
   tools: **Copy full report** (one text with the game's state, what the radar sees and draws, the
   exits and where they lead, and how each part that reads the game is doing; no character name),
   frame times against POE2Fixer's 50 ms limit, the quest log reader, and game panel names (which panels ground paths hide under, and a capture to find a panel's name)
-- **Markers** — the display rules (generated vector markers and sizes, checked top to bottom, with a
-  search); rules can also match an entity's model (`Model`), which is how the Vaal, Ezomyte, Ventor's
+- **Markers** — the display rules (generated vector markers and sizes, with a search): your own
+  rules first (checked before the built-in ones, and the only ones you reorder), then the built-in
+  rules in groups (Monsters, Strongboxes and chests, Encounters, Travel and town, Quests and NPCs,
+  Players, Hidden from the map), each with a count and All on / All off; rules can also match an entity's model (`Model`), which is how the Vaal, Ezomyte, Ventor's
   and Etched Beetle strongboxes are told apart. Rares with dangerous affixes (PoE2 0.5.5 data) are
   marked and labelled Slow, Drain, Immune or Hazard. **Never drawn** at the bottom lists entities
   that are never drawn (`config/targets/ignore.json`): add by pattern or pick from the map

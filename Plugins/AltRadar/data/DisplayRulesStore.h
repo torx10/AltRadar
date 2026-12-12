@@ -17,15 +17,20 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 8;
+    static constexpr int kSchemaVersion = 9;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
+    struct Rename {
+        std::string_view id;
+        std::string_view shippedName;  // renamed to the stock name only while it still has this one
+    };
     struct StockRuleChange {
         int version;
         std::vector<std::string_view> added;  // inserted where a fresh install has them
         std::vector<std::string_view> fixed;  // matching conditions corrected; colour, size, label kept
         std::vector<std::string_view> moved;  // moved to where a fresh install has them
+        std::vector<Rename> renamed;          // plain names, unless the user renamed the rule
     };
     static inline const std::vector<StockRuleChange> kStockRuleChanges = {
         {2, {"stock.vaal_strongbox", "stock.ezomyte_strongbox", "stock.ventors_strongbox",
@@ -57,6 +62,46 @@ public:
         // Conquerors of Wraeclast (PoE2 1.0 Chests): the supply caches in every campaign zone, and the
         // spoils of missions and castles.
         {8, {"stock.conquerors_supplies", "stock.conquerors_spoils"}, {}, {}},
+        // Plain names for the Markers tab's groups (data/RuleGroups.h) in place of game paths.
+        {9, {}, {}, {}, {
+             {"stock.hide_dead_monsters", "Hide dead monsters"},
+             {"stock.hide_opened_chests", "Hide opened chests"},
+             {"stock.hide_no_flame_urn", "NoFlameUrn"},
+             {"stock.hide_graveyard_dungeon_jug", "GraveyardDungeonJug"},
+             {"stock.hide_flame_urn", "FlameUrn"},
+             {"stock.hide_graveyard_dungeon_urn", "GraveyardDungeonUrn"},
+             {"stock.hide_riverbed_boulder", "RiverbedBoulder"},
+             {"stock.hide_traitors_passage_pots", "TraitorsPassagePots"},
+             {"stock.hide_pillar_pots", "PillarPots"},
+             {"stock.multiplex_portal", "MultiplexPortal"},
+             {"stock.npc_metadata", "NPC"},
+             {"stock.abyss_crack", "Abyss Hole?"},
+             {"stock.hide_abyss_crack", "Abyss Crack Hide"},
+             {"stock.runerock", "RuneRock"},
+             {"stock.researchers_strongbox", "Researchers Strongbox"},
+             {"stock.jewellers_strongbox", "Jewellers Strongbox"},
+             {"stock.blacksmiths_strongbox", "Blacksmiths Strongbox"},
+             {"stock.cartographers_strongbox", "Cartographers Strongbox"},
+             {"stock.strongbox_large", "Chest - Large"},
+             {"stock.strongbox_metadata", "Strongbox"},
+             {"stock.player_self", "Self"},
+             {"stock.player_other", "Player"},
+             {"stock.player_leader", "Leader"},
+             {"stock.hide_wisp_daemon", "Hide riding wisp (daemon)"},
+             {"stock.monster_friendly", "Monster - Friendly"},
+             {"stock.monster_normal", "Monster - Normal"},
+             {"stock.monster_magic", "Monster - Magic"},
+             {"stock.monster_rare", "Monster - Rare"},
+             {"stock.monster_unique", "Monster - Unique"},
+             {"stock.omen_chest", "Chest - Omen"},
+             {"stock.conquerors_supplies", "Chest - Conquerors supplies"},
+             {"stock.conquerors_spoils", "Chest - Conquerors spoils"},
+             {"stock.chest_rare", "Chest - Rare"},
+             {"stock.chest_magic", "Chest - Magic"},
+             {"stock.chest_generic", "Chest - Generic"},
+             {"stock.delirium_bomb", "Delirium Bomb"},
+             {"stock.hide_guard", "Guard"},
+         }},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
@@ -74,7 +119,8 @@ public:
         to.encounter = from.encounter;
     }
 
-    // Applies every change newer than fileVersion; returns how many rules were added, fixed or moved.
+    // Applies every change newer than fileVersion; returns how many rules were added, fixed, moved or
+    // renamed.
     static size_t UpgradeStockRules(std::vector<DisplayRule>& rules, int fileVersion) {
         const auto defaults = SeededDefaults();
         auto findIn = [](std::vector<DisplayRule>& v, std::string_view id) {
@@ -90,6 +136,14 @@ public:
                 if (listed(change.fixed, def.id))
                     if (auto it = findIn(rules, def.id); it != rules.end()) {
                         CopyMatchConditions(def, *it);
+                        ++changed;
+                    }
+            for (const auto& [id, shippedName] : change.renamed)
+                if (auto it = findIn(rules, id); it != rules.end() && it->name == shippedName)
+                    if (auto def = std::find_if(defaults.begin(), defaults.end(),
+                                                [&](const DisplayRule& d) { return d.id == id; });
+                        def != defaults.end()) {
+                        it->name = def->name;
                         ++changed;
                     }
             // Take out the moved rules, then put them and the added ones back in default order,

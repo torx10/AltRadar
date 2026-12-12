@@ -31,6 +31,7 @@
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
 #include "data/RoomTargets.h"
+#include "data/RuleGroups.h"
 #include "data/TargetDatabase.h"
 #include "data/WalkableMask.h"
 #include "data/UiPanels.h"
@@ -306,6 +307,32 @@ static void TestChestPathsReachTheRightRule() {
     assert(firstPathRule("Metadata/MiscellaneousObjects/SomethingElse", "Object") == "stock.delirium_bomb");
 }
 
+// Every built-in rule is placed in a Markers group on purpose, every group has rules, and the
+// list names no rule that is gone.
+static void TestRuleGroups() {
+    using RadarData::RuleGroups::Group;
+    const auto rules = IconTables::DefaultDisplayRules();
+    int perGroup[static_cast<int>(Group::Count)] = {};
+    for (const auto& r : rules) {
+        if (IconTables::IsRuneShapeOwnedRule(r)) continue;
+        if (!RadarData::RuleGroups::Listed(r.id)) std::fprintf(stderr, "no Markers group: %s\n", r.id.c_str());
+        assert(RadarData::RuleGroups::Listed(r.id));
+        ++perGroup[static_cast<int>(RadarData::RuleGroups::Of(r))];
+        // Hide rules sit with the hidden ones, and no name is a game path.
+        assert(!r.hide || RadarData::RuleGroups::Of(r) == Group::Hidden);
+        assert(r.name.find_first_of("/?") == std::string::npos);
+        for (size_t k = 1; k < r.name.size(); ++k)  // "NoFlameUrn"
+            assert(!(std::islower(static_cast<unsigned char>(r.name[k - 1])) && std::isupper(static_cast<unsigned char>(r.name[k]))));
+    }
+    for (const int n : perGroup) assert(n > 0);
+    for (const auto& e : RadarData::RuleGroups::kStock) assert(IndexOf(rules, e.id) != SIZE_MAX);
+    // A rule the list does not know goes by what it matches.
+    DisplayRule chest;
+    chest.id = "stock.new_chest";
+    chest.categories = {"Chest"};
+    assert(RadarData::RuleGroups::Of(chest) == Group::Chests);
+}
+
 // An old file gets the later stock changes once and in place, without touching the user's edits.
 static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     const auto defaults = IconTables::DefaultDisplayRules();
@@ -318,6 +345,8 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     old[IndexOf(old, "stock.researchers_strongbox")].matchTerms = {"StrongBoxes/ResearchStrongboxHigh"};
     old[IndexOf(old, "stock.researchers_strongbox")].markerColor = {1, 2, 3, 255};  // user edit
     old[IndexOf(old, "stock.omen_chest")].matchTerms = {"Chests\\LeagueAzmeri\\OmenChest"};
+    old[IndexOf(old, "stock.hide_no_flame_urn")].name = "NoFlameUrn";  // as it shipped
+    old[IndexOf(old, "stock.player_self")].name = "Me";                // renamed by the user
     for (const char* id : {"stock.strongbox_large", "stock.breach_chest", "stock.expedition_chest", "stock.expedition"}) {
         const auto rule = old[IndexOf(old, id)];  // where the old defaults had them
         old.erase(old.begin() + IndexOf(old, id));
@@ -337,6 +366,8 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     assert(researchers.matchTerms == defaults[IndexOf(defaults, "stock.researchers_strongbox")].matchTerms);
     assert(researchers.markerColor.r == 1);
     assert(rules[IndexOf(rules, "stock.omen_chest")].matchTerms == std::vector<std::string>{"OmenChest"});
+    assert(rules[IndexOf(rules, "stock.hide_no_flame_urn")].name == "Unlit urns");
+    assert(rules[IndexOf(rules, "stock.player_self")].name == "Me");
     assert(IndexOf(rules, "user.my_rule") == 0);
     assert(nlohmann::json::parse(ReadAll(DisplayRulesStore::PathFor(pluginDir)))["SchemaVersion"] == DisplayRulesStore::kSchemaVersion);
 
@@ -2418,6 +2449,7 @@ int main() {
     TestPathSettingsSaved(dir / "plugin11");
     TestUniqueStrongboxDefaults();
     TestStockRuleOrder();
+    TestRuleGroups();
     TestChestPathsReachTheRightRule();
     TestDisplayRulesUpgrade(dir / "plugin4");
     TestRestoreDefaultsKeepsUserRules(dir / "plugin15");

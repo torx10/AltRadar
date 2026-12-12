@@ -1,9 +1,11 @@
 #pragma once
 
-// Markers tab: the display rules (top-down, first match wins), the picker that seeds a rule from
-// what is around the player, and the never-drawn list. Writes config/display_rules.json (debounced)
+// Markers tab: the display rules (top-down, first match wins; the player's own first, the built-in
+// ones shown in groups), the picker that seeds a rule from what is around the player, and the
+// never-drawn list. Writes config/display_rules.json (debounced)
 // and config/targets/ignore.json.
 
+#include "data/RuleGroups.h"
 #include "ui/RadarUiCommon.h"
 
 namespace RadarUi {
@@ -569,16 +571,16 @@ inline void DrawDisplayRuleMatcherFields(RadarData::DisplayRule& rule, bool edit
     ImGui::EndGroup();
 }
 
-inline bool BeginRuleHeaderTable(const char* id) {
+inline bool BeginRuleHeaderTable(const char* id, bool actions) {
     ImGuiTableFlags flags = ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings
                             | ImGuiTableFlags_BordersInnerV;
-    if (!ImGui::BeginTable(id, 6, flags)) return false;
+    if (!ImGui::BeginTable(id, actions ? 6 : 5, flags)) return false;
     ImGui::TableSetupColumn("Expand", ImGuiTableColumnFlags_WidthFixed, 14.f);
     ImGui::TableSetupColumn("Toggle", ImGuiTableColumnFlags_WidthFixed, 28.f);
     ImGui::TableSetupColumn("Marker", ImGuiTableColumnFlags_WidthFixed, 26.f);
     ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 0.34f);
     ImGui::TableSetupColumn("Summary", ImGuiTableColumnFlags_WidthStretch, 0.66f);
-    ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed, 104.f);
+    if (actions) ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed, 104.f);
     ImGui::TableNextRow();
     return true;
 }
@@ -633,7 +635,7 @@ inline void DrawRuleActionButtons(bool canMoveUp, bool canMoveDown, bool showDel
         ImGui::SameLine();
         if (PluginUi::SubtleButton(ICON_FA_TRASH "##delete", buttonSize)) ImGui::OpenPopup("##confirmDelete");
         PluginUi::Tip("Delete this rule");
-        if (PluginUi::ConfirmPopup("##confirmDelete", "Delete this rule? A built-in rule comes back with Restore defaults.",
+        if (PluginUi::ConfirmPopup("##confirmDelete", "Delete this rule?",
                                    "Delete"))
             remove = true;
     }
@@ -690,17 +692,20 @@ inline void DrawDisplayRuleStyleRow(bool hideEditable, bool& hideValue,
     ImGui::EndGroup();
 }
 
+// One rule. The player's own can be moved and deleted; a built-in one keeps its place (the stock
+// order is what makes the specific rules win over the general ones) and is switched off instead.
 inline void DrawDisplayRuleRow(size_t index, RadarData::IconTables& icons, RuleSection section) {
     auto& rule = icons.displayRules[index];
+    const bool own = section == RuleSection::User;
     ImGui::PushID(static_cast<int>(index));
     PushRuleCardStyle();
     bool open = false;
     bool moveUp = false;
     bool moveDown = false;
     bool remove = false;
-    const bool canMoveUp = FindPrevRuleInSection(icons.displayRules, index, section).has_value();
-    const bool canMoveDown = FindNextRuleInSection(icons.displayRules, index, section).has_value();
-    if (BeginRuleHeaderTable("##customhdr")) {
+    const bool canMoveUp = own && FindPrevRuleInSection(icons.displayRules, index, section).has_value();
+    const bool canMoveDown = own && FindNextRuleInSection(icons.displayRules, index, section).has_value();
+    if (BeginRuleHeaderTable("##customhdr", own)) {
         ImGui::TableSetColumnIndex(0);
         open = ImGui::TreeNodeEx("##customrule",
                                  ImGuiTreeNodeFlags_SpanFullWidth
@@ -714,13 +719,19 @@ inline void DrawDisplayRuleRow(size_t index, RadarData::IconTables& icons, RuleS
         ImGui::TableSetColumnIndex(3);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(rule.name.empty() ? "New rule" : rule.name.c_str());
+        const std::string matches = "Matches: " + DisplayRuleSummary(rule);
+        PluginUi::Tip(matches.c_str());
         ImGui::TableSetColumnIndex(4);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("%s", DisplayRuleSummary(rule).c_str());
-        ImGui::TableSetColumnIndex(5);
-        ImGui::PushButtonRepeat(true);
-        DrawRuleActionButtons(canMoveUp, canMoveDown, true, moveUp, moveDown, remove);
-        ImGui::PopButtonRepeat();
+        // Own rules show what they match (the player wrote it); built-in ones what the map says.
+        if (own) ImGui::TextDisabled("%s", DisplayRuleSummary(rule).c_str());
+        else if (!rule.label.empty() && rule.label != rule.name) ImGui::TextDisabled("\"%s\" on the map", rule.label.c_str());
+        if (own) {
+            ImGui::TableSetColumnIndex(5);
+            ImGui::PushButtonRepeat(true);
+            DrawRuleActionButtons(canMoveUp, canMoveDown, true, moveUp, moveDown, remove);
+            ImGui::PopButtonRepeat();
+        }
         EndRuleHeaderTable();
     }
     if (moveUp) {
@@ -907,28 +918,78 @@ inline void DrawRulePicker(UiState& ui, PluginSDK::Context* ctx, const PluginSDK
     ImGui::End();
 }
 
-inline void DrawDisplayRuleSection(const char* label, RuleSection section,
-                                   RadarData::IconTables& icons, std::string_view filter) {
-    if (!ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen)) return;
+inline bool RuleMatchesFilter(const RadarData::DisplayRule& rule, std::string_view filter) {
+    return filter.empty() || ContainsCaseInsensitiveUi(rule.name, filter) || ContainsCaseInsensitiveUi(rule.label, filter)
+           || ContainsCaseInsensitiveUi(DisplayRuleSummary(rule), filter);
+}
+
+inline void DrawOwnRules(RadarData::IconTables& icons, std::string_view filter) {
+    size_t count = 0;
+    for (const auto& r : icons.displayRules)
+        if (GetRuleSection(r) == RuleSection::User && !RadarData::IconTables::IsRuneShapeOwnedRule(r)) ++count;
+    char header[64];
+    std::snprintf(header, sizeof(header), "My rules   %zu###myRules", count);
+    if (!ImGui::CollapsingHeader(header, ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (count == 0) {
+        PluginUi::Hint("None yet. Start one with Add from game data or Blank rule above. Your rules are checked "
+                       "before the built-in ones, so they win.");
+        return;
+    }
     bool any = false;
     for (size_t i = 0; i < icons.displayRules.size();) {
-        if (RadarData::IconTables::IsRuneShapeOwnedRule(icons.displayRules[i])) {
-            ++i;
-            continue;
-        }
-        if (GetRuleSection(icons.displayRules[i]) != section
-            || (!filter.empty() && !ContainsCaseInsensitiveUi(icons.displayRules[i].name, filter)
-                && !ContainsCaseInsensitiveUi(DisplayRuleSummary(icons.displayRules[i]), filter))) {
+        const auto& r = icons.displayRules[i];
+        if (RadarData::IconTables::IsRuneShapeOwnedRule(r) || GetRuleSection(r) != RuleSection::User
+            || !RuleMatchesFilter(r, filter)) {
             ++i;
             continue;
         }
         any = true;
         const size_t before = icons.displayRules.size();
-        DrawDisplayRuleRow(i, icons, section);
+        DrawDisplayRuleRow(i, icons, RuleSection::User);
         if (icons.displayRules.size() < before) continue;
         ++i;
     }
-    if (!any) ImGui::TextDisabled(filter.empty() ? "No rules here." : "No rules here match the search.");
+    if (!any) ImGui::TextDisabled("None match the search.");
+}
+
+// The built-in rules by what they mark (data/RuleGroups.h), closed until opened; a search opens
+// every group with a match and leaves out the rest.
+inline void DrawBuiltInRules(RadarData::IconTables& icons, std::string_view filter) {
+    using RadarData::RuleGroups::Group;
+    constexpr int kGroups = static_cast<int>(Group::Count);
+    std::vector<size_t> members[kGroups];
+    for (size_t i = 0; i < icons.displayRules.size(); ++i) {
+        const auto& r = icons.displayRules[i];
+        if (RadarData::IconTables::IsRuneShapeOwnedRule(r) || GetRuleSection(r) == RuleSection::User
+            || !RuleMatchesFilter(r, filter))
+            continue;
+        members[static_cast<int>(RadarData::RuleGroups::Of(r))].push_back(i);
+    }
+    PluginUi::Heading("", "Built-in rules", "Untick one to stop it, or open it to change its marker. Restore "
+                                            "defaults (above) puts them back as they shipped.");
+    bool any = false;
+    for (int g = 0; g < kGroups; ++g) {
+        if (members[g].empty()) continue;
+        any = true;
+        size_t on = 0;
+        for (const size_t i : members[g]) on += icons.displayRules[i].enabled ? 1 : 0;
+        char header[96];
+        // A separate id while searching, so the search opens groups without changing what stays open.
+        std::snprintf(header, sizeof(header), "%s   %zu of %zu on###%s%d", RadarData::RuleGroups::kNames[g], on,
+                      members[g].size(), filter.empty() ? "group" : "found", g);
+        if (!ImGui::CollapsingHeader(header, filter.empty() ? 0 : ImGuiTreeNodeFlags_DefaultOpen)) continue;
+        ImGui::PushID(g);
+        if (static_cast<Group>(g) == Group::Hidden) PluginUi::Hint("Ticked ones are left off the map.");
+        if (ImGui::SmallButton("All on"))
+            for (const size_t i : members[g]) icons.displayRules[i].enabled = true;
+        ImGui::SameLine();
+        if (ImGui::SmallButton("All off"))
+            for (const size_t i : members[g]) icons.displayRules[i].enabled = false;
+        for (const size_t i : members[g]) DrawDisplayRuleRow(i, icons, GetRuleSection(icons.displayRules[i]));
+        ImGui::PopID();
+    }
+    if (!any) ImGui::TextDisabled(filter.empty() ? "No built-in rules. Restore defaults puts them back."
+                                                 : "None match the search.");
 }
 
 // Entities whose path matches an enabled pattern are never drawn (Markers tab, "Never drawn").
@@ -1065,9 +1126,9 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
     using namespace PluginUi;
     RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
     Card("##mkTop", ICON_FA_TAGS, "Markers",
-         "How each monster, chest and object is drawn. Rules are checked top to bottom and the first\n"
-         "that matches wins. A rule can match category, path, monster mods, rarity, reaction, life,\n"
-         "chest state, subtype, state and minimap icon.", [&] {
+         "How each monster, chest and object is drawn. Your rules are checked first, then the built-in\n"
+         "ones; the first rule that matches decides. A rule can match category, path, monster mods,\n"
+         "rarity, reaction, life, chest state, subtype, state and minimap icon.", [&] {
         Flow flow;
         flow.Next(Flow::CheckWidth("Edge arrows on the minimap"));
         Check("Edge arrows on the minimap", "edgeMini", &cfg.EdgeIndicatorMinimap,
@@ -1108,13 +1169,13 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
     DrawValuableDropsCard(cfg, ctx, overlay);
 
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::InputTextWithHint("##ruleSearch", ICON_FA_MAGNIFYING_GLASS "  Find a rule by name or what it matches",
+    ImGui::InputTextWithHint("##ruleSearch", ICON_FA_MAGNIFYING_GLASS "  Find a rule: strongbox, wisp, rare, a game path...",
                              ui.ruleSearch, IM_ARRAYSIZE(ui.ruleSearch));
     const std::string_view filter = ui.ruleSearch;
     ImGui::BeginChild("##ruleScroll", ImVec2(0, 0), false, ImGuiWindowFlags_AlwaysVerticalScrollbar);
-    DrawDisplayRuleSection("Hidden by state", RuleSection::StateHides, icons, filter);
-    DrawDisplayRuleSection("My rules", RuleSection::User, icons, filter);
-    DrawDisplayRuleSection("Built-in rules", RuleSection::Seeded, icons, filter);
+    DrawOwnRules(icons, filter);
+    DrawBuiltInRules(icons, filter);
+    ImGui::Spacing();
     if (ImGui::CollapsingHeader("Never drawn")) DrawIgnoreSection(db, ui, pluginDir, overlay);
     ImGui::EndChild();
     RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);

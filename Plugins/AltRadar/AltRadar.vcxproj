@@ -97,6 +97,7 @@
   <ItemGroup>
     <ClInclude Include="data\IconTables.h" />
     <ClInclude Include="data\ActionChecks.h" />
+    <ClInclude Include="data\RuleGroups.h" />
     <ClInclude Include="data\AltRadarVersion.h" />
     <ClInclude Include="data\CampaignData.h" />
     <ClInclude Include="data\CampaignGuide.h" />
