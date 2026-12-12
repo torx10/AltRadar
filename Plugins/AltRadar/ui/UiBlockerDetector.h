@@ -8,6 +8,7 @@
 #include "render/MapProjection.h"
 #include "plugin_sdk/PluginSDK.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -221,9 +222,9 @@ struct UiBlockerDetector {
 
         if (learnedChanged && !storeDir.empty()) learned.Save(storeDir);
 
-        if (active || !topUiRoot) return;
+        if (active) return;
         std::string named;
-        if (const uintptr_t hit = FindCoveringPanel(ctx, topUiRoot, extraNames, snap, true, &named)) {
+        if (const uintptr_t hit = FindCoveringPanel(ctx, 0, extraNames, snap, true, &named)) {
             NodeStatus node{named};
             node.hasRect = ctx->Ui.ComputeScreenRect(hit, node.rectX, node.rectY, node.rectW, node.rectH);
             const OverlapInfo overlap = ComputeMapOverlap(ctx, snap, node);
@@ -245,6 +246,28 @@ struct UiBlockerDetector {
         }
     }
 
+    // Each visible named element below `root` (0 = the game UI root), depth first, hidden subtrees
+    // skipped whole, until visit(address, depth, name) returns false. The panel capture saw the world
+    // map this way while the host's FindElements search did not, so every panel check walks the same.
+    template <class Visit>
+    static void ForEachVisibleNamed(PluginSDK::Context* ctx, uintptr_t root, int maxDepth, Visit&& visit) {
+        if (!ctx || !ctx->Ui.HasControlNames()) return;
+        struct Node {
+            uintptr_t addr;
+            int depth;
+        };
+        std::vector<Node> stack{{root ? root : ctx->Ui.GetGameUiRoot(), 0}};
+        for (int budget = 4000; !stack.empty() && budget > 0; --budget) {  // elements read at most
+            const Node n = stack.back();
+            stack.pop_back();
+            if (!n.addr || !ctx->Ui.IsVisible(n.addr)) continue;
+            const std::string name = ctx->Ui.GetControlName(n.addr);
+            if (!name.empty() && !visit(n.addr, n.depth, name)) return;
+            if (n.depth < maxDepth)
+                for (const uintptr_t child : ctx->Ui.GetChildren(n.addr)) stack.push_back({child, n.depth + 1});
+        }
+    }
+
     // A visible element whose control name starts with one of `names` and covers 40% or more of the
     // screen (with overMap, also over the minimap or the large map); `matchedName` gets the name that
     // found it. Always-on layers (HUD, world view) never count, so a short name such as "World" cannot
@@ -252,19 +275,22 @@ struct UiBlockerDetector {
     static uintptr_t FindCoveringPanel(PluginSDK::Context* ctx, uintptr_t root, const std::vector<std::string>& names,
                                        const PluginSDK::Snapshot& snap, bool overMap, std::string* matchedName = nullptr) {
         const float screen = static_cast<float>(snap.ScreenWidth) * static_cast<float>(snap.ScreenHeight);
-        if (!ctx || !ctx->Ui.HasFindElements() || screen <= 0.f) return 0;
-        for (const std::string& name : names)
-            for (const uintptr_t hit : ctx->Ui.FindElements(root, name, PluginSDK::UiMatchKind::ControlNamePrefix,
-                                                            kNameSearchDepth, true, 4)) {
-                NodeStatus node{name};
-                node.hasRect = ctx->Ui.ComputeScreenRect(hit, node.rectX, node.rectY, node.rectW, node.rectH);
-                if (!node.hasRect || node.rectW * node.rectH < 0.4f * screen) continue;
-                if (RadarData::IsAlwaysOnLayer(ctx->Ui.GetControlName(hit))) continue;
-                if (overMap && !ComputeMapOverlap(ctx, snap, node).hasOverlap) continue;
-                if (matchedName) *matchedName = name;
-                return hit;
-            }
-        return 0;
+        if (names.empty() || screen <= 0.f) return 0;
+        uintptr_t found = 0;
+        ForEachVisibleNamed(ctx, root, kNameSearchDepth, [&](uintptr_t hit, int, const std::string& control) {
+            const auto name = std::find_if(names.begin(), names.end(), [&](const std::string& n) {
+                return !n.empty() && control.compare(0, n.size(), n) == 0;
+            });
+            if (name == names.end() || RadarData::IsAlwaysOnLayer(control)) return true;
+            NodeStatus node{*name};
+            node.hasRect = ctx->Ui.ComputeScreenRect(hit, node.rectX, node.rectY, node.rectW, node.rectH);
+            if (!node.hasRect || node.rectW * node.rectH < 0.4f * screen) return true;
+            if (overMap && !ComputeMapOverlap(ctx, snap, node).hasOverlap) return true;
+            if (matchedName) *matchedName = *name;
+            found = hit;
+            return false;
+        });
+        return found;
     }
 
     bool ShouldBlock(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {

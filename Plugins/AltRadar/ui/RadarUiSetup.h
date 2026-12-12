@@ -42,28 +42,16 @@ struct PanelSeen {
     float share;  // of the screen
 };
 
-// The visible named UI elements covering 25%+ of the screen, in tree order.
+// The visible named UI elements covering 25%+ of the screen, walked as the hide checks walk.
 inline std::vector<PanelSeen> LargeVisiblePanels(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
     std::vector<PanelSeen> out;
     const float screen = static_cast<float>(snap.ScreenWidth) * static_cast<float>(snap.ScreenHeight);
     if (screen <= 0.f) return out;
-    struct Node {
-        uintptr_t addr;
-        int depth;
-    };
-    std::vector<Node> stack{{ctx->Ui.GetGameUiRoot(), 0}};
-    int budget = 4000;  // elements read at most
-    while (!stack.empty() && budget-- > 0 && out.size() < 60) {
-        const Node n = stack.back();
-        stack.pop_back();
-        if (!n.addr || !ctx->Ui.IsVisible(n.addr)) continue;
+    UiBlockerDetector::ForEachVisibleNamed(ctx, 0, 10, [&](uintptr_t addr, int depth, const std::string& name) {
         float x = 0, y = 0, w = 0, h = 0;
-        std::string name = ctx->Ui.GetControlName(n.addr);
-        if (!name.empty() && ctx->Ui.ComputeScreenRect(n.addr, x, y, w, h) && w * h >= 0.25f * screen)
-            out.push_back({std::move(name), n.depth, w * h / screen});
-        if (n.depth < 10)
-            for (const uintptr_t child : ctx->Ui.GetChildren(n.addr)) stack.push_back({child, n.depth + 1});
-    }
+        if (ctx->Ui.ComputeScreenRect(addr, x, y, w, h) && w * h >= 0.25f * screen) out.push_back({name, depth, w * h / screen});
+        return out.size() < 60;
+    });
     return out;
 }
 
