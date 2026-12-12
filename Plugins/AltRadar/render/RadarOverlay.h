@@ -776,34 +776,21 @@ public:
             }
             return best > 0;
         };
-        auto entity = [&](std::string_view globs) {
-            bool found = false;
-            float bestDist = 0.f;
-            for (const auto& e : snap.Entities) {
-                if (!e.IsValid || !MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs)) continue;
-                const float d = std::hypot(e.GridPositionX - px, e.GridPositionY - py);
-                if (!found || d < bestDist) {
-                    found = true;
-                    bestDist = d;
-                    gx = e.GridPositionX;
-                    gy = e.GridPositionY;
-                }
-            }
-            return found;
+        // Whether the game lets `e` be clicked; true when the host cannot say. An NPC can have a hidden
+        // copy where a later quest step puts it (Finn in Clearfell Encampment), and Clearfell
+        // Encampment has three ways into Clearfell of which only the north gate is open.
+        auto clickable = [&](const PluginSDK::Entity& e) {
+            if (!ctx || !e.Components.Targetable) return true;
+            const auto t = ctx->Components.ReadTargetable(e.Components.Targetable);
+            return !t.Valid || (t.IsTargetable && !t.HiddenFromPlayer);
         };
-        // The exit of this area that leads to `code`: the nearest one that can be clicked. Clearfell
-        // Encampment has three ways into Clearfell and only the north gate is open.
-        auto exitTo = [&](std::string_view code) {
+        // The nearest entity that `wanted` accepts, clickable ones first.
+        auto nearest = [&](const auto& wanted) {
             bool found = false, bestOpen = false;
             float bestDist = 0.f;
             for (const auto& e : snap.Entities) {
-                if (!e.IsValid || e.EntityType != PluginSDK::EntityType::AreaTransition) continue;
-                if (ExitLeadsTo(ctx, snap, e) != code) continue;
-                bool open = true;  // when the host cannot say
-                if (ctx && e.Components.Targetable) {
-                    const auto t = ctx->Components.ReadTargetable(e.Components.Targetable);
-                    if (t.Valid) open = t.IsTargetable && !t.HiddenFromPlayer;
-                }
+                if (!e.IsValid || !wanted(e)) continue;
+                const bool open = clickable(e);
                 const float d = std::hypot(e.GridPositionX - px, e.GridPositionY - py);
                 if (!found || (open && !bestOpen) || (open == bestOpen && d < bestDist)) {
                     found = true;
@@ -814,6 +801,14 @@ public:
                 }
             }
             return found;
+        };
+        auto entity = [&](std::string_view globs) {
+            return nearest([&](const PluginSDK::Entity& e) { return MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs); });
+        };
+        auto exitTo = [&](std::string_view code) {  // the exit of this area that leads to `code`
+            return nearest([&](const PluginSDK::Entity& e) {
+                return e.EntityType == PluginSDK::EntityType::AreaTransition && ExitLeadsTo(ctx, snap, e) == code;
+            });
         };
         campaign.hint.clear();
         if (campaign.area != s.area) {
