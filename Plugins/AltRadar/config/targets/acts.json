@@ -2985,6 +2985,596 @@
             "AlwaysDrawPath": false
         }
     ],
+    "G5_1": [
+        {
+            "Name": "The Hideaway",
+            "Path": "Metadata/Terrain/Oriath/Harbour/Features/Town_Exit_Lower_*.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Odyg, the Watch Sergeant",
+            "Path": "Metadata/Terrain/Oriath/Harbour/Features/Boss_Arena_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Cedrus",
+            "Path": "Metadata/Terrain/Oriath/Harbour/Features/CedrusLedgeFeature_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_10": [
+        {
+            "Name": "Estate of the High Templar",
+            "Path": "Metadata/Terrain/Oriath/Estates/MansionExterior/EstatesDominusEntrance_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Den of Pleasure",
+            "Path": "Metadata/Terrain/Oriath/Estates/MansionExterior/MansionAbyss_DenEntrance_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "255, 0, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "The Gate",
+            "Path": "Metadata/Terrain/Oriath/Estates/Road/TwilightGate_*.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_11": [
+        {
+            "Name": "Siro, the Tortured Beast (Dining Room)",
+            "Path": "Metadata/Terrain/Oriath/Dominus/Feature/DiningArena.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_12": [
+        {
+            "Name": "Cradle of the Nine",
+            "Path": "Metadata/Terrain/Oriath/Tunnels/Feature/Tunnels_CradleTransition_02.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Den of Pleasure",
+            "Path": "Metadata/Terrain/Oriath/Tunnels/Feature/Tunnel_to_Den_Transition_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "255, 0, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_13": [
+        {
+            "Name": "Paulius, Protector of the Nine",
+            "Path": "Metadata/Terrain/Oriath/Cradle/Feature/Cradle_boss_lower_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_14": [
+        {
+            "Name": "Nero, Pontifex of Utopia",
+            "Path": "Metadata/Terrain/Oriath/Procession/Feature/AbyssWalkway_Boss_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Noble Terraces",
+            "Path": "Metadata/Terrain/Oriath/Procession/Feature/Procession_Exit_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_15": [
+        {
+            "Name": "Magnus, Gavel of the Saviour",
+            "Path": "Metadata/Terrain/Oriath/Domes/Feature/Arena/DomesOverlook_Arena.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "The Sea Gate",
+            "Path": "Metadata/Terrain/Oriath/Domes/Harbour/DomesSeagateLarge_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_16": [
+        {
+            "Name": "Lumerius, the Saviour",
+            "Path": "Metadata/Terrain/Oriath/Domes/OriathSquare/Features/Arena/OriathSquare_Arena.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_2": [
+        {
+            "Name": "The Cisterns",
+            "Path": "Metadata/Terrain/Oriath/Slums/Features/BossRoom_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_3_1": [
+        {
+            "Name": "Plaza of Patrons",
+            "Path": "Metadata/Terrain/Oriath/Cistern/Features/Plaza_Exit_Transition.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "The Vermin Lord",
+            "Path": "Metadata/Terrain/Oriath/Cistern/Features/Cistern_bossroom_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Waterwheel (Elwynian's blockage)",
+            "Path": "Metadata/Terrain/Oriath/Cistern/Features/waterwheel_landmark.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "255, 0, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_4": [
+        {
+            "Name": "Armando, the Showman",
+            "Path": "Metadata/Terrain/Oriath/DenOfPleasure/Features/Den_PleasureDaddy_02.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "255, 0, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "The Undercroft",
+            "Path": "Metadata/Terrain/Oriath/DenOfPleasure/Features/Den_to_Tunnels_Exit_03.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_5": [
+        {
+            "Name": "Eternal Pantheon",
+            "Path": "Metadata/Terrain/Oriath/Plaza/Feature/Plaza_TempleEntrance_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "The Grand Arena",
+            "Path": "Metadata/Terrain/Oriath/Plaza/Feature/PlazaArenaEntrance_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "255, 0, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Boss Arena",
+            "Path": "Metadata/Terrain/Oriath/Plaza/Feature/PlazaMiniBossFountain_03.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_6": [
+        {
+            "Name": "Thrax, Cyclops of Trarthus",
+            "Path": "Metadata/Terrain/Oriath/Arena/Feature/ArenaArena_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "255, 0, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_7": [
+        {
+            "Name": "The Hallowed Tombs",
+            "Path": "Metadata/Terrain/Oriath/Temples/Temples_Exit_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Boss Arena",
+            "Path": "Metadata/Terrain/Oriath/Temples/TempleFeature/Boss_room_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_8_1": [
+        {
+            "Name": "Gardens of Cecilia",
+            "Path": "Metadata/Terrain/Oriath/Graveyard/Features/GardenEntrance_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Blighted Crypt",
+            "Path": "Metadata/Terrain/Oriath/Graveyard/Features/Crypt_Transition_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "255, 0, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Boss Arena",
+            "Path": "Metadata/Terrain/Oriath/Graveyard/Features/GraveyardArena.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G5_9": [
+        {
+            "Name": "Fallen Estates",
+            "Path": "Metadata/Terrain/Oriath/Gardens/Features/EstatesEntrance_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G6_1": [
+        {
+            "Name": "Asala's Dream",
+            "Path": "Metadata/Terrain/Nightmare/Path/Features/Transition_FromTrailOfWorship_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Tavakai's Dream",
+            "Path": "Metadata/Terrain/Nightmare/Path/Features/Transition_FromJadePalace_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G6_2": [
+        {
+            "Name": "Asala, the Divine Sekhema",
+            "Path": "Metadata/Terrain/Nightmare/KethFort/Features/Arena_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G6_3": [
+        {
+            "Name": "Doryani, the Prodigium",
+            "Path": "Metadata/Terrain/Nightmare/DoryanisDream/Features/RedRealm_Boss.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G6_4": [
+        {
+            "Name": "Tavakai, the Ngakuramakoi",
+            "Path": "Metadata/Terrain/Nightmare/TavakaisDream/Features/TavakaisDream_BossTransition_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G6_5": [
+        {
+            "Name": "Oriana, the Fractured",
+            "Path": "Metadata/Terrain/Nightmare/Countess/Feature/CountessTempleArena_03.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Domain of the Beast",
+            "Path": "Metadata/Terrain/Nightmare/Countess/Feature/CountessTempleArenaExit_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
+    "G6_6_2": [
+        {
+            "Name": "The Beast",
+            "Path": "Metadata/Terrain/Nightmare/Nexus/Feature/Nexus_BeastArena_01.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        }
+    ],
     "MapBluff": [
         {
             "Name": "Beacon",

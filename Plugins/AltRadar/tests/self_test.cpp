@@ -646,6 +646,23 @@ static void TestIgnoreList(const fs::path& pluginDir) {
     assert(db.ignoreEntries.size() == 7);
 }
 
+// An acts.json from an older release keeps its own areas and gains the ones added since (Acts 5 and 6).
+static void TestBuiltInAreasFillGaps(const fs::path& pluginDir) {
+    WriteRaw(pluginDir / "config" / "targets" / "acts.json",
+             R"({ "G1_1": [{"Name": "Mine", "Path": "Metadata/Mine"}] })");
+    TargetDatabase db;
+    db.Load(pluginDir);
+    auto names = [&](const char* area) {
+        std::vector<std::string> out;
+        for (const auto* t : db.GetTargetsForArea(area, area)) out.push_back(t->name);
+        return out;
+    };
+    auto has = [](const std::vector<std::string>& v, const char* n) { return std::find(v.begin(), v.end(), n) != v.end(); };
+    assert(has(names("G1_1"), "Mine") && !has(names("G1_1"), "Encampment"));
+    assert(has(names("G5_1"), "The Hideaway") && has(names("G5_1"), "Odyg, the Watch Sergeant"));
+    assert(has(names("G6_6_2"), "The Beast"));
+}
+
 // A user landmark saved for all areas shows everywhere and survives saving twice.
 static void TestGlobalUserLandmark(const fs::path& pluginDir) {
     TargetEntry t;
@@ -2709,6 +2726,7 @@ int main() {
     TestRoomTargetsMoveOutOfUserJson(dir / "plugin6");
     TestIgnoreList(dir / "plugin7");
     TestGlobalUserLandmark(dir / "plugin8");
+    TestBuiltInAreasFillGaps(dir / "plugin19");
     TestWispKinds();
     TestAzmeriSpirits();
     TestPathField();

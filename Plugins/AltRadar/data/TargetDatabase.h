@@ -15,6 +15,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 #include <vector>
@@ -305,11 +306,37 @@ public:
     void LoadAreaFileOrEmbedded(const std::filesystem::path& path, const std::string& category,
                                 std::string_view embeddedJson, const char* label) {
         std::string fileText;
-        if (ReadJsonFileText(path, fileText) && LoadAreaText(fileText, category, path.string())) return;
+        if (ReadJsonFileText(path, fileText) && LoadAreaText(fileText, category, path.string())) {
+            LoadBuiltInAreasMissingFrom(fileText, embeddedJson, category, path.filename().string());
+            return;
+        }
         if (std::filesystem::exists(path))
             RadarLog::Instance().Warn(std::string("Falling back to embedded default for corrupt target file: ")
                                       + path.string());
         LoadAreaText(embeddedJson, category, std::string(label), true);
+    }
+
+    // The file is written once, on first run, and releases ship only the DLL, so areas added to the
+    // built-in list later (Acts 5 and 6) would never reach an existing install. Edits to landmarks
+    // live in user.json and the overrides, so filling in whole missing areas undoes none of them.
+    void LoadBuiltInAreasMissingFrom(std::string_view fileText, std::string_view embeddedJson,
+                                     const std::string& category, const std::string& fileName) {
+        try {
+            const auto onDisk = nlohmann::json::parse(fileText.begin(), fileText.end());
+            const auto builtIn = nlohmann::json::parse(embeddedJson.begin(), embeddedJson.end());
+            if (!onDisk.is_object() || !builtIn.is_object()) return;
+            std::set<std::string> have;
+            for (auto it = onDisk.begin(); it != onDisk.end(); ++it) have.insert(NormalizeAreaKey(it.key()));
+            nlohmann::json missing = nlohmann::json::object();
+            for (auto it = builtIn.begin(); it != builtIn.end(); ++it)
+                if (!have.count(NormalizeAreaKey(it.key()))) missing[it.key()] = it.value();
+            if (missing.empty()) return;
+            LoadAreaJson(missing, category);
+            RadarLog::Instance().Info("Added " + std::to_string(missing.size()) + " built-in areas missing from "
+                                      + fileName);
+        } catch (...) {
+            RadarLog::Instance().Warn("Could not add built-in areas missing from " + fileName);
+        }
     }
 
     void LoadIgnoreFileOrEmbedded(const std::filesystem::path& path, std::string_view embeddedJson,
