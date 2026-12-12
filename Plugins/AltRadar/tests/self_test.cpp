@@ -2354,6 +2354,9 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             assert(kSteps[idx("act2.the-ardura-caravan.travel-to-traitor-s-passage")].doneFlags[0] == traitors);
             assert(kSteps[idx("act2.the-ardura-caravan.travel-to-traitor-s-passage-don-t-enter")].doneFlags[0] == -1);
             assert(kSteps[idx("act4.the-excavation.sail-to-ngakanu")].doneFlags[0] == -1);
+            // The flag is the area's own: Mawdun Quarry (G2_10_1) sets Visited-G2_10.
+            assert(kSteps[idx("act2.the-ardura-caravan.travel-to-mawdun-quarry")].doneFlags[0] ==
+                   static_cast<int>(RadarQuest::FlagRow("Visited-G2_10")));
             // A talk anchor ticks the steps before it: Asala's horn talk passes the Titan Grotto.
             const size_t horn = idx("act2.the-ardura-caravan.talk-to-zarka-sekhema-asala");
             Progress desert;

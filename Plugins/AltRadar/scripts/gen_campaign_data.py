@@ -16,6 +16,7 @@ import glob
 import json
 import re
 import sys
+from collections import Counter
 
 CHAPTERS = ['act1', 'act2', 'act3', 'act4', 'interludes']
 
@@ -101,6 +102,16 @@ DONE_FLAGS = {
     'act4.arastas.destroy-shield': ['AratasAmbushComplete'],
     'act4.arastas.kill-torvian': ['ArastasGuardBossKilled'],
     'act4.heart-of-the-tribe.return-talk-to-hooded-one': ['Act4HoodedMentorOnTavakaiCured'],
+    # The three tests go fire, nature, cold (QuestStates wants Kaom's and Maata's before Rakiata's).
+    'act4.eye-of-hinekora.complete-3-tests-fire-nature-cold': ['EyeOfHinekoraRakiataTrialSuccess'],
+    'act4.halls-of-the-dead.fight-yama-the-white-low-life-pool-easy-stun': ['HallsOfDeadYamaDefeated'],
+    'act4.kingsmarch-hideout.shoreline-hideout': ['HideoutShorelineClaimableEntered'],
+    'act4.plunder-s-point.give-4-maps-to-makoru': ['Act4TreasureMapsTurnedIn4'],
+    'act4.plunder-s-point.sail': ['Visited-G4_13'],
+    'act4.plunder-s-point.dannig': ['Act4DannigExpeditionTreasureIslandSeen'],
+    'act4.plunder-s-point.expedition': ['Act4PlundersPointExpeditionComplete'],
+    'act4.plunder-s-point.deserted-post': ['Act4PlundersPointExpeditionDungeonEntered'],
+    'act4.plunder-s-point.summon-farrow': ['Act4ExpeditionDungeonFarrowSummoned'],
     'act1.grelwood.summon-and-speak-una': ['UnaTreeQuestGiveSeen'],
     'act1.clearfell-town.collect-runed-spikes': ['TreeOfSoulsRunesTakenFromRenly'],
     'act1.grelwood.activate-runic-seals': ['TreeOfSoulsMentorReleased'],
@@ -874,14 +885,20 @@ def main(objdir, csvdir, dst, domistae):
     # An "enter X" step is done by X's Visited flag, but only on the route's first way into X: a later
     # step back into X would tick at once, and take the steps before it along.
     # Ngakanu's first form can be visited early for Kaimana, before the islands the route puts first.
+    # The flag is the area's own FlagOnEntered (Mawdun Quarry, G2_10_1, sets Visited-G2_10), not one
+    # areas share (EnteredHideout).
     no_visited = {'act4.the-excavation.sail-to-ngakanu'}
+    entered = [(a['Id'], (nums(a['FlagOnEntered']) or [None])[0]) for a in areas]
+    shared = Counter(f for _, f in entered)
+    enter_flag = {code: f for code, f in entered if f is not None and shared[f] == 1}
     seen = set()
     for s in steps:
         seen.add(s['area'])
         d = s['destination']
-        if (s['kind'] == 'AreaTransition' and d and d not in seen and s['flags'][0] == -1 and f'Visited-{d}' in flag_row
+        flag = enter_flag.get(d, flag_row.get(f'Visited-{d}'))
+        if (s['kind'] == 'AreaTransition' and d and d not in seen and s['flags'][0] == -1 and flag is not None
                 and s['id'] not in no_visited):
-            s['flags'] = [flag_row[f'Visited-{d}'], -1]
+            s['flags'] = [flag, -1]
         if d:
             seen.add(d)
     assert not stale, f'0.5.5 changes for steps the objectives no longer have: {sorted(stale)}'
