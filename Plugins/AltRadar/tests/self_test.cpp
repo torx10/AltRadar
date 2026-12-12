@@ -2411,6 +2411,26 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
                == static_cast<int>(idx("act2.vastiri-outskirts.talk-to-zarka-uncut-skill-gem-lv5")));
         assert(InstructionLeadsTo(idx("act2.vastiri-outskirts.kill-rathbreaker")) == -1);
         assert(InstructionLeadsTo(idx("act2.the-ardura-caravan.enter-halani-gates")) == -1);  // Asala is near before
+        // A going instruction is followed once the character is where the next step is: back in town
+        // (or a hideout) after "Return to Clearfell Encampment", in the Grelwood after "Travel to The
+        // Grelwood". Handing in the Spear looks past the TP after it. One that stays in its area
+        // ("Back to Caravan") or is no instruction goes nowhere.
+        {
+            const size_t rustTown = idx("act1.red-vale.return-to-town");
+            assert(InstructionGoesTo(rustTown) == "G1_town");
+            assert(InstructionFollowed(rustTown, "G1_town", true));
+            assert(InstructionFollowed(rustTown, "HideoutShoreline", true));
+            assert(!InstructionFollowed(rustTown, "G1_5", false) && !InstructionFollowed(rustTown, "G1_4", false));
+            assert(InstructionGoesTo(idx("act1.clearfell-town.travel-grelwood")) == "G1_4");
+            assert(InstructionFollowed(idx("act1.clearfell-town.travel-grelwood"), "G1_4", false));
+            assert(!InstructionFollowed(idx("act1.clearfell-town.travel-grelwood"), "G1_town", true));
+            assert(InstructionGoesTo(idx("act3.azak-bog.return-ignagduk-s-ghastly-spear-to-servi-in-town-charm-choice-of-3"))
+                   == "G3_town");
+            assert(InstructionGoesTo(idx("act4.volcanic-warrens.tp-to-kingsmarch")) == "G4_town");  // the step names it
+            assert(InstructionGoesTo(idx("act2.the-ardura-caravan.back-to-caravan")).empty());
+            assert(InstructionGoesTo(idx("act1.red-vale.defeat-rust-king")).empty());
+            assert(InstructionGoesTo(idx("act2.the-ardura-caravan.talk-to-sekhema-asala-part-2")).empty());
+        }
         // A waypoint step is done once the character has been at that waypoint.
         {
             Progress wp;

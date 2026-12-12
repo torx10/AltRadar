@@ -12,6 +12,8 @@
 //     step the route before it too (TickFlagged);
 //   - a waypoint step once this character has been at that waypoint;
 //   - a boss step is done once that boss is seen dead;
+//   - a going instruction ("TP back to town", "Travel to The Grelwood") once the character is
+//     where it goes, while it is the current step (InstructionFollowed);
 //   - ticks in the Campaign tab (Back undoes the last one).
 // Quest steps are not matched to route steps one by one: matching the wording linked the wrong
 // quests too often; their map pins (which area a quest step is in) are used instead.
@@ -213,14 +215,16 @@ inline int Current(const Progress& p, unsigned chapters, int detail, std::string
 /// that NPC shows the instruction was followed, which entering an area cannot (it is the same area).
 // shortcut: only instructions that start "TP" or "Back"; others ("Enter Halani Gates") can have
 // the NPC close by before they are followed. Widen with a per-step list if one is missed.
+// Whether `text` starts with `lower` (lower case), in any case.
+inline bool StartsWith(std::string_view text, std::string_view lower) {
+    return text.size() >= lower.size() && std::equal(lower.begin(), lower.end(), text.begin(), [](char l, char c) {
+        return std::tolower(static_cast<unsigned char>(c)) == l;
+    });
+}
+
 inline int InstructionLeadsTo(size_t i) {
     const Step& s = kSteps[i];
-    const std::string_view text = s.text;
-    const auto startsWith = [&](std::string_view w) {
-        return text.size() >= w.size() && std::equal(w.begin(), w.end(), text.begin(), [](char lower, char c) {
-            return std::tolower(static_cast<unsigned char>(c)) == lower;
-        });
-    };
+    const auto startsWith = [&](std::string_view w) { return StartsWith(s.text, w); };
     if (s.kind != RadarCampaignData::Kind::NonSpatial || !(startsWith("tp ") || startsWith("back"))) return -1;
     for (size_t j = i + 1; j < std::size(kSteps); ++j) {
         if (kSteps[j].priority != Priority::Main) continue;
@@ -229,6 +233,36 @@ inline int InstructionLeadsTo(size_t i) {
         return npc && std::string_view(next.area) == s.area && std::string_view(next.branch) == s.branch ? static_cast<int>(j) : -1;
     }
     return -1;
+}
+
+// A step that says to go somewhere: its text starts with one of these words.
+inline bool IsGoing(const Step& s) {
+    std::string_view text = s.text;
+    for (const std::string_view w : {"tp", "return", "back", "travel", "town", "head", "go", "downstairs", "sail", "exit"}) {
+        if (!StartsWith(text, w)) continue;
+        const std::string_view rest = text.substr(w.size());
+        if (rest.empty() || !std::isalpha(static_cast<unsigned char>(rest.front()))) return true;
+    }
+    return false;
+}
+
+/// Where going instruction `i` ("TP back to town", "Travel to The Grelwood") takes the character:
+/// the area it names ("TP to Kingsmarch"), else that of the next main-story step somewhere else,
+/// looking past more going instructions in
+/// the same area ("Return the Spear to Servi", then "TP back to town"). "" when `i` is not one, or
+/// the step after it is not a going one and is in the same area ("Back to Caravan").
+inline std::string_view InstructionGoesTo(size_t i) {
+    const Step& s = kSteps[i];
+    if (!IsGoing(s) || !*s.area) return {};
+    if (*s.destination) return s.destination;
+    for (size_t j = i + 1; j < std::size(kSteps); ++j) {
+        const Step& next = kSteps[j];
+        if (next.priority != Priority::Main || std::string_view(next.branch) != s.branch) continue;
+        if (next.chapter != s.chapter) return {};
+        if (std::string_view(next.area) != s.area) return next.area;
+        if (!IsGoing(next)) return {};
+    }
+    return {};
 }
 
 inline bool Tick(Progress& p, std::string_view id) {
@@ -248,6 +282,17 @@ inline const RadarCampaignData::Area* FindArea(std::string_view code) {
     for (const auto& a : kAreas)
         if (code == a.code) return &a;
     return nullptr;
+}
+
+/// Whether going instruction `i` has been followed: the character is in the area it goes to, or
+/// in any town or hideout when it goes to a town (a TP lands in the hideout once there is one).
+/// Only for the current step: being in town while an earlier step is due proves nothing.
+inline bool InstructionFollowed(size_t i, std::string_view here, bool inTown) {
+    const std::string_view to = InstructionGoesTo(i);
+    if (to.empty() || here.empty()) return false;
+    if (to == here) return true;
+    const auto* area = FindArea(to);
+    return inTown && area && area->town && here != kSteps[i].area;
 }
 
 // The areas on the shortest way from `from` to `to` through the area connections, `to` last and

@@ -681,6 +681,13 @@ public:
                     break;
                 }
         }
+        // The current step says to go somewhere ("TP back to town") and the character is there.
+        while (campaign.step >= 0
+               && RadarCampaign::InstructionFollowed(static_cast<size_t>(campaign.step), campaign.area, campaign.town)) {
+            changed |= RadarCampaign::Tick(p, RadarCampaign::kSteps[campaign.step].id);
+            campaign.step =
+                RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignDetail, campaign.area);
+        }
         if (changed) RadarCampaign::Save(dir, campaign.progress);
     }
 
