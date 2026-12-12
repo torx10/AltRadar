@@ -1175,7 +1175,7 @@ static void TestQuestLog() {
         FakeMemory unproven;
         unproven.Chain(tail, {{3, 0xFF}});
         const FlagRead miss = FindFlags(reader(unproven), 0x100000, expected, known, proof, at);
-        assert(miss.status != ReadStatus::Ok && miss.why.find("owner +0x70, set +0x1C8, records +0x260") != std::string::npos);
+        assert(miss.status != ReadStatus::Ok && miss.why.find("owner +0x70, set +0x1C8, records +0x268") != std::string::npos);
     }
 
     // A patch moved ServerData by 8: found, and reported as corrected.

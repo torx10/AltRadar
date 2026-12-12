@@ -40,7 +40,7 @@ struct ChainOffsets {
     uint32_t serverData = 0x5C8;  // AreaInstance.PlayerInfo (inline; its first qword is ServerData), 1.0
     uint32_t flagOwner = 0x60;
     uint32_t flagSet = 0x188;
-    uint32_t records = 0x248;     // std::vector of 9-byte records: u8 chunk, then 64 flag bits
+    uint32_t records = 0x250;     // std::vector of 9-byte records: u8 chunk, then 64 flag bits; 0x248 before 1.0
     bool operator==(const ChainOffsets&) const = default;
 };
 
