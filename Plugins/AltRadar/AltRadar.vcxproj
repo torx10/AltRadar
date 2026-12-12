@@ -118,6 +118,7 @@
     <ClInclude Include="data\CampaignRewards.h" />
     <ClInclude Include="data\Hotkeys.h" />
     <ClInclude Include="data\OffsetFinder.h" />
+    <ClInclude Include="data\OffsetLibrary.h" />
     <ClInclude Include="data\ValuableDrops.h" />
     <ClInclude Include="data\DefaultDisplayRules.h" />
     <ClInclude Include="data\EmbeddedTargets.h" />

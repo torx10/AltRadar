@@ -4,6 +4,7 @@
 // (diagnostic report, frame times, quest log reader with its memory compare, game panels).
 
 #include "data/OffsetFinder.h"
+#include "data/OffsetLibrary.h"
 #include "ui/RadarUiHotkeys.h"
 #include "ui/RadarUiMechanics.h"
 
@@ -991,6 +992,86 @@ inline void DrawOffsetFinder(PluginSDK::Context* ctx, const RadarRender::RadarOv
     }
 }
 
+// Debug: the published offsets a reader of the game needs (data/OffsetLibrary.h), with what the
+// offset finder found for the ones it checks.
+inline void DrawOffsetLibrary(const RadarRender::RadarOverlay& overlay) {
+    using namespace PluginUi;
+    namespace Lib = RadarData::OffsetLibrary;
+    namespace Off = RadarData::Offsets;
+    auto& st = UiOffsetFinder();
+    if (!st.loaded) {
+        st.store.Load(overlay.pluginDir);
+        st.loaded = true;
+    }
+    static char filter[64] = "";
+    int same = 0, differ = 0;
+    for (const Lib::Field& f : Lib::kFields) {
+        const Lib::Agreement a = Lib::Compare(f);
+        same += a == Lib::Agreement::Same;
+        differ += a == Lib::Agreement::Differ;
+    }
+    Hint("The offsets an overlay reads, from the game states down to entities, components, UI elements,\n"
+         "inventories and game files, as GameHelper2 and imkk000/poe2-offsets publish them for 1.0. For\n"
+         "building or checking a reader; AltRadar reads the game through the SDK, not these. \"Found here\"\n"
+         "is the offset finder's result (Offsets, above) where it checks that field.");
+    ImGui::SetNextItemWidth(220.f);
+    ImGui::InputTextWithHint("##offsetLibraryFilter", ICON_FA_MAGNIFYING_GLASS "  Object or field", filter, sizeof(filter));
+    ImGui::SameLine();
+    if (SubtleButton(ICON_FA_COPY "  Copy as Markdown")) ImGui::SetClipboardText(Lib::ExportMarkdown(filter).c_str());
+    Tip("Copies the rows shown as a Markdown table.");
+    ImGui::SameLine();
+    ImGui::TextDisabled("%zu fields: %d agree, %d differ", std::size(Lib::kFields), same, differ);
+    const Palette pal = Colors();
+    const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY;
+    if (!ImGui::BeginTable("offsetLibrary", 6, flags, ImVec2(0.f, 420.f))) return;
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn("Field");
+    ImGui::TableSetupColumn("Type");
+    ImGui::TableSetupColumn("GameHelper2");
+    ImGui::TableSetupColumn("imkk000");
+    ImGui::TableSetupColumn("Agree");
+    ImGui::TableSetupColumn("Found here");
+    ImGui::TableHeadersRow();
+    static const Off::Learned kEmpty;
+    static const Off::LearnedPaths kNoPath;
+    const char* object = "";
+    for (const Lib::Field& f : Lib::kFields) {
+        if (!Lib::Matches(f, filter)) continue;
+        if (std::strcmp(object, f.object) != 0) {  // a heading row per object
+            object = f.object;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("%s", object);
+        }
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(f.field);
+        if (f.note) Tip(f.note);
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("%s", f.type);
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(f.gameHelper2 ? f.gameHelper2 : "-");
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(f.imkk000 ? f.imkk000 : "-");
+        ImGui::TableNextColumn();
+        switch (Lib::Compare(f)) {
+            case Lib::Agreement::Same: ImGui::TextColored(pal.Success, "same"); break;
+            case Lib::Agreement::Differ: ImGui::TextColored(pal.Warning, "differ"); break;
+            default: ImGui::TextDisabled("-"); break;
+        }
+        ImGui::TableNextColumn();
+        if (!f.finder) continue;
+        if (const Off::Target* t = Off::FindTarget(f.finder)) {
+            const auto it = st.store.byTarget.find(t->id);
+            ImGui::TextUnformatted(Off::Describe(it == st.store.byTarget.end() ? kEmpty : it->second, t).c_str());
+        } else {
+            const auto it = st.store.paths.find(f.finder);
+            ImGui::TextUnformatted(Off::DescribePath(it == st.store.paths.end() ? kNoPath : it->second).c_str());
+        }
+    }
+    ImGui::EndTable();
+}
+
 inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay, PluginSDK::Context* ctx,
                             const PluginSDK::Snapshot& snap) {
     using namespace PluginUi;
@@ -1038,6 +1119,11 @@ inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     if (Disclosure("Offsets", "diagOffsets")) {
         ImGui::Indent(indent);
         DrawOffsetFinder(ctx, overlay);
+        ImGui::Unindent(indent);
+    }
+    if (Disclosure("Offset library", "diagOffsetLibrary")) {
+        ImGui::Indent(indent);
+        DrawOffsetLibrary(overlay);
         ImGui::Unindent(indent);
     }
     EndDiagnostics();

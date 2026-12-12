@@ -25,6 +25,7 @@
 #include "data/CampaignGuide.h"
 #include "data/CampaignRewards.h"
 #include "data/OffsetFinder.h"
+#include "data/OffsetLibrary.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
 #include "data/RoomTargets.h"
@@ -1664,6 +1665,50 @@ static void TestOffsetFinder(const fs::path& dir) {
     assert(back.paths.at("path.localPlayer").candidates == paths.candidates && back.paths.at("path.localPlayer").scans == 2 && back.autoScan);
 }
 
+// The offset library lists each field once, and where the offset finder checks a field in game,
+// both say the same about the published offsets.
+static void TestOffsetLibrary() {
+    using namespace RadarData::OffsetLibrary;
+    namespace Off = RadarData::Offsets;
+    // "0x10 -> 0x28" is the finder's Via(0x10, 0x28); nullptr its kNone.
+    const auto parse = [](const char* s) -> uint32_t {
+        if (!s) return Off::kNone;
+        char* end = nullptr;
+        const auto first = static_cast<uint32_t>(std::strtoul(s, &end, 16));
+        if (std::string_view(end).rfind(" -> ", 0) != 0) return first;
+        return Off::Via(first, static_cast<uint32_t>(std::strtoul(end + 4, nullptr, 16)));
+    };
+    std::set<std::pair<std::string, std::string>> seen;
+    std::set<std::string> linked;
+    for (const Field& f : kFields) {
+        assert(f.object && f.field && f.type && (f.gameHelper2 || f.imkk000));
+        assert(seen.insert({f.object, f.field}).second);
+        if (!f.finder) continue;
+        assert(linked.insert(f.finder).second);
+        if (const Off::Target* t = Off::FindTarget(f.finder)) {
+            assert(parse(f.gameHelper2) == t->gameHelper2 && parse(f.imkk000) == t->imkk000);
+            continue;
+        }
+        const auto path = std::find_if(std::begin(Off::kPathTargets), std::end(Off::kPathTargets),
+                                       [&](const Off::PathTarget& p) { return std::string_view(p.id) == f.finder; });
+        assert(path != std::end(Off::kPathTargets));
+        const auto same = [](const char* a, const char* b) { return a && b ? std::strcmp(a, b) == 0 : a == b; };
+        assert(same(path->gameHelper2, f.gameHelper2) && same(path->imkk000, f.imkk000));
+    }
+    const auto field = [](std::string_view object, std::string_view name) {
+        for (const Field& f : kFields)
+            if (object == f.object && name == f.field) return &f;
+        return static_cast<const Field*>(nullptr);
+    };
+    assert(Compare(*field("AreaInstance", "Local player")) == Agreement::Same);
+    assert(Compare(*field("AreaInstance", "Area hash")) == Agreement::Differ);
+    assert(Compare(*field("Statics", "File root (loaded files)")) == Agreement::NotComparable);
+    assert(Compare(*field("UI root", "Chat")) == Agreement::OneSource);
+    const std::string md = ExportMarkdown("targetABLE");
+    assert(md.find("| Targetable | Hidden from you | u8 | 0x73 | 0x71 | - |") != std::string::npos);
+    assert(md.find("Life") == std::string::npos && ExportMarkdown().size() > md.size());
+}
+
 static void TestExitDestination() {
     FakeMemory m;
     const auto read = RadarQuest::ReadFn([&m](uintptr_t a, void* o, size_t n) { return m.Read(a, o, n); });
@@ -2110,6 +2155,7 @@ int main() {
     TestHotkeys(dir / "plugin16");
     TestValuableDrops(dir / "plugin17");
     TestOffsetFinder(dir / "plugin18");
+    TestOffsetLibrary();
     TestExitDestination();
     TestWildwoodRoomTargets(dir / "plugin9");
 
