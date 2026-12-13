@@ -92,22 +92,44 @@ inline bool RewardMissed(size_t i, const std::function<bool(int row)>& flagged) 
     return flagged && kSteps[i].missedFlag >= 0 && flagged(kSteps[i].missedFlag);
 }
 
-/// The labels of the reward steps in `area` whose reward this character has taken or given up, by
-/// the quest flags only: a reward walked past is not taken. A landmark naming one (NameMatch) has
-/// nothing left to go to.
-inline std::vector<std::string_view> ClaimedRewardLabels(std::string_view area,
-                                                         const std::function<bool(int row)>& flagged) {
+// Landmarks (config/targets/acts.json) named after the place where the step names what is in it,
+// or after the way into the area the step is in (Freythorn, from the Hunting Grounds).
+struct LandmarkName {
+    std::string_view step, area, name;
+};
+inline constexpr LandmarkName kLandmarkNames[] = {
+    {"act1.grelwood.open-cauldron-hut", "G1_4", "Areagne's Hut"},
+    {"act1.grelwood.defeat-gerung", "G1_4", "The Moving Bramble"},
+    {"act1.grim-tangle.defeat-ervig", "G1_6", "Den of the Druid"},
+    {"act1.freythorn.defeat-king-in-mists", "G1_11", "Freythorn"},
+    {"act2.traitor-s-passage.opt-kill-balbala-the-traitor-djinn-barya-uncut-skill-gem-lv6", "G2_2", "Prison of the Disgraced"},
+    {"act2.the-spires-of-deshar.interact-with-sisters-of-garukhan-shrine-10-lightning-res", "G2_9_2", "Sisters of Garukhan"},
+    {"act3.jungle-ruins.kill-mighty-silverfist-2-skill-points", "G3_3", "Monkey"},
+    {"act3.jungle-ruins.kill-mighty-silverfist-2-skill-points", "G3_3", "Monkeee"},
+    {"act3.jiquani-s-machinarium.use-flame-core-10-fire-res", "G3_6_1", "The Oubliette"},
+    {"act3.azak-bog.use-gemrot-skull-30-spirit-uncut-spirit-gem-lv10", "G3_7", "Ignagduk"},
+};
+
+/// The landmark names in `area` with nothing left to go to: steps ticked (by their quest flag or by
+/// hand) or whose reward is taken or given up (`flagged`, the quest flags; may be empty). A landmark
+/// naming one (NameMatch) is not drawn or pathed to. Only bosses and things to open or collect
+/// count: exits and waypoints stay the way through, and a talk can come before that NPC's fight.
+inline std::vector<std::string_view> FinishedLandmarkNames(std::string_view area, const Progress& p,
+                                                           const std::function<bool(int row)>& flagged) {
     std::vector<std::string_view> out;
-    if (!flagged) return out;
     for (size_t i = 0; i < std::size(kSteps); ++i) {
         const auto& s = kSteps[i];
-        if (area != s.area || !*s.label) continue;
-        if ((s.rewardFlag >= 0 && flagged(s.rewardFlag)) || RewardMissed(i, flagged)) out.emplace_back(s.label);
+        if (s.kind != Kind::Boss && s.kind != Kind::QuestObject && s.kind != Kind::NonSpatial) continue;
+        const bool rewardGone = flagged && ((s.rewardFlag >= 0 && flagged(s.rewardFlag)) || RewardMissed(i, flagged));
+        if (!rewardGone && !IsTicked(p, s.id)) continue;
+        if (area == s.area && *s.label) out.emplace_back(s.label);
+        for (const auto& n : kLandmarkNames)
+            if (n.step == s.id && n.area == area) out.push_back(n.name);
     }
     return out;
 }
 
-/// Whether landmark `name` names one of `labels` (ClaimedRewardLabels).
+/// Whether landmark `name` names one of `labels` (FinishedLandmarkNames).
 inline bool NamesAny(std::string_view name, const std::vector<std::string_view>& labels) {
     for (const auto label : labels)
         if (NameMatch(name, label) > 0) return true;

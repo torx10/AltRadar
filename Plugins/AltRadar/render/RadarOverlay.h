@@ -590,7 +590,10 @@ public:
         int areaLevel = 0;
         bool town = false;      // the area is a town or hideout
         bool usedQuestLog = false;
-        std::vector<std::string_view> claimed;  // reward steps here already taken: their landmarks are hidden
+        std::string visit;      // the area `scouting` was decided for
+        bool scouting = false;  // this visit is the early one a step sends the character on (ScoutingVisit)
+        std::vector<std::string_view> claimed;  // landmarks here with nothing left to go to: hidden
+        bool waypointHere = false;              // this area's waypoint is unlocked: its landmark is not pathed to
         std::chrono::steady_clock::time_point at{};
         mutable std::string hint;  // "Head to X" / "Take the waypoint to X", set with the path
     } campaign;
@@ -614,6 +617,8 @@ public:
         if (!cfg.CampaignEnabled) {
             campaign.step = -1;
             campaign.claimed.clear();
+            campaign.waypointHere = false;
+            campaign.visit.clear();
             return;
         }
         const auto now = std::chrono::steady_clock::now();
@@ -632,15 +637,15 @@ public:
         auto& p = campaign.progress[campaign.character];
         const auto& log = questLog.Get();
         campaign.usedQuestLog = cfg.CampaignUseQuestLog && log.any && log.last.status == RadarQuest::ReadStatus::Ok;
+        // Decided on arrival: the visit itself ticks the step that sent the character here.
+        if (campaign.visit != campaign.area) {
+            campaign.visit = campaign.area;
+            campaign.scouting = RadarCampaign::ScoutingVisit(p, campaign.area);
+        }
         bool changed = RadarCampaign::Advance(p, [&](std::string_view code) {
-            if (code == campaign.area) return true;
-            return campaign.usedQuestLog && Entered(code);
+            if (code == campaign.area) return !campaign.scouting;
+            return campaign.usedQuestLog && Entered(code) && !RadarCampaign::Scouted(code);
         });
-        campaign.claimed.clear();
-        if (campaign.usedQuestLog)
-            campaign.claimed = RadarCampaign::ClaimedRewardLabels(campaign.area, [&](int row) {
-                return questLog.Has(static_cast<uint32_t>(row));
-            });
         if (campaign.usedQuestLog)  // steps the quest flags mark done (bosses, rewards, end-of-act talks)
             changed |= RadarCampaign::TickFlagged(p, [&](int row) { return questLog.Has(static_cast<uint32_t>(row)); });
         if (campaign.usedQuestLog) {  // the areas the main story has moved on from
@@ -674,6 +679,10 @@ public:
                     break;
                 }
         }
+        campaign.claimed = RadarCampaign::FinishedLandmarkNames(campaign.area, p, campaign.usedQuestLog
+            ? std::function<bool(int)>([&](int row) { return questLog.Has(static_cast<uint32_t>(row)); })
+            : std::function<bool(int)>());
+        campaign.waypointHere = std::find(p.waypoints.begin(), p.waypoints.end(), campaign.area) != p.waypoints.end();
         campaign.step =
             RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignDetail, campaign.area);
         // The current step is an instruction ("TP back to start of zone") and the NPC it leads to is
@@ -1044,11 +1053,15 @@ public:
             if (cache.NeedsEntityRebuild(snap))
                 cache.RebuildEntitiesOnly(ctx, snap, cfg, targets, icons);
         }
-        // A landmark whose reward this character has taken (Beira's resistance) is not drawn or pathed to.
+        // A landmark with nothing left to go to (Beira's resistance taken, Areagne's Hut opened) is not
+        // drawn or pathed to; a waypoint landmark already unlocked stays on the map as a place, unpathed.
         if (!campaign.claimed.empty())
             cache.pois.pois.erase(std::remove_if(cache.pois.pois.begin(), cache.pois.pois.end(),
                                                  [&](const auto& p) { return RadarCampaign::NamesAny(p.name, campaign.claimed); }),
                                   cache.pois.pois.end());
+        if (campaign.waypointHere)
+            for (auto& p : cache.pois.pois)
+                if (RadarData::ContainsCaseInsensitiveRuleText(p.name, "waypoint")) p.drawPath = false;
         // The harvest route reads the deposits the entity rebuild just found. Empty = no route.
         std::vector<RadarPath::Deposit> deposits;
         if (cfg.EnablePathFinder && cfg.WispRoute)

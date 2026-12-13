@@ -2311,6 +2311,45 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         assert(Tick(on, kSteps[burrow].id) && Done(on, burrow) && !Skipped(on, burrow));  // came back for it
     }
 
+    // The Grelwood sends the character into Grim Tangle and The Red Vale early for their waypoints
+    // (the in-game report: back from Grim Tangle, the guide had jumped to the Cemetery, ticking the
+    // Red Vale, the seals and Una, and calling Ervig skipped). Being there early moves nothing on;
+    // the real visit later does. `visit` stands for the overlay: arriving, then the quest flags.
+    {
+        assert(Scouted("G1_6") && Scouted("G1_5") && !Scouted("G1_4") && !Scouted("G1_2"));
+        const auto flag = [&](std::string_view id) { return kSteps[idx(id)].doneFlags[0]; };
+        Progress g;
+        Advance(g, in({"G1_4"}));
+        auto visit = [&](std::string_view area, std::initializer_list<int> flags) {
+            const bool scouting = ScoutingVisit(g, area);
+            Advance(g, [&](std::string_view a) { return a == area && !scouting; });
+            TickFlagged(g, [&](int row) { return std::find(flags.begin(), flags.end(), row) != flags.end(); });
+            return scouting;
+        };
+        const int grimFlag = flag("act1.grelwood.scout-grim-tangle"), valeFlag = flag("act1.grelwood.scout-red-vale");
+        assert(visit("G1_6", {grimFlag}));
+        assert(visit("G1_4", {grimFlag}) == false);
+        assert(!Done(g, idx("act1.grelwood.enter-red-vale")) && !Done(g, idx("act1.grelwood.activate-runic-seals"))
+               && !Done(g, idx("act1.clearfell-town.speak-una-after-seals")));
+        assert(!Skipped(g, idx("act1.grim-tangle.defeat-ervig")) && !Skipped(g, idx("act1.grelwood.defeat-gerung")));
+        assert(Current(g, all, kEverything) == idx("act1.grelwood.scout-red-vale"));
+        assert(visit("G1_5", {grimFlag, valeFlag}));
+        visit("G1_4", {grimFlag, valeFlag});
+        assert(Current(g, all, kEverything) == idx("act1.grelwood.defeat-gerung"));
+        // Into The Red Vale for real, Gerung and the hut left: they are skipped now.
+        assert(!visit("G1_5", {grimFlag, valeFlag}));
+        assert(Done(g, idx("act1.grelwood.enter-red-vale")) && Skipped(g, idx("act1.grelwood.defeat-gerung")));
+        // Una's talk in town after the seals: Grim Tangle is next for real. Ervig, in Grim Tangle
+        // before the main step there, stays to do until the story moves on to the Cemetery.
+        const int unaFlag = flag("act1.clearfell-town.speak-una-after-seals");
+        visit("G1_town", {grimFlag, valeFlag, unaFlag});
+        assert(!visit("G1_6", {grimFlag, valeFlag, unaFlag}));
+        assert(Current(g, all, kEverything) == idx("act1.grim-tangle.defeat-ervig"));
+        assert(!Skipped(g, idx("act1.grim-tangle.defeat-ervig")));
+        visit("G1_7", {grimFlag, valeFlag, unaFlag});
+        assert(Skipped(g, idx("act1.grim-tangle.defeat-ervig")));
+    }
+
     // Ticks move the current step on; Back undoes the last tick only.
     assert(Tick(p, kSteps[town].id) && !Tick(p, kSteps[town].id));
     assert(Current(p, all, 2) > town);
@@ -2347,11 +2386,32 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     {
         const int beira = kSteps[idx("act1.clearfell.defeat-beira")].rewardFlag;
         assert(beira >= 0);
-        const auto claimed = ClaimedRewardLabels("G1_2", [&](int row) { return row == beira; });
+        const Progress none;
+        const auto claimed = FinishedLandmarkNames("G1_2", none, [&](int row) { return row == beira; });
         assert(NamesAny("Beira of the Rotten (10% Cold Res)", claimed));
         assert(!NamesAny("The Grelwood", claimed) && !NamesAny("Mud Burrow", claimed));
-        assert(ClaimedRewardLabels("G1_2", [](int) { return false; }).empty());
-        assert(ClaimedRewardLabels("G1_4", [&](int row) { return row == beira; }).empty());
+        assert(FinishedLandmarkNames("G1_2", none, [](int) { return false; }).empty());
+        assert(FinishedLandmarkNames("G1_4", none, [&](int row) { return row == beira; }).empty());
+        assert(FinishedLandmarkNames("G1_2", none, {}).empty());
+        // Areagne's Hut: the cauldron's flask flag ticks its step, and the landmark names the hut.
+        Progress hut;
+        const int cauldron = kSteps[idx("act1.grelwood.open-cauldron-hut")].doneFlags[0];
+        TickFlagged(hut, [&](int row) { return row == cauldron; });
+        const auto grelwood = FinishedLandmarkNames("G1_4", hut, {});
+        assert(NamesAny("Areagne's Hut (Support Gem Level 1 and Flasks)", grelwood));
+        assert(!NamesAny("The Moving Bramble (Skill Gem Level 2)", grelwood) && !NamesAny("The Grim Tangle", grelwood)
+               && !NamesAny("The Corpse Tree (waypoint)", grelwood));
+        // The way into Freythorn, in the Hunting Grounds, goes once its King is beaten.
+        Progress king;
+        Tick(king, "act1.freythorn.defeat-king-in-mists");
+        assert(NamesAny("Freythorn (+30 Spirit)", FinishedLandmarkNames("G1_11", king, {})));
+        assert(!NamesAny("Freythorn (+30 Spirit)", FinishedLandmarkNames("G1_11", none, {})));
+        // Talking to Asala comes before her fight: the talk alone leaves her landmark.
+        Progress talk;
+        for (size_t i = 0; i < std::size(kSteps); ++i)
+            if (kSteps[i].area == std::string_view("G6_2") && kSteps[i].kind == Kind::Npc) Tick(talk, kSteps[i].id);
+        assert(!NamesAny("Asala, the Divine Sekhema", FinishedLandmarkNames("G6_2", talk, {})));
+        for (const auto& n : kLandmarkNames) assert(idx(n.step) >= 0);
     }
 
     // The quest log's own story progress, from a real end-of-Act-1 character (the in-game report:

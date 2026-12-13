@@ -5,7 +5,8 @@
 //   - areas entered. The quest flags record every area a character has ever entered
 //     (WorldAreas.FlagOnEntered), and the current area counts too. Entering the area of a later
 //     main-story step marks everything before that step done. The Interlude parts can be played
-//     in any order, so each part moves on by itself.
+//     in any order, so each part moves on by itself. An area a step sends the character into
+//     early (a waypoint to grab) counts only when entered again once the route has got there.
 //   - areas the main story has left behind (QuestLog.h AreasLeftBehind): their steps are done, so a
 //     character who beat the Mad Wolf before the guide was on is not sent back to Ogham Manor.
 //   - quest flags that mark a step done (CampaignData doneFlags): that step, and for a main-story
@@ -40,6 +41,7 @@ namespace RadarCampaign {
 
 using RadarCampaignData::kAreas;
 using RadarCampaignData::kSteps;
+using RadarCampaignData::Kind;
 using RadarCampaignData::Priority;
 using RadarCampaignData::Step;
 
@@ -71,6 +73,11 @@ struct Anchor {
     int step;
     std::string_view area;
     std::string_view part;
+    // An area an earlier step sends the character into ahead of the story ("Enter Grim Tangle,
+    // activate its waypoint, then return"): the first such step and the last main step elsewhere
+    // before this anchor ("Travel to Grim Tangle"). -1 when the area is first entered on the route.
+    int scout = -1;
+    int gate = -1;
 };
 
 inline const std::vector<Anchor>& Anchors() {
@@ -83,14 +90,27 @@ inline const std::vector<Anchor>& Anchors() {
             std::string key = std::string(s.branch) + "/" + s.area;
             if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
             seen.push_back(std::move(key));
-            out.push_back({static_cast<int>(i), s.area, s.branch});
+            Anchor a{static_cast<int>(i), s.area, s.branch};
+            for (size_t j = 0; j < i && a.scout < 0; ++j) {
+                if (kSteps[j].destination != std::string_view(s.area) || kSteps[j].area == std::string_view(s.area)
+                    || kSteps[j].branch != std::string_view(s.branch))
+                    continue;
+                for (size_t k = j + 1; k < i; ++k)
+                    if (kSteps[k].priority == Priority::Main && kSteps[k].area != std::string_view(s.area)
+                        && kSteps[k].branch == std::string_view(s.branch))
+                        a.gate = static_cast<int>(k);
+                if (a.gate >= 0) a.scout = static_cast<int>(j);
+            }
+            out.push_back(a);
         }
         return out;
     }();
     return anchors;
 }
 
-// Moves the character on to every anchor whose area `entered` says they have been in.
+// Moves the character on to every anchor whose area `entered` says they have been in. Ask it
+// about a scouted area (Scouted) only for a visit that is not the scouting one (ScoutingVisit):
+// having been there says nothing about the route up to it.
 inline bool Advance(Progress& p, const std::function<bool(std::string_view area)>& entered) {
     bool changed = false;
     for (const Anchor& a : Anchors()) {
@@ -168,11 +188,56 @@ inline bool Done(const Progress& p, size_t i) {
            || WaypointReached(p, i);
 }
 
+// For each step, the first main-story step after it (its Interlude part's, inside one) in another
+// area; past the end when there is none.
+inline const std::vector<int>& MovesOn() {
+    static const std::vector<int> next = [] {
+        std::vector<int> out(std::size(kSteps), static_cast<int>(std::size(kSteps)));
+        for (size_t i = 0; i < std::size(kSteps); ++i)
+            for (size_t k = i + 1; k < std::size(kSteps); ++k)
+                if (kSteps[k].priority == Priority::Main && kSteps[k].area != std::string_view(kSteps[i].area)
+                    && kSteps[k].branch == std::string_view(kSteps[i].branch)) {
+                    out[i] = static_cast<int>(k);
+                    break;
+                }
+        return out;
+    }();
+    return next;
+}
+
 /// A side step the character has moved past without anything marking it done (a tick, its quest
 /// flag, its boss seen dead): left open in the list to come back to, but not where the guide sends
-/// them next.
+/// them next. Moved past means the story has gone on to another area: Ervig stays to do while the
+/// character is in Grim Tangle, though entering it reaches the main step after him.
 inline bool Skipped(const Progress& p, size_t i) {
-    return kSteps[i].priority != Priority::Main && PassedByArea(p, i) && !Done(p, i);
+    if (kSteps[i].priority == Priority::Main || !PassedByArea(p, i) || Done(p, i)) return false;
+    const Step& s = kSteps[i];
+    int reached = p.reached;
+    if (*s.branch) {
+        const auto it = p.parts.find(s.branch);
+        reached = it == p.parts.end() ? -1 : it->second;
+    }
+    return MovesOn()[i] <= reached;
+}
+
+/// Whether an earlier step sends the character into `area` ahead of the story (Anchor::scout).
+inline bool Scouted(std::string_view area) {
+    for (const Anchor& a : Anchors())
+        if (a.area == area && a.scout >= 0) return true;
+    return false;
+}
+
+/// Whether arriving in `area` now is the early visit a step sends the character on: the main steps
+/// from that step up to the one that leads there for real are not all done yet. Asked on arrival,
+/// before the visit itself ticks the scouting step (its quest flag is entering the area).
+inline bool ScoutingVisit(const Progress& p, std::string_view area) {
+    for (const Anchor& a : Anchors()) {
+        if (a.area != area || a.scout < 0) continue;
+        for (int k = a.scout; k < a.gate; ++k)
+            if (kSteps[k].priority == Priority::Main && kSteps[k].branch == a.part && !Done(p, static_cast<size_t>(k)))
+                return true;
+    }
+    return false;
 }
 
 // How many steps the guide walks through: the main story only, also side steps worth a reward,
