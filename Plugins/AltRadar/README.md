@@ -77,7 +77,9 @@ Seven tabs, grouped by what you are doing:
 
 - **Map** — the radar on or off, edge arrows for marked targets off the minimap or the large
   map, a marker size for each map (times each rule's own size), when it hides (towns, pause, alt-tab, large game panels), the terrain look, player names
-  (character name or "Player", text size, optionally yourself) and performance limits
+  (character name or "Player", text size, optionally yourself) and performance limits, and (experimental, off by default) **Far chests and rares**: strongboxes, magic or better
+  chests, shrines and rare or unique monsters from the game's far-entity list, faded because the server
+  is not updating them; Setup > Diagnostics > Far entities shows what it found and what it cost
 - **Markers** — **In this area** first: every kind of monster, chest and object near you, grouped like
   the built-in rules, with how many there are, whether the map draws it and which rule decides. Show
   and Path on a row write your own rule for that kind (applied in every area; Path has the

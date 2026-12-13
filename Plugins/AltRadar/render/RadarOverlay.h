@@ -8,6 +8,7 @@
 #include "DropMarkers.h"
 #include "PathOverlay.h"
 #include "data/QuestLog.h"
+#include "data/FarEntityScan.h"
 #include "data/CampaignGuide.h"
 #include "data/CampaignRewards.h"
 #include "data/ExitDestination.h"
@@ -578,6 +579,7 @@ public:
     PathOverlay                   paths;
     DropMarkers                   drops;
     RadarQuest::QuestLogReader    questLog;  // debug, off by default
+    RadarFar::FarEntityScanner    farScan;   // experimental, off by default (RadarConfig::FarEntityScan)
 
     // The campaign guide's state for the character in game (data/CampaignGuide.h).
     struct CampaignState {

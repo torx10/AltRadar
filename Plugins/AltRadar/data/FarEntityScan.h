@@ -1,0 +1,437 @@
+#pragma once
+
+// Far entities (RadarConfig::FarEntityScan, off by default): the game's own SleepingEntities map,
+// read from memory a slice at a time. POE2Fixer's sleeping scan hands every decoration's strings to
+// the plugin each refresh (0.6.8 tripped the 50 ms watchdog); here a decoration costs one node
+// read, the walk stops at a time limit each frame and resumes on the next, and only chests,
+// shrines, rare or unique monsters and the area's entity landmarks are kept.
+// Offsets: the AreaInstance entity maps and std::map node layout agree between Gordin/GameHelper2
+// (ce40c41, no licence: THIRD_PARTY.md) and imkk000/poe2-offsets; the entity, component lookup and
+// component fields are imkk000's, the same values GameHelper2 uses. A patch can move them, so
+// every read goes through the host's guarded Memory.Read, every pointer and size is checked, and a
+// pass that finds something off stops with a reason (shown in Diagnostics) instead of guessing.
+
+#include "PathMatcher.h"
+#include "QuestLog.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace RadarFar {
+
+using ReadFn = RadarQuest::ReadFn;
+
+struct Offsets {
+    uint32_t sleepingMap = 0x760;     // AreaInstance: AwakeEntities 0x750, SleepingEntities 0x760 (std::map)
+    uint32_t nodeIsNil = 0x19;        // std::map node: left 0, parent 8, right 0x10, colour 0x18
+    uint32_t nodeId = 0x20;
+    uint32_t nodeEntity = 0x28;
+    uint32_t entityDetails = 0x08;    // entity: vtable, details, component pointers (begin, end)
+    uint32_t entityComponents = 0x10;
+    uint32_t detailsPath = 0x08;      // std::wstring
+    uint32_t detailsLookup = 0x28;
+    uint32_t lookupEntries = 0x28;    // vector of {char* name, u32 index}, 0x10 each
+    uint32_t renderWorld = 0x138;     // float x, y, z
+    uint32_t renderTerrainZ = 0x1B0;
+    uint32_t chestOpened = 0x168;
+    uint32_t ompRarity = 0x144;       // ObjectMagicProperties: 0 normal .. 3 unique
+};
+
+inline constexpr uint32_t kDecorationId = 0x40000000;  // ids from here on are decorations
+inline constexpr size_t kMaxNodes = 500000;              // GameHelper2's limit for this map
+inline constexpr size_t kMaxKept = 2000;
+
+enum class Kind { Chest, Shrine, Monster, Landmark };
+
+struct FarEntity {
+    uint32_t id = 0;
+    uintptr_t address = 0;
+    std::wstring path;
+    Kind kind = Kind::Chest;
+    int rarity = 0;
+    float worldX = 0.f, worldY = 0.f, worldZ = 0.f, terrainZ = 0.f;
+    uintptr_t chestComponent = 0;
+    uintptr_t minimapComponent = 0;
+};
+
+struct PassStats {
+    size_t nodes = 0, decorations = 0, entities = 0;   // map nodes, decorations among them, others read
+    size_t chests = 0, shrines = 0, monsters = 0, landmarks = 0;
+    size_t reads = 0;
+    double ms = 0.0;      // time spent walking, summed over the frames it took
+    int frames = 0;
+    std::string ended;    // "done", or why the pass stopped early
+    bool complete = false;
+};
+
+inline bool PlausiblePtr(uint64_t p) { return RadarQuest::PlausiblePtr(p); }
+
+inline bool IsStrongbox(std::string_view path) {
+    return RadarData::NormalizePathLower(path).find("strongbox") != std::string::npos;
+}
+
+// The AreaInstance address, along the quest log's chain (its offsets once it has found them).
+inline uintptr_t AreaInstanceAddress(const ReadFn& read, uintptr_t root, const RadarQuest::ChainOffsets& o) {
+    if (!root) return 0;
+    uint64_t cur = root;
+    for (int i = 0; i < o.rootDerefs; ++i)
+        if (!read(static_cast<uintptr_t>(cur), &cur, sizeof(cur)) || !PlausiblePtr(cur)) return 0;
+    for (const uint32_t step : {o.inGameState, o.areaInstance})
+        if (!read(static_cast<uintptr_t>(cur) + step, &cur, sizeof(cur)) || !PlausiblePtr(cur)) return 0;
+    return static_cast<uintptr_t>(cur);
+}
+
+class FarEntityScanner {
+public:
+    using Clock = std::chrono::steady_clock;
+    using OutOfTime = std::function<bool()>;
+
+    // Starts a pass over the area's sleeping map; false (with the reason in Last()) when the map
+    // does not look like one.
+    bool Begin(const ReadFn& read, uintptr_t areaInstance, std::vector<RadarData::CompiledPattern> landmarks) {
+        m_pass = Pass{};
+        m_pass.landmarks = std::move(landmarks);
+        m_pass.wantIcons = false;
+        for (const auto& p : m_pass.landmarks) m_pass.wantIcons |= !p.minimapIcon.empty();
+        m_active = false;
+        if (areaInstance != m_cacheArea) {  // lookups and names can be freed with the area they came with
+            m_archetypes.clear();
+            m_names.clear();
+            m_cacheArea = areaInstance;
+        }
+        uint64_t map[2] = {0, 0};  // head (the sentinel node), size
+        if (!areaInstance || !Read(read, areaInstance + m_off.sleepingMap, map, sizeof(map)))
+            return Fail("no AreaInstance, or its sleeping map is unreadable");
+        if (!PlausiblePtr(map[0]) || map[1] > kMaxNodes) return Fail("sleeping map head or size not plausible");
+        uint8_t head[0x20] = {};
+        if (!Read(read, static_cast<uintptr_t>(map[0]), head, sizeof(head)) || head[m_off.nodeIsNil] != 1)
+            return Fail("sleeping map head is not a std::map sentinel");
+        m_pass.sentinel = static_cast<uintptr_t>(map[0]);
+        m_pass.size = static_cast<size_t>(map[1]);
+        uint64_t root = 0;
+        std::memcpy(&root, head + 8, sizeof(root));
+        if (root != m_pass.sentinel && PlausiblePtr(root)) m_pass.stack.push_back(static_cast<uintptr_t>(root));
+        m_active = true;
+        return true;
+    }
+
+    // Walks until outOfTime() (checked after every node) or the end; true when the pass finished
+    // this call, its entities then in Results().
+    bool Step(const ReadFn& read, const OutOfTime& outOfTime) {
+        if (!m_active) return false;
+        const auto start = Clock::now();
+        ++m_pass.stats.frames;
+        bool finished = false;
+        while (!m_pass.stack.empty()) {
+            const uintptr_t node = m_pass.stack.back();
+            m_pass.stack.pop_back();
+            if (!m_pass.visited.insert(node).second) continue;
+            // A map changing under the walk can send it in circles or off into freed nodes.
+            if (m_pass.visited.size() > m_pass.size * 2 + 64) {
+                finished = Stop("the map changed during the walk (more nodes than it holds)");
+                break;
+            }
+            VisitNode(read, node);
+            if (outOfTime && outOfTime()) break;
+        }
+        m_pass.stats.ms += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        if (!finished && m_pass.stack.empty()) finished = Stop("done", true);
+        return finished;
+    }
+
+    enum class TickResult { Idle, Finished, Failed };
+    static constexpr auto kFirstPass = std::chrono::seconds(2);  // let the area finish loading
+    static constexpr auto kRescan = std::chrono::seconds(10);
+    static constexpr auto kRetry = std::chrono::seconds(5);
+
+    // Once a frame: a pass soon after entering an area, then one every kRescan, each walked for at
+    // most `budget` a frame.
+    TickResult Tick(const ReadFn& read, uint64_t areaCounter, const std::function<uintptr_t()>& areaInstance,
+                    const std::function<std::vector<RadarData::CompiledPattern>()>& landmarks, Clock::time_point now,
+                    Clock::duration budget) {
+        if (areaCounter != m_areaCounter) {
+            Reset();
+            m_areaCounter = areaCounter;
+            m_nextPass = now + kFirstPass;
+            m_passes = 0;
+        }
+        if (!m_active) {
+            if (now < m_nextPass) return TickResult::Idle;
+            if (!Begin(read, areaInstance(), landmarks())) {
+                m_nextPass = now + kRetry;
+                return TickResult::Failed;
+            }
+        }
+        const auto deadline = now + budget;
+        if (!Step(read, [&] { return Clock::now() >= deadline; })) return TickResult::Idle;
+        m_nextPass = Clock::now() + kRescan;
+        ++m_passes;
+        return TickResult::Finished;
+    }
+
+    uint64_t AreaCounter() const { return m_areaCounter; }
+    int PassesInArea() const { return m_passes; }
+
+    void Reset() {
+        m_active = false;
+        m_pass = Pass{};
+        m_results.clear();
+        m_last = PassStats{};
+    }
+
+    bool Active() const { return m_active; }
+    const std::vector<FarEntity>& Results() const { return m_results; }
+    const PassStats& Last() const { return m_last; }      // the last finished (or failed) pass
+    const PassStats& Current() const { return m_pass.stats; }
+    void SetOffsets(const Offsets& o) { m_off = o; }
+
+private:
+    struct Archetype {  // component indices, shared by every entity with the same lookup
+        int render = -1, chest = -1, omp = -1, minimap = -1;
+        bool ok = false;
+    };
+    struct Pass {
+        uintptr_t sentinel = 0;
+        size_t size = 0;
+        std::vector<uintptr_t> stack;
+        std::unordered_set<uintptr_t> visited;
+        std::vector<FarEntity> kept;
+        std::vector<RadarData::CompiledPattern> landmarks;
+        bool wantIcons = false;
+        PassStats stats;
+    };
+
+    bool Read(const ReadFn& read, uintptr_t addr, void* out, size_t n) {
+        ++m_pass.stats.reads;
+        return read(addr, out, n);
+    }
+    uint64_t ReadPtr(const ReadFn& read, uintptr_t addr) {
+        uint64_t v = 0;
+        return Read(read, addr, &v, sizeof(v)) && PlausiblePtr(v) ? v : 0;
+    }
+
+    bool Fail(std::string why) {
+        m_pass.stats.ended = std::move(why);
+        m_last = m_pass.stats;
+        m_active = false;
+        return false;
+    }
+    bool Stop(std::string why, bool complete = false) {
+        m_pass.stats.ended = std::move(why);
+        m_pass.stats.complete = complete;
+        m_results = std::move(m_pass.kept);
+        m_last = m_pass.stats;
+        m_active = false;
+        return true;
+    }
+
+    void VisitNode(const ReadFn& read, uintptr_t node) {
+        uint8_t n[0x30] = {};
+        if (!Read(read, node, n, sizeof(n)) || n[m_off.nodeIsNil]) return;
+        ++m_pass.stats.nodes;
+        for (const size_t at : {size_t{0}, size_t{0x10}}) {  // left, right
+            uint64_t child = 0;
+            std::memcpy(&child, n + at, sizeof(child));
+            if (child != m_pass.sentinel && PlausiblePtr(child)) m_pass.stack.push_back(static_cast<uintptr_t>(child));
+        }
+        uint32_t id = 0;
+        uint64_t entity = 0;
+        std::memcpy(&id, n + m_off.nodeId, sizeof(id));
+        std::memcpy(&entity, n + m_off.nodeEntity, sizeof(entity));
+        if (id >= kDecorationId) {
+            ++m_pass.stats.decorations;
+            return;
+        }
+        if (!PlausiblePtr(entity) || m_pass.kept.size() >= kMaxKept) return;
+        ++m_pass.stats.entities;
+        VisitEntity(read, id, static_cast<uintptr_t>(entity));
+    }
+
+    void VisitEntity(const ReadFn& read, uint32_t id, uintptr_t entity) {
+        uint64_t head[4] = {};  // vtable, details, components begin, end
+        if (!Read(read, entity, head, sizeof(head))) return;
+        const uint64_t details = head[m_off.entityDetails / 8];
+        const uint64_t compBegin = head[m_off.entityComponents / 8], compEnd = head[m_off.entityComponents / 8 + 1];
+        if (!PlausiblePtr(details) || !PlausiblePtr(compBegin) || compEnd <= compBegin || compEnd - compBegin > 64 * 8)
+            return;
+        uint8_t d[0x30] = {};  // std::wstring path (buffer or pointer, size, capacity), then the lookup
+        if (!Read(read, static_cast<uintptr_t>(details), d, sizeof(d))) return;
+        const std::wstring path = ReadPath(read, d + m_off.detailsPath);
+        if (path.empty()) return;
+        const std::string narrow = RadarData::NarrowPath(path);
+
+        Kind kind = Kind::Landmark;
+        bool keep = false;
+        if (narrow.rfind("Metadata/Chests/", 0) == 0) kind = Kind::Chest, keep = true;
+        else if (narrow.rfind("Metadata/Monsters/", 0) == 0) kind = Kind::Monster, keep = true;
+        else if (narrow.rfind("Metadata/Shrines/", 0) == 0) kind = Kind::Shrine, keep = true;
+        else if (!m_pass.landmarks.empty()) {
+            const auto cand = RadarData::CompileCandidate(narrow);
+            for (const auto& p : m_pass.landmarks) keep |= p.minimapIcon.empty() && RadarData::MatchPattern(p, cand);
+        }
+        if (!keep && !m_pass.wantIcons) return;
+
+        uint64_t lookup = 0;
+        std::memcpy(&lookup, d + m_off.detailsLookup, sizeof(lookup));
+        const Archetype& a = ArchetypeOf(read, lookup);
+        if (!a.ok || a.render < 0) return;
+        const size_t comps = static_cast<size_t>((compEnd - compBegin) / 8);
+        auto component = [&](int index) -> uintptr_t {
+            if (index < 0 || static_cast<size_t>(index) >= comps) return 0;
+            return static_cast<uintptr_t>(ReadPtr(read, static_cast<uintptr_t>(compBegin) + static_cast<uintptr_t>(index) * 8));
+        };
+
+        FarEntity f;
+        if (!keep) {  // only a minimap: landmark can still want it
+            if (a.minimap < 0) return;
+            f.minimapComponent = component(a.minimap);
+            const std::string icon = IconId(read, f.minimapComponent);
+            for (const auto& p : m_pass.landmarks) keep |= RadarData::MatchMinimapIcon(p, icon);
+            if (!keep) return;
+        }
+        f.id = id;
+        f.address = entity;
+        f.path = path;
+        f.kind = kind;
+        auto rarityOf = [&]() -> int {
+            const uintptr_t omp = a.omp >= 0 ? component(a.omp) : 0;
+            int32_t rarity = 0;
+            return omp && Read(read, omp + m_off.ompRarity, &rarity, sizeof(rarity)) && rarity >= 0 && rarity <= 3 ? rarity : 0;
+        };
+        if (kind == Kind::Chest) {
+            f.chestComponent = a.chest >= 0 ? component(a.chest) : 0;
+            uint8_t opened = 0;
+            if (f.chestComponent && Read(read, f.chestComponent + m_off.chestOpened, &opened, 1) && opened) return;
+            // Plain barrels and urns would cover the map: strongboxes and magic or better chests only.
+            f.rarity = rarityOf();
+            if (f.rarity < 1 && !IsStrongbox(narrow)) return;
+        } else if (kind == Kind::Monster) {
+            f.rarity = rarityOf();
+            if (f.rarity < 2) return;
+        }
+        if (a.minimap >= 0 && !f.minimapComponent) f.minimapComponent = component(a.minimap);
+        const uintptr_t render = component(a.render);
+        float world[3] = {};
+        float tz = 0.f;
+        if (!render || !Read(read, render + m_off.renderWorld, world, sizeof(world))
+            || !Read(read, render + m_off.renderTerrainZ, &tz, sizeof(tz)))
+            return;
+        for (const float v : {world[0], world[1]})
+            if (!std::isfinite(v) || v < 0.f || v > 1e6f) return;
+        f.worldX = world[0];
+        f.worldY = world[1];
+        f.worldZ = std::isfinite(world[2]) ? world[2] : 0.f;
+        f.terrainZ = std::isfinite(tz) ? tz : 0.f;
+        switch (kind) {
+            case Kind::Chest: ++m_pass.stats.chests; break;
+            case Kind::Shrine: ++m_pass.stats.shrines; break;
+            case Kind::Monster: ++m_pass.stats.monsters; break;
+            case Kind::Landmark: ++m_pass.stats.landmarks; break;
+        }
+        m_pass.kept.push_back(std::move(f));
+    }
+
+    // An MSVC std::wstring: 8 characters or more live behind a pointer, fewer inline.
+    std::wstring ReadPath(const ReadFn& read, const uint8_t* s) {
+        uint64_t size = 0, capacity = 0;
+        std::memcpy(&size, s + 0x10, sizeof(size));
+        std::memcpy(&capacity, s + 0x18, sizeof(capacity));
+        if (size == 0 || size > 300 || capacity < size) return {};
+        std::wstring out(static_cast<size_t>(size), L'\0');
+        std::vector<uint16_t> units(static_cast<size_t>(size));
+        if (capacity < 8) {
+            std::memcpy(units.data(), s, static_cast<size_t>(size) * 2);
+        } else {
+            uint64_t p = 0;
+            std::memcpy(&p, s, sizeof(p));
+            if (!PlausiblePtr(p) || !Read(read, static_cast<uintptr_t>(p), units.data(), units.size() * 2)) return {};
+        }
+        for (size_t i = 0; i < units.size(); ++i) {
+            if (units[i] < 0x20 || units[i] > 0x7E) return {};  // metadata paths are ASCII
+            out[i] = static_cast<wchar_t>(units[i]);
+        }
+        return out;
+    }
+
+    // The MinimapIcons.dat Id: the component points at its row, whose first field is the UTF-16 Id.
+    std::string IconId(const ReadFn& read, uintptr_t component) {
+        if (!component) return {};
+        const uint64_t row = ReadPtr(read, component + 0x20);
+        const uint64_t text = row ? ReadPtr(read, static_cast<uintptr_t>(row)) : 0;
+        if (!text) return {};
+        std::string out;
+        for (uintptr_t at = static_cast<uintptr_t>(text); out.size() < 64; at += 16) {  // small reads: a string can end a page
+            uint16_t units[8] = {};
+            if (!Read(read, at, units, sizeof(units))) return {};
+            for (const uint16_t u : units) {
+                if (u == 0) return out;
+                if (u < 0x20 || u > 0x7E) return {};
+                out.push_back(static_cast<char>(u));
+            }
+        }
+        return {};
+    }
+
+    const Archetype& ArchetypeOf(const ReadFn& read, uint64_t lookup) {
+        auto [it, fresh] = m_archetypes.try_emplace(lookup);
+        if (!fresh) return it->second;
+        Archetype& a = it->second;
+        uint64_t range[2] = {0, 0};
+        if (!PlausiblePtr(lookup) || !Read(read, static_cast<uintptr_t>(lookup) + m_off.lookupEntries, range, sizeof(range))
+            || !PlausiblePtr(range[0]) || range[1] <= range[0] || range[1] - range[0] > 64 * 0x10 || (range[1] - range[0]) % 0x10)
+            return a;
+        std::vector<uint8_t> entries(static_cast<size_t>(range[1] - range[0]));
+        if (!Read(read, static_cast<uintptr_t>(range[0]), entries.data(), entries.size())) return a;
+        for (size_t at = 0; at + 0x10 <= entries.size(); at += 0x10) {
+            uint64_t name = 0;
+            uint32_t index = 0;
+            std::memcpy(&name, entries.data() + at, sizeof(name));
+            std::memcpy(&index, entries.data() + at + 8, sizeof(index));
+            const std::string& n = NameAt(read, name);
+            const int i = static_cast<int>(index);
+            if (n == "Render") a.render = i;
+            else if (n == "Chest") a.chest = i;
+            else if (n == "ObjectMagicProperties") a.omp = i;
+            else if (n == "MinimapIcon") a.minimap = i;
+        }
+        a.ok = true;
+        return a;
+    }
+
+    const std::string& NameAt(const ReadFn& read, uint64_t addr) {
+        auto [it, fresh] = m_names.try_emplace(addr);
+        if (!fresh || !addr) return it->second;
+        std::string name;
+        for (uintptr_t at = static_cast<uintptr_t>(addr); name.size() < 48; at += 16) {  // small reads, as IconId
+            char buf[16] = {};
+            if (!Read(read, at, buf, sizeof(buf))) return it->second;
+            const size_t n = strnlen(buf, sizeof(buf));
+            name.append(buf, n);
+            if (n < sizeof(buf)) return it->second = name;
+        }
+        return it->second;
+    }
+
+    Offsets m_off;
+    uint64_t m_areaCounter = UINT64_MAX;
+    Clock::time_point m_nextPass{};
+    int m_passes = 0;
+    Pass m_pass;
+    bool m_active = false;
+    std::vector<FarEntity> m_results;
+    PassStats m_last;
+    uintptr_t m_cacheArea = 0;  // the AreaInstance the two caches below were filled in
+    std::unordered_map<uint64_t, Archetype> m_archetypes;
+    std::unordered_map<uint64_t, std::string> m_names;
+};
+
+} // namespace RadarFar

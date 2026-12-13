@@ -111,6 +111,7 @@
     <ClInclude Include="data\Presets.h" />
     <ClInclude Include="data\QuestData.h" />
     <ClInclude Include="data\QuestLog.h" />
+    <ClInclude Include="data\FarEntityScan.h" />
     <ClInclude Include="data\RoomTargets.h" />
     <ClInclude Include="data\TargetOverridesStore.h" />
     <ClInclude Include="data\TextUtil.h" />

@@ -31,6 +31,8 @@
 #include "data/OffsetChecks.h"
 #include "data/OffsetLibrary.h"
 #include "data/PathMatcher.h"
+#include "data/FarEntityScan.h"
+#include "tests/far_scan_fake.h"
 #include "data/RadarConfig.h"
 #include "data/RadarStatus.h"
 #include "data/RoomTargets.h"
@@ -89,6 +91,89 @@ static void TestPathMatcher() {
     assert(Matches("Metadata/Monsters/Boss*", "Metadata/Monsters/BossPhase2"));
     assert(Matches("AldurRuneEncounterController*", "Metadata/Leagues/AldurRuneEncounterController"));
     assert(!Matches("", "anything"));
+}
+
+static std::vector<FarScanFake::Entity> FarScanArea() {
+    std::vector<FarScanFake::Entity> e;
+    for (uint32_t i = 0; i < 50; ++i) e.push_back({"Metadata/Terrain/Doodads/Decoration", RadarFar::kDecorationId + i});
+    e.push_back({"Metadata/Chests/StrongBoxes/Arcanist", 10, 1000.f, 2000.f, -1, 0});
+    e.push_back({"Metadata/Chests/Barrels/Barrel1", 11, 1100.f, 2000.f, -1, 1});            // opened
+    e.push_back({"Metadata/Monsters/Wolves/Wolf", 12, 1200.f, 2000.f, 2});                  // rare
+    e.push_back({"Metadata/Monsters/Wolves/Wolf", 13, 1300.f, 2000.f, 0});                  // normal
+    e.push_back({"Metadata/Monsters/Wolves/WolfBoss", 14, 1400.f, 2000.f, 3});              // unique
+    e.push_back({"Metadata/Shrines/Shrine", 15, 1500.f, 2000.f});
+    e.push_back({"Metadata/Terrain/Gallows/Act1/1_4/Objects/DeadMessengerChest", 16, 1600.f, 2000.f});
+    e.push_back({"Metadata/Terrain/Gallows/Act3/3_8/Objects/Something", 17, 1700.f, 2000.f, -1, -1, "G3_8_ParasiteRareActive"});
+    e.push_back({"Metadata/NPC/Somebody", 18, 1800.f, 2000.f});                             // not wanted
+    e.push_back({"Metadata/Chests/Chest1", 19, 1900.f, 2000.f, 1, 0});                     // magic chest
+    e.push_back({"Metadata/Chests/Barrels/Barrel1", 20, 2000.f, 2000.f, -1, 0});            // plain barrel
+    return e;
+}
+
+static std::vector<RadarFar::FarEntity> RunFarScan(FarScanFake::Memory& mem, uintptr_t area, int slice,
+                                                   RadarFar::PassStats& stats) {
+    const RadarFar::ReadFn read = [&](uintptr_t a, void* out, size_t n) { return mem.Read(a, out, n); };
+    RadarFar::FarEntityScanner scan;
+    std::vector<CompiledPattern> landmarks = {CompilePattern("entity:Metadata/Terrain/Gallows/Act1/1_4/Objects/DeadMessengerChest"),
+                                              CompilePattern("minimap:G3_8_ParasiteRare")};
+    if (!scan.Begin(read, area, landmarks)) {
+        stats = scan.Last();
+        return {};
+    }
+    int steps = 0;
+    for (int calls = 0; calls < 10000; ++calls) {
+        int left = slice;
+        if (scan.Step(read, [&] { return --left <= 0; })) break;
+        ++steps;
+    }
+    stats = scan.Last();
+    return scan.Results();
+}
+
+static void TestFarEntityScan() {
+    FarScanFake::Memory mem;
+    FarScanFake::World world(mem);
+    const uintptr_t root = world.BuildChain();
+    world.BuildMap(0x40000000, FarScanArea());
+    const RadarFar::ReadFn read = [&](uintptr_t a, void* out, size_t n) { return mem.Read(a, out, n); };
+    assert(RadarFar::AreaInstanceAddress(read, root, RadarQuest::ChainOffsets{}) == 0x40000000);
+    RadarQuest::ChainOffsets moved;
+    moved.areaInstance = 0x298;
+    assert(RadarFar::AreaInstanceAddress(read, root, moved) == 0);
+
+    RadarFar::PassStats all, sliced;
+    const auto found = RunFarScan(mem, 0x40000000, 1000000, all);
+    assert(all.complete && all.ended == "done");
+    assert(all.nodes == 61 && all.decorations == 50 && all.entities == 11);
+    assert(all.chests == 2 && all.monsters == 2 && all.shrines == 1 && all.landmarks == 2);
+    std::set<uint32_t> ids;
+    for (const auto& f : found) ids.insert(f.id);
+    assert((ids == std::set<uint32_t>{10, 12, 14, 15, 16, 17, 19}));
+    for (const auto& f : found) {
+        assert(f.worldY == 2000.f && f.terrainZ == -5.f);
+        if (f.id == 14) assert(f.kind == RadarFar::Kind::Monster && f.rarity == 3);
+        if (f.id == 10) assert(f.kind == RadarFar::Kind::Chest && f.chestComponent && f.path == L"Metadata/Chests/StrongBoxes/Arcanist");
+        if (f.id == 17) assert(f.kind == RadarFar::Kind::Landmark && f.minimapComponent);
+    }
+    // One node per frame: the same result, over as many frames as nodes.
+    const auto slow = RunFarScan(mem, 0x40000000, 1, sliced);
+    assert(slow.size() == found.size() && sliced.complete && sliced.frames >= 61);
+    // Decorations cost one read each: never their entity, path or components.
+    assert(all.reads < 50 + 11 * 12);
+
+    // Not a std::map where the sleeping map should be: a reason, nothing found.
+    RadarFar::PassStats bad;
+    assert(RunFarScan(mem, 0x30000000, 1000000, bad).empty() && !bad.complete && !bad.ended.empty());
+
+    // A map that changes into a loop under the walk still ends.
+    FarScanFake::Memory loopMem;
+    FarScanFake::World loopWorld(loopMem);
+    loopWorld.BuildMap(0x40000000, FarScanArea());
+    const auto& nodes = loopWorld.lastNodes;
+    loopMem.Put<uint64_t>(nodes.back() + 0x10, nodes.front());
+    RadarFar::PassStats loop;
+    RunFarScan(loopMem, 0x40000000, 1000000, loop);
+    assert(!loop.ended.empty());
 }
 
 // GameHelper2's landmark list places some landmarks on entities or minimap icons, not tiles.
@@ -2857,6 +2942,7 @@ int main() {
 
     TestPathMatcher();
     TestEntityLandmarkPatterns();
+    TestFarEntityScan();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");

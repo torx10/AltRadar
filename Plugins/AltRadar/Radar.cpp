@@ -17,6 +17,7 @@
 #include <cmath>
 #include <filesystem>
 #include <optional>
+#include <unordered_set>
 #include <string>
 #include <vector>
 
@@ -255,6 +256,7 @@ public:
         }
         UpdateWispArea(snap);
         SetSleepingScan(m_overlay.cfg.ScanFarWisps && m_wispArea);
+        UpdateFarScan(snap);
         m_overlay.Draw(const_cast<PluginSDK::Context*>(ctx()), snap);
         auto* context = const_cast<PluginSDK::Context*>(ctx());
         // A window closed from its gear menu turns its setting off: keep that.
@@ -292,6 +294,8 @@ private:
     bool     m_wispArea = false;
     uint64_t m_wispAreaCounter = UINT64_MAX;
     bool     m_sleepingScan = false;
+    bool     m_farFresh = false;  // the far scan's results changed: merge them on the next frame
+    uint64_t m_farLoggedArea = UINT64_MAX;
 
     // GetSnapshot() materializes every entity's strings (host calls + allocations), which DrawUI
     // cannot afford each frame (the host's watchdog disables a plugin whose DrawUI is consistently
@@ -309,9 +313,12 @@ private:
                          || (light.LastUpdateTime != m_snap.LastUpdateTime
                              && start - m_lastFullSnapshot
                                     >= std::chrono::milliseconds(m_overlay.cfg.EntityUpdateIntervalMs));
-        if (due) {
+        if (due || m_farFresh) {
             m_snap = ctx()->Game.GetSnapshot();
             m_lastFullSnapshot = start;
+            MergeFarEntities(m_snap);
+            if (m_farFresh) m_overlay.cache.InvalidatePoi();  // landmarks only the far list had
+            m_farFresh = false;
         } else {
             auto entities = std::move(m_snap.Entities);
             const auto entitiesTime = m_snap.LastUpdateTime;
@@ -339,14 +346,94 @@ private:
             });
     }
 
-    // shortcut: never EntityScan::IncludeSleeping. It returns the whole sleeping map and every
-    // decoration (tens of thousands), and GetSnapshot copies each one's strings before we can skip
-    // it: 0.6.8 tripped POE2Fixer's 50 ms watchdog at once. Far entities need an SDK enumerate that
-    // filters on the entity's fields first; until then a newer host gives no far wisp deposits.
+    // Never EntityScan::IncludeSleeping: it returns the whole sleeping map and every decoration (tens
+    // of thousands), and GetSnapshot copies each one's strings before we can skip it, so 0.6.8 tripped
+    // POE2Fixer's 50 ms watchdog at once. Far entities come from UpdateFarScan instead.
+    // shortcut: so a newer host gives no far wisp deposits; add wisps to the far scan if wanted.
     void SetSleepingScan(bool on) {
         if (on == m_sleepingScan) return;
         ctx()->Overlay.SetIncludeSleepingEntities(on);
         m_sleepingScan = on;
+    }
+
+    // The far scan (data/FarEntityScan.h) walks a slice of the game's sleeping map each frame.
+    void UpdateFarScan(const PluginSDK::Snapshot& snap) {
+        auto& scan = m_overlay.farScan;
+        if (!m_overlay.cfg.FarEntityScan || snap.IsTown || snap.IsHideout || snap.State != PluginSDK::GameState::InGame) {
+            if (scan.Active() || !scan.Results().empty()) {
+                scan.Reset();
+                m_farFresh = true;
+            }
+            return;
+        }
+        const RadarFar::ReadFn read = [this](uintptr_t a, void* out, size_t n) { return ctx()->Memory.Read(a, out, n); };
+        const auto areaInstance = [&] {
+            const auto& q = m_overlay.questLog.Get();  // its offsets once it has proven them, else the defaults
+            return RadarFar::AreaInstanceAddress(read, ctx()->Memory.GetPatternAddress("Game States"),
+                                                 q.any ? q.offsets : RadarQuest::ChainOffsets{});
+        };
+        const auto landmarks = [&] {
+            std::vector<RadarData::CompiledPattern> out;
+            for (const auto* t : m_overlay.targets.GetTargetsForArea(snap.CurrentAreaHash, snap.CurrentAreaName))
+                if (auto p = RadarData::CompilePattern(t->path); p.entityOnly) out.push_back(std::move(p));
+            return out;
+        };
+        // shortcut: a fixed 2 ms a frame; make it a setting if a slow machine needs less.
+        const auto result = scan.Tick(read, snap.AreaChangeCounter, areaInstance, landmarks,
+                                      std::chrono::steady_clock::now(), std::chrono::milliseconds(2));
+        if (result == RadarFar::FarEntityScanner::TickResult::Idle) return;
+        if (result == RadarFar::FarEntityScanner::TickResult::Finished) m_farFresh = true;
+        if (m_farLoggedArea == snap.AreaChangeCounter) return;  // once an area, the first outcome
+        m_farLoggedArea = snap.AreaChangeCounter;
+        const auto& st = scan.Last();
+        char line[400];
+        std::snprintf(line, sizeof(line),
+                      "Far entities in %s: %s; %zu nodes (%zu decorations), %zu entities read; kept %zu chests, "
+                      "%zu shrines, %zu rare monsters, %zu landmarks; %.1f ms over %d frames, %zu reads",
+                      snap.CurrentAreaName.c_str(), st.ended.c_str(), st.nodes, st.decorations, st.entities, st.chests,
+                      st.shrines, st.monsters, st.landmarks, st.ms, st.frames, st.reads);
+        RadarData::RadarLog::Instance().Info(line);
+    }
+
+    // Adds the far scan's entities to the entity list as sleeping ones; the live list wins.
+    void MergeFarEntities(PluginSDK::Snapshot& s) {
+        const auto& scan = m_overlay.farScan;
+        if (!m_overlay.cfg.FarEntityScan || scan.Results().empty() || scan.AreaCounter() != s.AreaChangeCounter) return;
+        const float conv = s.WorldToGridConvertor > 1.f ? s.WorldToGridConvertor : ctx()->Terrain.GetWorldToGridConvertor();
+        if (!(conv > 1.f)) return;
+        std::unordered_set<uint32_t> live;
+        for (const auto& e : s.Entities) live.insert(e.Id);
+        for (const auto& f : scan.Results()) {
+            if (live.count(f.id)) continue;
+            PluginSDK::Entity e;
+            e.Id = f.id;
+            e.Address = f.address;
+            e.IsValid = true;
+            e.IsSleeping = true;
+            e.Zone = PluginSDK::NearbyZone::Far;
+            e.Rarity = f.rarity;
+            e.Path = f.path;
+            e.WorldX = f.worldX;
+            e.WorldY = f.worldY;
+            e.WorldZ = f.worldZ;
+            e.GridPositionX = f.worldX / conv;
+            e.GridPositionY = f.worldY / conv;
+            e.TerrainHeight = f.terrainZ;
+            e.Components.Chest = f.chestComponent;
+            e.Components.MinimapIcon = f.minimapComponent;
+            switch (f.kind) {
+                case RadarFar::Kind::Chest:
+                    e.EntityType = PluginSDK::EntityType::Chest;
+                    e.EntitySubtype = RadarFar::IsStrongbox(RadarData::NarrowPath(f.path)) ? PluginSDK::EntitySubtype::Strongbox
+                                      : f.rarity >= 2 ? PluginSDK::EntitySubtype::ChestRare
+                                      : PluginSDK::EntitySubtype::ChestMagic;
+                    break;
+                case RadarFar::Kind::Shrine: e.EntityType = PluginSDK::EntityType::Shrine; break;
+                case RadarFar::Kind::Monster: e.EntityType = PluginSDK::EntityType::Monster; break;
+                case RadarFar::Kind::Landmark: break;  // only the landmark matcher looks at these
+            }
+            s.Entities.push_back(std::move(e));
+        }
     }
 
     void EndPickerMode() {

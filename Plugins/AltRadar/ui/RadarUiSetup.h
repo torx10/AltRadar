@@ -159,6 +159,47 @@ inline std::string QuestLogReport(const RadarQuest::QuestLogReader::State& st) {
     return out;
 }
 
+// The far scan's state in a few lines, for the Diagnostics section and the report.
+inline std::vector<std::string> FarScanSummary(const RadarData::RadarConfig& cfg, const RadarFar::FarEntityScanner& scan) {
+    std::vector<std::string> out;
+    char line[400];
+    std::snprintf(line, sizeof(line), "on %s, walking now %s, passes this area %d, entities from it %zu",
+                  cfg.FarEntityScan ? "yes" : "no", scan.Active() ? "yes" : "no", scan.PassesInArea(), scan.Results().size());
+    out.push_back(line);
+    const auto& l = scan.Last();
+    if (l.ended.empty()) return out;
+    std::snprintf(line, sizeof(line), "last pass: %s", l.ended.c_str());
+    out.push_back(line);
+    std::snprintf(line, sizeof(line), "  %zu nodes, %zu of them decorations, %zu entities read", l.nodes, l.decorations,
+                  l.entities);
+    out.push_back(line);
+    std::snprintf(line, sizeof(line), "  kept %zu chests, %zu shrines, %zu rare or unique monsters, %zu landmarks",
+                  l.chests, l.shrines, l.monsters, l.landmarks);
+    out.push_back(line);
+    std::snprintf(line, sizeof(line), "  %.1f ms over %d frames (%.2f ms a frame), %zu memory reads", l.ms, l.frames,
+                  l.frames ? l.ms / l.frames : 0.0, l.reads);
+    out.push_back(line);
+    return out;
+}
+
+inline void DrawFarScanDiagnostics(const RadarData::RadarConfig& cfg, const RadarRender::RadarOverlay& overlay) {
+    using namespace PluginUi;
+    for (const auto& row : FarScanSummary(cfg, overlay.farScan)) ImGui::TextDisabled("%s", row.c_str());
+    const auto& found = overlay.farScan.Results();
+    if (found.empty()) return;
+    if (Disclosure("What it found", "diagFarList")) {
+        for (size_t i = 0; i < found.size() && i < 40; ++i) {
+            const auto& f = found[i];
+            const char* kind = f.kind == RadarFar::Kind::Chest     ? "chest"
+                               : f.kind == RadarFar::Kind::Shrine  ? "shrine"
+                               : f.kind == RadarFar::Kind::Monster ? (f.rarity >= 3 ? "unique" : "rare")
+                                                                   : "landmark";
+            ImGui::TextDisabled("%-8s %s", kind, RadarData::NarrowPath(f.path).c_str());
+        }
+        if (found.size() > 40) ImGui::TextDisabled("... and %zu more", found.size() - 40);
+    }
+}
+
 inline void DrawQuestLogDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay& overlay,
                                     PluginSDK::Context* ctx) {
     using namespace RadarQuest;
@@ -538,6 +579,9 @@ inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, Plu
     const auto& q = overlay.questLog.Get();
     add("status %s%s%s, records %zu, flags %zu, offsets corrected %s", RadarQuest::StatusName(q.last.status),
         q.last.why.empty() ? "" : " - ", q.last.why.c_str(), q.last.records, q.rows.size(), yes(q.corrected));
+
+    out += "\n[far entities]\n";
+    for (const auto& row : FarScanSummary(cfg, overlay.farScan)) add("%s", row.c_str());
 
     out += "\n[game panels]\n";
     const auto& ub = overlay.uiBlocker;
@@ -1333,6 +1377,11 @@ inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     if (Disclosure("Quest log reader (experimental)", "diagQuest")) {
         ImGui::Indent(indent);
         DrawQuestLogDiagnostics(cfg, overlay, ctx);
+        ImGui::Unindent(indent);
+    }
+    if (Disclosure("Far entities (experimental)", "diagFar")) {
+        ImGui::Indent(indent);
+        DrawFarScanDiagnostics(cfg, overlay);
         ImGui::Unindent(indent);
     }
     if (Disclosure("Game panels", "diagPanels")) {

@@ -51,6 +51,7 @@ struct RadarConfig {
     bool  HideWhenNotForeground = true;
     bool  EnableUiBlockerDetection = true;
     bool  HideOutsideNetworkBubble = false;
+    bool  FarEntityScan = false;  // experimental: far chests, shrines, rares and landmarks (data/FarEntityScan.h)
     bool  DrawWalkableMap = true;
     bool  DrawMiniMapEntities = true;
     float MiniMapMarkerScale = 1.f;    // every marker's size on the minimap, times its rule's size
@@ -170,6 +171,7 @@ struct RadarConfig {
         HideWhenNotForeground = j.value("HideWhenNotForeground", HideWhenNotForeground);
         EnableUiBlockerDetection = j.value("EnableUiBlockerDetection", EnableUiBlockerDetection);
         HideOutsideNetworkBubble = j.value("HideOutsideNetworkBubble", HideOutsideNetworkBubble);
+        FarEntityScan = j.value("FarEntityScan", FarEntityScan);
         DrawWalkableMap = j.value("DrawWalkableMap", DrawWalkableMap);
         DrawMiniMapEntities = j.value("DrawMiniMapEntities", DrawMiniMapEntities);
         MiniMapMarkerScale = std::clamp(j.value("MiniMapMarkerScale", MiniMapMarkerScale), 0.5f, 2.5f);
@@ -302,6 +304,7 @@ struct RadarConfig {
         j["HideWhenNotForeground"] = HideWhenNotForeground;
         j["EnableUiBlockerDetection"] = EnableUiBlockerDetection;
         j["HideOutsideNetworkBubble"] = HideOutsideNetworkBubble;
+        j["FarEntityScan"] = FarEntityScan;
         j["DrawWalkableMap"] = DrawWalkableMap;
         j["DrawMiniMapEntities"] = DrawMiniMapEntities;
         j["MiniMapMarkerScale"] = MiniMapMarkerScale;

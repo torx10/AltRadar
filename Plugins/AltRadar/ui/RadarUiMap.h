@@ -81,6 +81,11 @@ inline void DrawMapTab(RadarData::RadarConfig& cfg) {
              "Setup > Diagnostics > Frame times shows how long the radar takes.", [&] {
             Check("Only entities near you", "networkBubble", &cfg.HideOutsideNetworkBubble,
                   "Skip entities outside the game's network bubble (the ones the server is not updating).");
+            Check("Far chests and rares (experimental)", "farEntities", &cfg.FarEntityScan,
+                  "Reads the game's list of far entities from memory, at most 2 ms a frame, and shows chests,\n"
+                  "shrines and rare or unique monsters from it, faded: the server is not updating them, so a\n"
+                  "chest may already be open or a monster moved or dead. Entity landmarks are found from\n"
+                  "across the map too. Setup > Diagnostics > Far entities shows what it found and its cost.");
             const LabelColumn col({"Most markers", "Refresh every"});
             SliderIntRow(col, "Most markers", "##maxEntities", &cfg.MaxEntitiesDrawn, 64, 2048, "%d",
                          "The most monster and chest markers drawn at once.");
