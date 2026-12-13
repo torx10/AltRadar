@@ -81,6 +81,10 @@ inline void DrawMapTab(RadarData::RadarConfig& cfg) {
              "Setup > Diagnostics > Frame times shows how long the radar takes.", [&] {
             Check("Only entities near you", "networkBubble", &cfg.HideOutsideNetworkBubble,
                   "Skip entities outside the game's network bubble (the ones the server is not updating).");
+            Check("Far chests and rares", "farEntities", &cfg.ShowFarEntities,
+                  "Also show chests, shrines and rare or unique monsters the game has put to sleep because\n"
+                  "they are far away. They are drawn faded: the server is not updating them, so a chest may\n"
+                  "already be open or a monster moved or dead. POE2Fixer reads a longer entity list for this.");
             const LabelColumn col({"Most markers", "Refresh every"});
             SliderIntRow(col, "Most markers", "##maxEntities", &cfg.MaxEntitiesDrawn, 64, 2048, "%d",
                          "The most monster and chest markers drawn at once.");

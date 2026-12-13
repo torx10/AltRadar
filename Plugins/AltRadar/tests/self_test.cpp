@@ -91,6 +91,31 @@ static void TestPathMatcher() {
     assert(!Matches("", "anything"));
 }
 
+// GameHelper2's landmark list places some landmarks on entities or minimap icons, not tiles.
+static void TestEntityLandmarkPatterns() {
+    const auto either = CompilePattern("entity:Metadata/Terrain/Gallows/Act3/3_2_1/Objects/AntRareMinimapIcon"
+                                       "|Metadata/Monsters/AntCarrierMonster/AntCarrierLANDMARK__");
+    assert(either.entityOnly && either.alternatives.size() == 2 && either.minimapIcon.empty());
+    assert(MatchPattern(either, "Metadata/Terrain/Gallows/Act3/3_2_1/Objects/AntRareMinimapIcon"));
+    assert(MatchPattern(either, "Metadata/Monsters/AntCarrierMonster/AntCarrierLANDMARK__@41"));
+    assert(!MatchPattern(either, "Metadata/Monsters/AntCarrierMonster/AntCarrier"));
+    assert(!MatchPattern(either, "entity:Metadata/Terrain/Gallows/Act3/3_2_1/Objects/AntRareMinimapIcon"));
+    assert(CompilePattern("Entity:A").entityOnly);  // the prefix in any case
+
+    const auto icon = CompilePattern("minimap:G3_8_ParasiteRare");
+    assert(icon.entityOnly && icon.alternatives.empty() && icon.minimapIcon == "g3_8_parasiterare");
+    assert(!MatchPattern(icon, "G3_8_ParasiteRare"));  // never a path
+    assert(MatchMinimapIcon(icon, "G3_8_ParasiteRareActive"));
+    assert(MatchMinimapIcon(icon, "G3_8_ParasiteRareInactive"));
+    assert(MatchMinimapIcon(icon, "g3_8_parasiterare"));
+    assert(!MatchMinimapIcon(icon, "G3_8_ParasiteRareBoss"));
+    assert(!MatchMinimapIcon(icon, "G3_8_Parasite"));
+    assert(!MatchMinimapIcon(CompilePattern("Metadata/Terrain/Arena"), "Arena"));
+
+    const auto tile = CompilePattern("Metadata/Terrain/Arena.tdtx:[]");
+    assert(!tile.entityOnly && tile.alternatives.empty());
+}
+
 static void TestWriteFileAtomic(const fs::path& dir) {
     const auto p = dir / "atomic.json";
     assert(WriteFileAtomic(p, "first"));
@@ -2831,6 +2856,7 @@ int main() {
     fs::create_directories(dir);
 
     TestPathMatcher();
+    TestEntityLandmarkPatterns();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");

@@ -1162,11 +1162,7 @@ inline void CountHere(UiState& ui, PluginSDK::Context* ctx, const PluginSDK::Sna
     std::unordered_map<std::string, size_t> rowOf;
     for (const auto& e : snap.Entities) {
         if (!e.IsValid || RadarRender::EntityDrawCache::IsSelfEntity(e, snap)) continue;
-        if (e.EntityState == PluginSDK::EntityState::Useless) continue;
-        const bool wisp = e.EntityType == PluginSDK::EntityType::AzmeriWisp;
-        if (e.IsSleeping && !wisp) continue;
-        if (cfg.HideOutsideNetworkBubble && e.Zone == PluginSDK::NearbyZone::Far && !wisp) continue;
-        if (e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0) continue;
+        if (!RadarRender::EntityDrawCache::ShouldListEntity(e, cfg)) continue;
         const std::string path = RadarData::NarrowPath(e.Path);
         if (path.empty() || overlay.targets.ignorePatterns.MatchesAny(path)) continue;
         const auto marker = RadarRender::ClassifyEntity(ctx, e, path, overlay.icons, cfg, &mods);

@@ -72,10 +72,16 @@ inline std::string CanonicalTerrainPath(std::string_view path) {
     return s;
 }
 
+// A landmark path: a tile path, or "entity:A|B" (entity paths, any of them) or "minimap:Name"
+// (an entity whose minimap icon, MinimapIcons.dat Id, is Name, NameActive or NameInactive), the
+// forms GameHelper2's landmark list uses for landmarks on generic terrain.
 struct CompiledPattern {
     std::string normalized;
     std::string tileSuffix;
     bool        hasWildcard = false;
+    bool        entityOnly = false;               // never a tile; may be a sleeping (far) entity
+    std::vector<CompiledPattern> alternatives;    // entity: paths
+    std::string minimapIcon;                      // minimap: name, lower case
 };
 
 struct CompiledCandidate {
@@ -83,8 +89,29 @@ struct CompiledCandidate {
     std::string tileSuffix;
 };
 
+inline bool StartsWithLower(std::string_view text, std::string_view lowerPrefix) {
+    if (text.size() < lowerPrefix.size()) return false;
+    for (size_t i = 0; i < lowerPrefix.size(); ++i)
+        if (PathLowerAscii(text[i]) != lowerPrefix[i]) return false;
+    return true;
+}
+
 inline CompiledPattern CompilePattern(std::string_view path) {
     CompiledPattern p;
+    if (StartsWithLower(path, "entity:")) {
+        p.entityOnly = true;
+        for (std::string_view rest = path.substr(7); !rest.empty();) {
+            const size_t bar = rest.find('|');
+            if (const auto part = rest.substr(0, bar); !part.empty()) p.alternatives.push_back(CompilePattern(part));
+            rest = bar == std::string_view::npos ? std::string_view{} : rest.substr(bar + 1);
+        }
+        return p;
+    }
+    if (StartsWithLower(path, "minimap:")) {
+        p.entityOnly = true;
+        p.minimapIcon = NormalizePathLower(path.substr(8));
+        return p;
+    }
     p.tileSuffix = ExtractTileSuffix(path);
     p.normalized = CanonicalTerrainPath(path);
     p.hasWildcard = p.normalized.find('*') != std::string::npos;
@@ -103,6 +130,14 @@ inline CompiledCandidate CompileCandidate(std::wstring_view path) {
 }
 
 inline bool MatchPattern(const CompiledPattern& pattern, const CompiledCandidate& candidate) {
+    if (!pattern.alternatives.empty()) {
+        // Entity paths may carry a variant suffix ("...Chest@45").
+        CompiledCandidate base = candidate;
+        if (const size_t at = base.normalized.find('@'); at != std::string::npos) base.normalized.resize(at);
+        for (const auto& alt : pattern.alternatives)
+            if (MatchPattern(alt, base)) return true;
+        return false;
+    }
     if (pattern.normalized.empty()) return false;
     if (!TileSuffixMatches(pattern.tileSuffix, candidate.tileSuffix)) return false;
     const std::string_view cand = candidate.normalized;
@@ -140,6 +175,14 @@ inline bool MatchPattern(const CompiledPattern& pattern, const CompiledCandidate
     }
     while (pi < pat.size() && pat[pi] == '*') ++pi;
     return pi == pat.size();
+}
+
+// Whether a minimap: pattern names this icon (MinimapIcons.dat Id, any case).
+inline bool MatchMinimapIcon(const CompiledPattern& pattern, std::string_view icon) {
+    if (pattern.minimapIcon.empty() || icon.size() < pattern.minimapIcon.size()) return false;
+    if (!StartsWithLower(icon, pattern.minimapIcon)) return false;
+    const auto rest = NormalizePathLower(icon.substr(pattern.minimapIcon.size()));
+    return rest.empty() || rest == "active" || rest == "inactive";
 }
 
 inline bool MatchPattern(const CompiledPattern& pattern, std::string_view candidateRaw) {

@@ -12,6 +12,7 @@
 #include "plugin_sdk/PluginSDK.h"
 
 #include <imgui.h>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -151,6 +152,35 @@ struct EntityDrawCache {
         return IM_COL32(r, g, b, a);
     }
 
+    // Far entities (ShowFarEntities) come from the game's sleeping list: the server stopped
+    // updating them, so a chest may be open or a monster gone. Only the kinds worth walking to.
+    static bool IsWorthwhileFarEntity(const PluginSDK::Entity& e) {
+        switch (e.EntityType) {
+        case PluginSDK::EntityType::Chest: return !e.IsChestOpened;
+        case PluginSDK::EntityType::Shrine: return true;
+        case PluginSDK::EntityType::Monster: return e.Rarity >= 2;  // rare or unique
+        default: return false;
+        }
+    }
+
+    // Whether an entity is drawn at all, before its rules are looked at (also the Markers tab list).
+    static bool ShouldListEntity(const PluginSDK::Entity& e, const RadarData::RadarConfig& cfg) {
+        if (e.EntityState == PluginSDK::EntityState::Useless) return false;
+        const bool wisp = e.EntityType == PluginSDK::EntityType::AzmeriWisp;
+        if (e.IsSleeping && !wisp && !(cfg.ShowFarEntities && IsWorthwhileFarEntity(e))) return false;
+        if (cfg.HideOutsideNetworkBubble && e.Zone == PluginSDK::NearbyZone::Far && !wisp && !e.IsSleeping)
+            return false;
+        // A sleeping monster may have no life read (MaxHP 0); that is not a dead one.
+        if (e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0 && (!e.IsSleeping || e.MaxHP > 0))
+            return false;
+        return true;
+    }
+
+    static ImU32 HalveAlpha(ImU32 c) {
+        const ImU32 a = ((c >> IM_COL32_A_SHIFT) & 0xFFu) / 2u;
+        return (c & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
+    }
+
     void Rebuild(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
                  const RadarData::RadarConfig& cfg, const RadarData::TargetDatabase& db,
                  const RadarData::IconTables& icons) {
@@ -182,17 +212,20 @@ struct EntityDrawCache {
         }
         cmds.reserve(static_cast<size_t>(std::min(cfg.MaxEntitiesDrawn, 2048)));
 
+        // Live entities first, so far (sleeping) ones never push them past MaxEntitiesDrawn.
+        std::vector<const PluginSDK::Entity*> order;
+        order.reserve(snap.Entities.size());
+        for (const auto& e : snap.Entities) order.push_back(&e);
+        std::stable_partition(order.begin(), order.end(), [](const PluginSDK::Entity* e) { return !e->IsSleeping; });
+
         int count = 0;
-        for (const auto& e : snap.Entities) {
+        for (const PluginSDK::Entity* entity : order) {
+            const auto& e = *entity;
             if (count >= cfg.MaxEntitiesDrawn) break;
             if (!e.IsValid) continue;
             if (IsSelfEntity(e, snap)) continue;
-            if (e.EntityState == PluginSDK::EntityState::Useless) continue;
+            if (!ShouldListEntity(e, cfg)) continue;
             const bool wisp = e.EntityType == PluginSDK::EntityType::AzmeriWisp;
-            // Sleeping entities are read only for far wisp deposits (ScanFarWisps).
-            if (e.IsSleeping && !wisp) continue;
-            if (cfg.HideOutsideNetworkBubble && e.Zone == PluginSDK::NearbyZone::Far && !wisp) continue;
-            if (e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0) continue;
 
             const std::string path = RadarData::NarrowPath(e.Path);
             if (!path.empty() && db.ignorePatterns.MatchesAny(path)) continue;
@@ -224,6 +257,7 @@ struct EntityDrawCache {
                 if (const auto it = runeshapeColors.find(e.Id); it != runeshapeColors.end())
                     cmd.markerColor = it->second;
             }
+            if (e.IsSleeping && !wisp) cmd.markerColor = HalveAlpha(cmd.markerColor);
 
             if (marker.matchedRule && marker.matchedRule->navigable && snap.Player.IsValid) {
                 const float dx = e.GridPositionX - snap.Player.GridPositionX, dy = e.GridPositionY - snap.Player.GridPositionY;

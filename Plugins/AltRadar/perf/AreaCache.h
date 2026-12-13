@@ -215,8 +215,8 @@ struct AreaCacheState {
 
         const int tgtCount = RadarRender::PoiDrawCache::CountMatchingTgtLocations(ctx,
                                                                                 lastTargetPatterns);
-        const int entCount = RadarRender::PoiDrawCache::CountMatchingEntities(snap,
-                                                                              lastTargetPatterns);
+        const int entCount = RadarRender::PoiDrawCache::CountMatchingEntities(ctx, snap,
+                                                                                   lastTargetPatterns);
 
         if (lastTgtMatchCount < 0 || lastEntityMatchCount < 0) {
             lastTgtMatchCount = tgtCount;

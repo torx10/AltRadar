@@ -254,7 +254,15 @@ public:
             return;
         }
         UpdateWispArea(snap);
-        SetSleepingScan(m_overlay.cfg.ScanFarWisps && m_wispArea);
+        if (m_scanUpdatesLeft > 0 && snap.LastUpdateTime != m_scanSeenUpdate) {
+            // Two entity lists on (one may have been read before the host saw the flag), rebuild
+            // the landmarks: ones found only among far entities would otherwise wait for a match
+            // count change that the 5 s poll, counting from then, never sees.
+            m_scanSeenUpdate = snap.LastUpdateTime;
+            if (--m_scanUpdatesLeft == 0) m_overlay.cache.InvalidatePoi();
+        }
+        SetSleepingScan((m_overlay.cfg.ScanFarWisps && m_wispArea) || m_overlay.cfg.ShowFarEntities
+                        || m_entityLandmarkArea, snap.LastUpdateTime);
         m_overlay.Draw(const_cast<PluginSDK::Context*>(ctx()), snap);
         auto* context = const_cast<PluginSDK::Context*>(ctx());
         // A window closed from its gear menu turns its setting off: keep that.
@@ -290,8 +298,12 @@ private:
     // Far wisp deposits are sleeping entities. Like the FixerWiki Radar, scan them in the Wildwood
     // and Flotsam, and on any other map once a deposit has been seen up close.
     bool     m_wispArea = false;
+    // entity: / minimap: landmarks (GameHelper2's list) are often still asleep when the map opens.
+    bool     m_entityLandmarkArea = false;
     uint64_t m_wispAreaCounter = UINT64_MAX;
     bool     m_sleepingScan = false;
+    uint64_t m_scanSeenUpdate = 0;  // the entity list's LastUpdateTime, counting after a scan change
+    int      m_scanUpdatesLeft = 0;
 
     // GetSnapshot() materializes every entity's strings (host calls + allocations), which DrawUI
     // cannot afford each frame (the host's watchdog disables a plugin whose DrawUI is consistently
@@ -332,6 +344,11 @@ private:
             m_wispAreaCounter = snap.AreaChangeCounter;
             const std::string area = m_overlay.targets.ResolveAreaKey(snap.CurrentAreaHash, snap.CurrentAreaName);
             m_wispArea = area == "MAPUNIQUEWILDWOOD" || area == "MAPFLOTSAM";  // WorldAreas ids, 0.5.5
+            // shortcut: a landmark added mid-area scans from the next area; recheck on edits if that bites.
+            const auto targets = m_overlay.targets.GetTargetsForArea(snap.CurrentAreaHash, snap.CurrentAreaName);
+            m_entityLandmarkArea = std::any_of(targets.begin(), targets.end(), [](const RadarData::TargetEntry* t) {
+                return RadarData::CompilePattern(t->path).entityOnly;
+            });
         }
         if (!m_wispArea)
             m_wispArea = std::any_of(snap.Entities.begin(), snap.Entities.end(), [](const PluginSDK::Entity& e) {
@@ -339,10 +356,19 @@ private:
             });
     }
 
-    void SetSleepingScan(bool on) {
+    // Newer hosts read the sleeping map only for the scan flag; older ones only know the
+    // include-sleeping switch (which on newer hosts covers Useless entities), so set both.
+    void SetSleepingScan(bool on, uint64_t entityListTime = 0) {
         if (on == m_sleepingScan) return;
-        ctx()->Overlay.SetIncludeSleepingEntities(on);
+        ApplySleepingScan(on);
         m_sleepingScan = on;
+        m_scanSeenUpdate = entityListTime;
+        m_scanUpdatesLeft = 2;
+    }
+
+    void ApplySleepingScan(bool on) {
+        ctx()->Overlay.SetIncludeSleepingEntities(on);
+        ctx()->Overlay.SetEntityScanFlags(on ? PluginSDK::EntityScan::IncludeSleeping : 0u);
     }
 
     void EndPickerMode() {
@@ -351,13 +377,13 @@ private:
         m_ui.pickerEntityMode = false;
         m_ui.pickerRoomMode = false;
         m_ui.pickerForIgnore = false;
-        ctx()->Overlay.SetIncludeSleepingEntities(false);
-        m_sleepingScan = false;  // the next frame turns the wisp scan back on if wanted
+        ApplySleepingScan(false);
+        m_sleepingScan = false;  // the next frame turns the far scan back on if wanted
         ctx()->Overlay.SetWantsOverlayInput(false);
     }
 
     void DrawPicker(const PluginSDK::Snapshot& snap) {
-        ctx()->Overlay.SetIncludeSleepingEntities(true);
+        ApplySleepingScan(true);
         ctx()->Overlay.SetWantsOverlayInput(true);
 
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {

@@ -665,6 +665,20 @@
             "DrawPath": true,
             "DrawPathColor": "253, 224, 71",
             "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Dead Courier",
+            "Path": "entity:Metadata/Terrain/Gallows/Act1/1_4/Objects/DeadMessengerChest",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
         }
     ],
     "G1_5": [
@@ -694,6 +708,20 @@
             "ExpectedCount": 3,
             "DrawPath": false,
             "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Tarnished Skeletons",
+            "Path": "entity:Metadata/Terrain/Gallows/Act1/1_5/Objects/CampMinimapIcon|Metadata/Terrain/Leagues/Conquerors/Encounters/Act1/G1_5SkeletonCountGuardCamp",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
             "AlwaysDrawPath": false
         }
     ],
@@ -949,6 +977,20 @@
         {
             "Name": "The Ardura Caravan",
             "Path": "Metadata/Terrain/Desert/Quarry/Features/Maraketh_Entrance_*.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Trained Beasts (Rashida)",
+            "Path": "entity:Metadata/Terrain/Gallows/Act2/2_10_1/Objects/RashidaMinimapIcon|Metadata/Monsters/BoneCultists/BoneCultists_Savage/BoneCultistSavageLANDMARK",
             "Icon": false,
             "IconName": "",
             "IconSize": 30.0,
@@ -1229,6 +1271,20 @@
         {
             "Name": "Abandoned Prayer",
             "Path": "Metadata/Terrain/Desert/BuriedCity/Citywall_0/StMM_Door_*.tdtx:[]",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Imperilled Merchant",
+            "Path": "entity:Metadata/Terrain/Gallows/Act2/2_4/Objects/MerchantRescueMinimapIcon|Metadata/NPC/Four_Interlude/Part2/TrappedInCartVendor",
             "Icon": false,
             "IconName": "",
             "IconSize": 30.0,
@@ -1807,6 +1863,20 @@
             "DrawPath": true,
             "DrawPathColor": "0, 255, 0",
             "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Gnawing Alcove",
+            "Path": "entity:Metadata/Terrain/Gallows/Act3/3_11/Objects/VampireCoffinLandmark|Metadata/Terrain/Gallows/Act3/3_11/Objects/VampireSealedMinimapIcon",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
         }
     ],
     "G3_12": [
@@ -2110,6 +2180,20 @@
             "ExpectedCount": 1,
             "DrawPath": true,
             "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Ant's Nest",
+            "Path": "entity:Metadata/Terrain/Gallows/Act3/3_2_1/Objects/AntRareMinimapIcon|Metadata/Monsters/AntCarrierMonster/AntCarrierLANDMARK__",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
             "AlwaysDrawPath": false
         }
     ],
@@ -2519,6 +2603,20 @@
             "DrawPath": true,
             "DrawPathColor": "253, 224, 71",
             "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Parasite's Lair",
+            "Path": "minimap:G3_8_ParasiteRare",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
         }
     ],
     "G3_9": [
@@ -2855,6 +2953,20 @@
             "DrawPath": true,
             "DrawPathColor": "253, 224, 71",
             "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Marooned Bathysphere",
+            "Path": "entity:Metadata/Terrain/Gallows/Act4/4_2_1/Objects/BathysphereMinimapIcon|Metadata/Monsters/ParasiteMonsters/OctopusParasiteRareEncounter",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
         }
     ],
     "G4_2_2": [
@@ -2984,6 +3096,20 @@
             "ExpectedCount": 1,
             "DrawPath": true,
             "DrawPathColor": "0, 255, 0",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Bloated Whale Carcass",
+            "Path": "minimap:G4_3_1_WhaleCarcass",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
             "AlwaysDrawPath": false
         }
     ],

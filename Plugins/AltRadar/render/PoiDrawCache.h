@@ -16,6 +16,8 @@
 #include <cmath>
 #include <imgui.h>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -91,7 +93,7 @@ struct PoiDrawCache {
         ctx->Terrain.EnumerateTgtLocations([&](const PluginSDK::TgtLocation& loc) {
             const auto cand = RadarData::CompileCandidate(loc.Path);
             for (const auto& pat : compiled) {
-                if (RadarData::MatchPattern(pat, cand)) {
+                if (!pat.entityOnly && RadarData::MatchPattern(pat, cand)) {
                     ++matches;
                     break;
                 }
@@ -101,27 +103,46 @@ struct PoiDrawCache {
         return matches;
     }
 
-    static int CountMatchingEntities(
-        const PluginSDK::Snapshot& snap,
-        const std::vector<const RadarData::TargetEntry*>& targets) {
-        if (targets.empty()) return 0;
-        std::vector<RadarData::CompiledPattern> compiled;
-        compiled.reserve(targets.size());
-        for (const auto* t : targets) compiled.push_back(RadarData::CompilePattern(t->path));
-        return CountMatchingEntities(snap, compiled);
+    // The entity's MinimapIcons.dat Id (its row starts with a pointer to the UTF-16 Id).
+    // shortcut: read on every POI rebuild and 5 s poll, a few entities per area; cache by
+    // entity address if an area with minimap: landmarks shows up in DrawUI timings.
+    static std::string MinimapIconId(PluginSDK::Context* ctx, const PluginSDK::Entity& e) {
+        if (!ctx || !e.Components.HasMinimapIcon()) return {};
+        const auto icon = ctx->Components.ReadMinimapIcon(e.Components.MinimapIcon);
+        uintptr_t idAddr = 0;
+        if (!icon.Valid || !icon.DatRowAddress
+            || !ctx->Memory.Read(icon.DatRowAddress, &idAddr, sizeof(idAddr)) || !idAddr)
+            return {};
+        return RadarData::NarrowPath(ctx->Memory.ReadWString(idAddr));
+    }
+
+    static bool WantsMinimapIcons(const std::vector<RadarData::CompiledPattern>& compiled) {
+        return std::any_of(compiled.begin(), compiled.end(),
+                           [](const RadarData::CompiledPattern& p) { return !p.minimapIcon.empty(); });
+    }
+
+    // Sleeping (far, not updated) entities only count for entity: and minimap: landmarks, which
+    // the sleeping scan is turned on for; everything else stays live-only.
+    static bool EntityMatches(const RadarData::CompiledPattern& pat, const RadarData::CompiledCandidate& cand,
+                              const PluginSDK::Entity& e, std::string_view iconId) {
+        if (e.IsSleeping && !pat.entityOnly) return false;
+        return pat.minimapIcon.empty() ? RadarData::MatchPattern(pat, cand)
+                                       : RadarData::MatchMinimapIcon(pat, iconId);
     }
 
     static int CountMatchingEntities(
-        const PluginSDK::Snapshot& snap,
+        PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
         const std::vector<RadarData::CompiledPattern>& compiled) {
         if (compiled.empty()) return 0;
+        const bool icons = WantsMinimapIcons(compiled);
         int matches = 0;
         for (const auto& e : snap.Entities) {
             if (!e.IsValid) continue;
             const auto cand = RadarData::CompileCandidate(std::wstring_view(e.Path));
             if (cand.normalized.empty()) continue;
+            const std::string iconId = icons ? MinimapIconId(ctx, e) : std::string{};
             for (const auto& pat : compiled) {
-                if (RadarData::MatchPattern(pat, cand)) {
+                if (EntityMatches(pat, cand, e, iconId)) {
                     ++matches;
                     break;
                 }
@@ -333,7 +354,7 @@ struct PoiDrawCache {
         ctx->Terrain.EnumerateTgtLocations([&](const PluginSDK::TgtLocation& loc) {
             const auto cand = RadarData::CompileCandidate(loc.Path);
             for (size_t i = 0; i < targets.size(); ++i) {
-                if (!RadarData::MatchPattern(compiled[i], cand)) continue;
+                if (compiled[i].entityOnly || !RadarData::MatchPattern(compiled[i], cand)) continue;
                 const auto* t = targets[i];
                 if (t->hasAnchor) {
                     if (t->anchorTileX != 0 || t->anchorTileY != 0) {
@@ -444,14 +465,19 @@ struct PoiDrawCache {
             }
         }
 
+        // Like GameHelper2, an entity: or minimap: landmark is one spot: its marker object and its
+        // encounter monster are alternatives for the same place, so the first match wins.
+        std::vector<bool> placedEntityLandmark(targets.size(), false);
+        const bool wantIcons = WantsMinimapIcons(compiled);
         for (const auto& e : snap.Entities) {
             if (!e.IsValid) continue;
             const auto cand = RadarData::CompileCandidate(std::wstring_view(e.Path));
             if (cand.normalized.empty()) continue;
             if (db.ignorePatterns.MatchesAny(RadarData::NarrowPath(e.Path))) continue;
-            if (e.IsSleeping) continue;  // only read for far wisp deposits (ScanFarWisps)
+            const std::string iconId = wantIcons ? MinimapIconId(ctx, e) : std::string{};
             for (size_t i = 0; i < targets.size(); ++i) {
-                if (!RadarData::MatchPattern(compiled[i], cand)) continue;
+                if (placedEntityLandmark[i] || !EntityMatches(compiled[i], cand, e, iconId)) continue;
+                if (compiled[i].entityOnly) placedEntityLandmark[i] = true;
                 pois.push_back(MakePoi(*targets[i], icons, e.GridPositionX, e.GridPositionY,
                                        e.TerrainHeight, false));
             }
