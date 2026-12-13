@@ -11,6 +11,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace RadarCampaign {
 
@@ -89,6 +90,28 @@ inline bool RewardTaken(const Progress& p, size_t i, const std::function<bool(in
 /// tattoo used instead of the resistance one). Known only from the quest flags.
 inline bool RewardMissed(size_t i, const std::function<bool(int row)>& flagged) {
     return flagged && kSteps[i].missedFlag >= 0 && flagged(kSteps[i].missedFlag);
+}
+
+/// The labels of the reward steps in `area` whose reward this character has taken or given up, by
+/// the quest flags only: a reward walked past is not taken. A landmark naming one (NameMatch) has
+/// nothing left to go to.
+inline std::vector<std::string_view> ClaimedRewardLabels(std::string_view area,
+                                                         const std::function<bool(int row)>& flagged) {
+    std::vector<std::string_view> out;
+    if (!flagged) return out;
+    for (size_t i = 0; i < std::size(kSteps); ++i) {
+        const auto& s = kSteps[i];
+        if (area != s.area || !*s.label) continue;
+        if ((s.rewardFlag >= 0 && flagged(s.rewardFlag)) || RewardMissed(i, flagged)) out.emplace_back(s.label);
+    }
+    return out;
+}
+
+/// Whether landmark `name` names one of `labels` (ClaimedRewardLabels).
+inline bool NamesAny(std::string_view name, const std::vector<std::string_view>& labels) {
+    for (const auto label : labels)
+        if (NameMatch(name, label) > 0) return true;
+    return false;
 }
 
 /// Sums the steps of `chapter` (-1: every chapter): the taken rewards into `got`, all still to be

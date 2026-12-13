@@ -2299,6 +2299,18 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     Advance(side, in({"G1_3"}));
     assert(!Done(side, idx("act1.clearfell.defeat-beira")) && Current(side, all, 1) == 0);
 
+    // Moving on to the Grelwood past the optional Mud Burrow: Beira (main story) is done, the Mud
+    // Burrow steps are skipped, not done, and the guide does not send the character back for them.
+    {
+        Progress on;
+        Advance(on, in({"G1_4"}));
+        const auto burrow = idx("act1.clearfell.enter-mud-burrow");
+        assert(Done(on, idx("act1.clearfell.defeat-beira")) && !Skipped(on, idx("act1.clearfell.defeat-beira")));
+        assert(!Done(on, burrow) && Skipped(on, burrow));
+        assert(kSteps[Current(on, all, kEverything)].area == std::string_view("G1_4"));
+        assert(Tick(on, kSteps[burrow].id) && Done(on, burrow) && !Skipped(on, burrow));  // came back for it
+    }
+
     // Ticks move the current step on; Back undoes the last tick only.
     assert(Tick(p, kSteps[town].id) && !Tick(p, kSteps[town].id));
     assert(Current(p, all, 2) > town);
@@ -2329,6 +2341,18 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
     assert(NameMatch("The Grelwood", "Grelwood") == 2);
     assert(NameMatch("Encampment", "Clearfell Encampment") == 1);
     assert(NameMatch("Mud Burrow", "The Grelwood") == 0 && NameMatch("", "x") == 0);
+
+    // Once Beira's resistance is taken (its reward flag), her landmark names a claimed reward and is
+    // hidden; Clearfell's exits are not, and nothing is before the flag is set.
+    {
+        const int beira = kSteps[idx("act1.clearfell.defeat-beira")].rewardFlag;
+        assert(beira >= 0);
+        const auto claimed = ClaimedRewardLabels("G1_2", [&](int row) { return row == beira; });
+        assert(NamesAny("Beira of the Rotten (10% Cold Res)", claimed));
+        assert(!NamesAny("The Grelwood", claimed) && !NamesAny("Mud Burrow", claimed));
+        assert(ClaimedRewardLabels("G1_2", [](int) { return false; }).empty());
+        assert(ClaimedRewardLabels("G1_4", [&](int row) { return row == beira; }).empty());
+    }
 
     // The quest log's own story progress, from a real end-of-Act-1 character (the in-game report:
     // The Mad Wolf of Ogham at "Travel East"): the story has left Ogham Manor behind, so the guide

@@ -9,6 +9,7 @@
 #include "PathOverlay.h"
 #include "data/QuestLog.h"
 #include "data/CampaignGuide.h"
+#include "data/CampaignRewards.h"
 #include "data/ExitDestination.h"
 #include "TerrainTexture.h"
 #include "perf/AreaCache.h"
@@ -589,6 +590,7 @@ public:
         int areaLevel = 0;
         bool town = false;      // the area is a town or hideout
         bool usedQuestLog = false;
+        std::vector<std::string_view> claimed;  // reward steps here already taken: their landmarks are hidden
         std::chrono::steady_clock::time_point at{};
         mutable std::string hint;  // "Head to X" / "Take the waypoint to X", set with the path
     } campaign;
@@ -611,6 +613,7 @@ public:
     void UpdateCampaign(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const std::filesystem::path& dir) {
         if (!cfg.CampaignEnabled) {
             campaign.step = -1;
+            campaign.claimed.clear();
             return;
         }
         const auto now = std::chrono::steady_clock::now();
@@ -633,6 +636,11 @@ public:
             if (code == campaign.area) return true;
             return campaign.usedQuestLog && Entered(code);
         });
+        campaign.claimed.clear();
+        if (campaign.usedQuestLog)
+            campaign.claimed = RadarCampaign::ClaimedRewardLabels(campaign.area, [&](int row) {
+                return questLog.Has(static_cast<uint32_t>(row));
+            });
         if (campaign.usedQuestLog)  // steps the quest flags mark done (bosses, rewards, end-of-act talks)
             changed |= RadarCampaign::TickFlagged(p, [&](int row) { return questLog.Has(static_cast<uint32_t>(row)); });
         if (campaign.usedQuestLog) {  // the areas the main story has moved on from
@@ -1036,6 +1044,11 @@ public:
             if (cache.NeedsEntityRebuild(snap))
                 cache.RebuildEntitiesOnly(ctx, snap, cfg, targets, icons);
         }
+        // A landmark whose reward this character has taken (Beira's resistance) is not drawn or pathed to.
+        if (!campaign.claimed.empty())
+            cache.pois.pois.erase(std::remove_if(cache.pois.pois.begin(), cache.pois.pois.end(),
+                                                 [&](const auto& p) { return RadarCampaign::NamesAny(p.name, campaign.claimed); }),
+                                  cache.pois.pois.end());
         // The harvest route reads the deposits the entity rebuild just found. Empty = no route.
         std::vector<RadarPath::Deposit> deposits;
         if (cfg.EnablePathFinder && cfg.WispRoute)

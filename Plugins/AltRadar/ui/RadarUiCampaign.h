@@ -292,7 +292,8 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
             ImGui::PushID(static_cast<int>(i));
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            const bool passed = RadarCampaign::PassedByArea(p, i);
+            const bool skipped = RadarCampaign::Skipped(p, i);
+            const bool passed = RadarCampaign::PassedByArea(p, i) && !skipped && !RadarCampaign::IsTicked(p, step.id);
             bool done = RadarCampaign::Done(p, i);
             ImGui::BeginDisabled(passed);
             if (ImGui::Checkbox("##done", &done)) {
@@ -316,6 +317,10 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
                 }
             }
             else if (done) ImGui::TextDisabled("%s", step.text);
+            else if (skipped) {
+                ImGui::TextColored(color, ICON_FA_FORWARD " %s", step.text);
+                Tip("Skipped: optional, and you have moved on past it. It stays here to come back to; tick it once done.");
+            }
             else ImGui::TextColored(color, "%s", step.text);
             ImGui::PopTextWrapPos();
             if (*step.rewards || *step.guidance) {
@@ -328,6 +333,7 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
             const auto* area = RadarCampaign::FindArea(step.area);
             ImGui::PushTextWrapPos(0.f);
             ImGui::TextDisabled("%s", area ? area->name : step.area);
+            if (skipped) ImGui::TextColored(PluginUi::Colors().Warning, "Skipped");
             ImGui::PopTextWrapPos();
             ImGui::PopID();
         }

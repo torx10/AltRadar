@@ -147,9 +147,8 @@ inline bool TickFlagged(Progress& p, const std::function<bool(int row)>& isSet) 
     return changed;
 }
 
-// Done by an area entered further on (forward only), as opposed to a tick.
-// shortcut: a side step behind the area you are in counts as done whether or not you did it (as in
-// other levelling guides); tell them apart once the quest log's own completion list is readable.
+// Behind an area entered further on (forward only). A main-story step there is done; a side step
+// there was skipped (Skipped) unless something marks it done.
 inline bool PassedByArea(const Progress& p, size_t i) {
     const Step& s = kSteps[i];
     if (!*s.branch) return static_cast<int>(i) < p.reached;
@@ -165,7 +164,15 @@ inline bool WaypointReached(const Progress& p, size_t i) {
 }
 
 inline bool Done(const Progress& p, size_t i) {
-    return PassedByArea(p, i) || IsTicked(p, kSteps[i].id) || WaypointReached(p, i);
+    return (kSteps[i].priority == Priority::Main && PassedByArea(p, i)) || IsTicked(p, kSteps[i].id)
+           || WaypointReached(p, i);
+}
+
+/// A side step the character has moved past without anything marking it done (a tick, its quest
+/// flag, its boss seen dead): left open in the list to come back to, but not where the guide sends
+/// them next.
+inline bool Skipped(const Progress& p, size_t i) {
+    return kSteps[i].priority != Priority::Main && PassedByArea(p, i) && !Done(p, i);
 }
 
 // How many steps the guide walks through: the main story only, also side steps worth a reward,
@@ -202,7 +209,7 @@ inline int Current(const Progress& p, unsigned chapters, int detail, std::string
         pastParts = laterAct(i) && kSteps[i].area == here;
     int first = -1;
     for (size_t i = 0; i < std::size(kSteps); ++i) {
-        if (!Shown(i, chapters, detail) || Done(p, i)) continue;
+        if (!Shown(i, chapters, detail) || Done(p, i) || Skipped(p, i)) continue;
         if (pastParts && *kSteps[i].branch && static_cast<int>(i) < p.reached && kSteps[i].branch != part) continue;
         if (part.empty() || kSteps[i].branch == part) return static_cast<int>(i);
         if (first < 0) first = static_cast<int>(i);
