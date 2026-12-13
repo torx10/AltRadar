@@ -2364,6 +2364,15 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             fighting.push_back(RadarQuest::FlagRow(id));
         const auto stillThere = RadarQuest::AreasLeftBehind(RadarQuest::QuestProgress(fighting));
         assert(std::find(stillThere.begin(), stillThere.end(), "G1_15") == stillThere.end());
+        // The Conquerors league quest (also Quest.Type 0) at "Gather Supplies from within the
+        // Grelwood" after its Clearfell caravan: the story has not left Clearfell, so the guide
+        // keeps Beira and the Mud Burrow (as it once did not).
+        std::vector<uint32_t> league;
+        for (const char* id : {"Visited-G1_2", "ConquerorsG1_2PrisonCartSeen", "ConquerorsG1_2GuardsKilled",
+                               "ConquerorsG1_2CaravanOpened", "ConquerorsVarekRescued"})
+            league.push_back(RadarQuest::FlagRow(id));
+        const auto leagueLeft = RadarQuest::AreasLeftBehind(RadarQuest::QuestProgress(league));
+        assert(std::find(leagueLeft.begin(), leagueLeft.end(), "G1_2") == leagueLeft.end());
         // And the flags that mark steps done finish the act: the end-of-act talks are behind this
         // character (the game says "Travel East"), so the guide is at Act 2.
         auto inReport = [&](int row) { return std::binary_search(report.begin(), report.end(), static_cast<uint32_t>(row)); };

@@ -74,7 +74,7 @@ def main(src, dst):
         '    const char* id;',
         '    const char* name;',
         '    int act;',
-        '    bool main;  // the main story (Quest.Type 0)',
+        '    bool main;  // the main story (Quest.Type 0, in the story\'s quest group)',
         '};',
         '',
         '// One QuestStates row: present / missing index kFlagRefs.',
@@ -94,7 +94,12 @@ def main(src, dst):
     ]
     out += [f'    {cstr(r["Id"])},' for r in flags]
     out += ['};', '', f'inline constexpr Quest kQuests[{len(quests)}] = {{']
-    out += [f'    {{{cstr(q["Id"])}, {cstr(q["Name"])}, {int(q["Act"] or 0)}, {"true" if q["Type"] == "0" else "false"}}},'
+    # League quests (Conquerors, Expedition) are Type 0 too, with map pins in campaign areas. The
+    # unnamed i32 at byte 65 groups quests (1.0: 58 the story and its side quests, 57 Conquerors,
+    # 54 Expedition, 52 Abyss); the story is the group of TheMiller, the first quest.
+    story_group = next(q['i32_65'] for q in quests if q['Id'] == 'TheMiller')
+    main = lambda q: q['Type'] == '0' and q['i32_65'] == story_group
+    out += [f'    {{{cstr(q["Id"])}, {cstr(q["Name"])}, {int(q["Act"] or 0)}, {"true" if main(q) else "false"}}},'
             for q in quests]
     out += ['};', '', f'inline constexpr uint16_t kFlagRefs[{len(refs)}] = {{']
     out += ['    ' + ', '.join(str(x) for x in refs[i:i + 20]) + ',' for i in range(0, len(refs), 20)]
