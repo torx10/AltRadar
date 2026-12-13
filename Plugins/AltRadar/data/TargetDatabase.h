@@ -13,8 +13,10 @@
 #include <algorithm>
 #include <string_view>
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -165,15 +167,54 @@ public:
         return true;
     }
 
+    // FNV-1a 64 of every acts.json a release has written, line ends stripped of '\r'. Edits to
+    // landmarks live in user.json and the overrides, so a file still equal to one of these was
+    // never touched by hand and is replaced by the current list; a hand-edited one is kept (and
+    // only gains whole new areas, LoadBuiltInAreasMissingFrom). Add the new hash whenever the
+    // list changes (the self-test checks the current one is here).
+    // The 2026-12-13 list takes landmarks and names from GameHelper2's
+    // Plugins/Radar/important_tgt_files.txt (Gordin/GameHelper2 ce40c41): no licence (THIRD_PARTY.md).
+    static constexpr uint64_t kShippedActsHashes[] = {
+        0x3f31ce6da066e712ull,  // to 2026-12-12: Acts 1-4, Interludes, endgame
+        0x8a39c09ee0685127ull,  // 2026-12-12: Acts 5 and 6
+        0x8a87a7ae04601629ull,  // 2026-12-13: GameHelper2's landmarks merged in
+    };
+
+    static uint64_t ActsTextHash(std::string_view text) {
+        uint64_t h = 0xcbf29ce484222325ull;
+        for (const char c : text) {
+            if (c == '\r') continue;
+            h = (h ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
+        }
+        return h;
+    }
+
+    // Replaces an acts.json a release wrote and nobody edited with the current built-in list.
+    static void RefreshUneditedActs(const std::filesystem::path& path, std::string_view builtIn,
+                                    const uint64_t* shipped = kShippedActsHashes,
+                                    size_t shippedCount = std::size(kShippedActsHashes)) {
+        std::string onDisk;
+        if (!ReadJsonFileText(path, onDisk)) return;
+        const uint64_t have = ActsTextHash(onDisk);
+        if (have == ActsTextHash(builtIn) || std::find(shipped, shipped + shippedCount, have) == shipped + shippedCount)
+            return;
+        if (WriteFileAtomic(path, builtIn))
+            RadarLog::Instance().Info("Updated acts.json to the new built-in landmarks: " + path.string());
+        else
+            RadarLog::Instance().Warn("Failed to update acts.json: " + path.string());
+    }
+
     static DefaultFileGenerationResult EnsureEmbeddedDefaultsWritten(const std::filesystem::path& pluginDir) {
         DefaultFileGenerationResult result;
         result.targetDir = TargetConfigDir(pluginDir);
         std::string actsJson;
         std::string endgameJson;
         std::string ignoreJson;
-        if (DecodeBase64(EmbeddedTargets::kActsJsonBase64, actsJson))
+        if (DecodeBase64(EmbeddedTargets::kActsJsonBase64, actsJson)) {
+            RefreshUneditedActs(result.targetDir / "acts.json", actsJson);
             WriteEmbeddedFileIfMissing(result.targetDir / "acts.json", actsJson,
                                        "acts.json", &result.actsGenerated);
+        }
         else
             RadarLog::Instance().Warn("Failed to decode embedded acts.json defaults");
         if (DecodeBase64(EmbeddedTargets::kEndgameJsonBase64, endgameJson))

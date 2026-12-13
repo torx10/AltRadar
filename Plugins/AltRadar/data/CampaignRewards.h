@@ -101,6 +101,7 @@ inline constexpr LandmarkName kLandmarkNames[] = {
     {"act1.grelwood.open-cauldron-hut", "G1_4", "Areagne's Hut"},
     {"act1.grelwood.defeat-gerung", "G1_4", "The Moving Bramble"},
     {"act1.grim-tangle.defeat-ervig", "G1_6", "Den of the Druid"},
+    {"act1.cemetery.open-ancient-ruins", "G1_7", "Knight's Grave"},
     {"act1.freythorn.defeat-king-in-mists", "G1_11", "Freythorn"},
     {"act2.traitor-s-passage.opt-kill-balbala-the-traitor-djinn-barya-uncut-skill-gem-lv6", "G2_2", "Prison of the Disgraced"},
     {"act2.the-spires-of-deshar.interact-with-sisters-of-garukhan-shrine-10-lightning-res", "G2_9_2", "Sisters of Garukhan"},

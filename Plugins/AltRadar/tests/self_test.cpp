@@ -660,7 +660,26 @@ static void TestBuiltInAreasFillGaps(const fs::path& pluginDir) {
     auto has = [](const std::vector<std::string>& v, const char* n) { return std::find(v.begin(), v.end(), n) != v.end(); };
     assert(has(names("G1_1"), "Mine") && !has(names("G1_1"), "Encampment"));
     assert(has(names("G5_1"), "The Hideaway") && has(names("G5_1"), "Odyg, the Watch Sergeant"));
-    assert(has(names("G6_6_2"), "The Beast"));
+    assert(has(names("G6_6_2"), "The Beast (Phase 2)"));
+}
+
+// An acts.json a release wrote is replaced by the current list; one edited by hand is kept. The
+// current list is among the shipped ones, so the next change to it has to add its own hash.
+static void TestUneditedActsRefreshed(const fs::path& pluginDir) {
+    std::string builtIn;
+    assert(TargetDatabase::DecodeBase64(RadarData::EmbeddedTargets::kActsJsonBase64, builtIn));
+    const uint64_t* first = TargetDatabase::kShippedActsHashes;
+    const uint64_t* last = first + std::size(TargetDatabase::kShippedActsHashes);
+    assert(std::find(first, last, TargetDatabase::ActsTextHash(builtIn)) != last);
+    const fs::path acts = pluginDir / "acts.json";
+    const std::string old = "{\r\n    \"G1_1\": []\r\n}";
+    const uint64_t shipped[] = {TargetDatabase::ActsTextHash("{\n    \"G1_1\": []\n}")};
+    WriteRaw(acts, old);
+    TargetDatabase::RefreshUneditedActs(acts, "{}", shipped, 1);
+    assert(ReadAll(acts) == "{}");
+    WriteRaw(acts, "{ \"G1_1\": [] }");
+    TargetDatabase::RefreshUneditedActs(acts, "{}", shipped, 1);
+    assert(ReadAll(acts) == "{ \"G1_1\": [] }");
 }
 
 // A user landmark saved for all areas shows everywhere and survives saving twice.
@@ -2831,6 +2850,7 @@ int main() {
     TestIgnoreList(dir / "plugin7");
     TestGlobalUserLandmark(dir / "plugin8");
     TestBuiltInAreasFillGaps(dir / "plugin19");
+    TestUneditedActsRefreshed(dir / "plugin20");
     TestWispKinds();
     TestAzmeriSpirits();
     TestPathField();
