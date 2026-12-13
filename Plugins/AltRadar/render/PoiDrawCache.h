@@ -121,8 +121,8 @@ struct PoiDrawCache {
                            [](const RadarData::CompiledPattern& p) { return !p.minimapIcon.empty(); });
     }
 
-    // Sleeping (far, not updated) entities only count for entity: and minimap: landmarks, which
-    // the sleeping scan is turned on for; everything else stays live-only.
+    // Sleeping (far, not updated) entities, read only for far wisp deposits, count only for
+    // entity: and minimap: landmarks; everything else stays live-only.
     static bool EntityMatches(const RadarData::CompiledPattern& pat, const RadarData::CompiledCandidate& cand,
                               const PluginSDK::Entity& e, std::string_view iconId) {
         if (e.IsSleeping && !pat.entityOnly) return false;
