@@ -2412,6 +2412,17 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             if (kSteps[i].area == std::string_view("G6_2") && kSteps[i].kind == Kind::Npc) Tick(talk, kSteps[i].id);
         assert(!NamesAny("Asala, the Divine Sekhema", FinishedLandmarkNames("G6_2", talk, {})));
         for (const auto& n : kLandmarkNames) assert(idx(n.step) >= 0);
+        // Paths that go away by themselves (a flag, a boss, a waypoint, the way on) are drawn; the
+        // rest only on request.
+        assert(LandmarkPathEnds("G1_4", "Areagne's Hut (Support Gem Level 1 and Flasks)"));
+        assert(LandmarkPathEnds("G1_4", "The Moving Bramble (Skill Gem Level 2)"));
+        assert(LandmarkPathEnds("G1_4", "The Grim Tangle") && LandmarkPathEnds("G1_4", "The Red Vale"));
+        assert(LandmarkPathEnds("G1_4", "The Corpse Tree (waypoint)"));
+        assert(LandmarkPathEnds("G1_2", "Beira of the Rotten (10% Cold Res)"));
+        assert(!LandmarkPathEnds("G1_13_1", "Crop Circle (Skill Gem Level 4)"));
+        assert(!LandmarkPathEnds("G1_14", "Gallows (Support Gem Level 1)"));
+        assert(!LandmarkPathEnds("G1_13_2", "Renly's Tools (Salvaging Bench)"));
+        assert(!LandmarkPathEnds("P1_4", "Woven (+2 Skills)"));
     }
 
     // The quest log's own story progress, from a real end-of-Act-1 character (the in-game report:

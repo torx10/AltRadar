@@ -23,6 +23,10 @@ inline void DrawPathsTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay&
             const LabelColumn col({"Hide within"});
             SliderIntRow(col, "Hide within", "##pathHideWithin", &cfg.PathHideWithin, 0, 100,
                          cfg.PathHideWithin == 0 ? "never" : "%d cells", "Stop drawing a path once you are this close to its target.");
+            Check("Paths to every landmark", "pathUntracked", &cfg.PathUntrackedLandmarks,
+                  "Off: landmark paths go only to bosses, rewards and waypoints the radar sees you finish\n"
+                  "(and then go away), and to the ways into the next areas. On: also to every other landmark\n"
+                  "with Draw Path ticked (Crop Circle, the Gallows, Interlude rewards, landmarks you added).");
             Check("Paths to every exit", "pathExits", &cfg.PathToExits,
                   "A path to each exit of the area the radar can see, labelled with where it leads\n"
                   "(\"To: The Grelwood\"; \"Exit\" when that is not a campaign area).");

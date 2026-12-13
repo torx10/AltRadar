@@ -876,12 +876,26 @@ public:
     // What PathFinder draws a way to: POIs marked Draw Path (landmarks, room targets), the nearest
     // entity of each marker rule with Path ticked, and, with
     // RuneShapePathToBest, the unfinished Runeshape(s) with the best weight (ties each get one).
+    // LandmarkPathEnds by landmark name, for the area it was worked out in.
+    mutable std::unordered_map<std::string, bool> pathEnds;
+    mutable std::string pathEndsArea;
+
     std::vector<PathTargetSpec> CollectPathTargets(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) const {
         std::vector<PathTargetSpec> out;
         if (!cfg.EnablePathFinder) return out;
         std::unordered_map<std::string, int> seen;  // key: name + which one of that name
+        const std::string area = ctx ? ctx->Game.GetAreaId() : std::string{};
+        if (area != pathEndsArea) {
+            pathEndsArea = area;
+            pathEnds.clear();
+        }
         for (const auto& p : cache.pois.pois) {
             if (!p.drawPath) continue;
+            if (!cfg.PathUntrackedLandmarks) {
+                auto [it, added] = pathEnds.try_emplace(p.name, false);
+                if (added) it->second = RadarCampaign::LandmarkPathEnds(area, p.name);
+                if (!it->second) continue;
+            }
             const uint64_t key = std::hash<std::string>{}(p.name) * 31u + static_cast<uint64_t>(seen[p.name]++);
             out.push_back({key, p.gridX, p.gridY, p.markerColor.ToImU32(), p.name});
         }

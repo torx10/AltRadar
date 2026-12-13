@@ -129,6 +129,30 @@ inline std::vector<std::string_view> FinishedLandmarkNames(std::string_view area
     return out;
 }
 
+/// Whether a path to landmark `name` in `area` goes away by itself once there: its step has a quest
+/// flag, a boss to see dead or a reward the quest flags record (FinishedLandmarkNames), it is a
+/// waypoint (unlocked by standing at it), or it is the way into another area. Paths to the
+/// rest stay until switched off, so they are only drawn on request (RadarConfig::PathUntrackedLandmarks).
+// shortcut: landmarks added by hand count too and get no path until that option is on; tell the
+// built-in ones apart (EmbeddedTargets.h) if that gets in the way.
+inline bool LandmarkPathEnds(std::string_view area, std::string_view name) {
+    std::string lower(name);
+    for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (lower.find("waypoint") != std::string::npos) return true;
+    for (const auto& s : kSteps) {
+        if (area != s.area || (s.kind != Kind::Boss && s.kind != Kind::QuestObject && s.kind != Kind::NonSpatial)) continue;
+        const bool tracked = s.doneFlags[0] >= 0 || s.doneFlags[1] >= 0 || s.rewardFlag >= 0 || s.missedFlag >= 0 || s.bossDefeated;
+        if (!tracked) continue;
+        if (*s.label && NameMatch(name, s.label) > 0) return true;
+        for (const auto& n : kLandmarkNames)
+            if (n.step == s.id && n.area == area && NameMatch(name, n.name) > 0) return true;
+    }
+    // Any campaign area, not only the linked ones: the area links miss some exits (The Azak Bog).
+    for (const auto& a : kAreas)
+        if (a.code != area && NameMatch(name, a.name) > 0) return true;
+    return false;
+}
+
 /// Whether landmark `name` names one of `labels` (FinishedLandmarkNames).
 inline bool NamesAny(std::string_view name, const std::vector<std::string_view>& labels) {
     for (const auto label : labels)

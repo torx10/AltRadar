@@ -81,6 +81,7 @@ struct RadarConfig {
     int   PathGroundRange = 250;       // cells of each path drawn on the ground
     bool  PathBeacons = true;          // a light pillar on each target in view (ground paths)
     bool  PathToExits = false;         // a path to every exit of the area, labelled with where it leads
+    bool  PathUntrackedLandmarks = false;  // also path landmarks nothing marks done (LandmarkPathEnds)
     // Ground paths hide while a visible UI element whose control name starts with one of these
     // (comma-separated) covers 40%+ of the screen. visual_pin_layout is the waypoint map's pin layer
     // (inside map_control), from a capture in game; map_control itself is not used, as it may also
@@ -204,6 +205,7 @@ struct RadarConfig {
         PathGroundRange = std::clamp(j.value("PathGroundRange", PathGroundRange), 60, 500);
         PathBeacons = j.value("PathBeacons", PathBeacons);
         PathToExits = j.value("PathToExits", PathToExits);
+        PathUntrackedLandmarks = j.value("PathUntrackedLandmarks", PathUntrackedLandmarks);
         PathHidePanels = j.value("PathHidePanels", PathHidePanels);
         if (PathHidePanels == "world,waypoint,atlas") PathHidePanels = "visual_pin_layout";  // the old guess
         RadarHidePanels = j.value("RadarHidePanels", RadarHidePanels);
@@ -332,6 +334,7 @@ struct RadarConfig {
         j["PathGroundRange"] = PathGroundRange;
         j["PathBeacons"] = PathBeacons;
         j["PathToExits"] = PathToExits;
+        j["PathUntrackedLandmarks"] = PathUntrackedLandmarks;
         j["PathHidePanels"] = PathHidePanels;
         j["RadarHidePanels"] = RadarHidePanels;
         j["CampaignPanelLocked"] = CampaignPanelLocked;
