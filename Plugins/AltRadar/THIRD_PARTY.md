@@ -35,6 +35,8 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | [poe-tool-dev/dat-schema](https://github.com/poe-tool-dev/dat-schema) | MIT | The tables' column layout, read by the exporter | `scripts/export_game_data.mjs` |
 | PoE2 1.0 game tables (`Quest`, `QuestStates`, `QuestFlags`, `WorldAreas`, `NPCs`, `MapPins`, `PassiveSkillQuestStaticRewards`, `PassiveSkills`, `Stats`), exported by `scripts/export_game_data.mjs` | Game data © Grinding Gear Games | Since 1.0 in place of repoe-fork/dat-export's copies; Acts 5-6 are built from the quest objectives, and permanent rewards are the game's bonus passives | `data/QuestData.h`, `data/CampaignData.h` |
 | [POEFixer/FixerWiki](https://github.com/POEFixer/FixerWiki) | No licence file | Feature reference for the official Radar | — |
+| [yokkenUA/RunecraftHelper](https://github.com/yokkenUA/RunecraftHelper) | No licence file | Facts only, no code: the Expedition explosive placement reach and blast radius (108/37 Grand, 90/30 normal), how the map's percentage mods scale them, the Grand test, and where the explosive controller sits in ServerData with the fields that identify it (charge total, placed list). The chain planner is our own | `data/Expedition.h`, `render/ExpeditionOverlay.h` |
+| [immo0815/immo-poe](https://github.com/immo0815/immo-poe) | MIT | The Expedition detonator's state machine: state 0 turns to 1 once it is pressed | `render/ExpeditionOverlay.h` |
 
 ## Other campaign and quest projects (not used)
 
@@ -49,3 +51,9 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | [ktu0216/poe2-saegida](https://github.com/ktu0216/poe2-saegida) | MIT | Campaign guide overlay from the game log |
 | [ArtemNA/poe2-location-tracker](https://github.com/ArtemNA/poe2-location-tracker) | MIT | Zone knowledge base: routes, bosses |
 | [guilhermesoaresdata-cpu/EasyExile](https://github.com/guilhermesoaresdata-cpu/EasyExile) | No licence file | Campaign route over 65 zones and 190 steps |
+
+## Expedition planners (not used)
+
+| Source | Licence | What it has |
+|---|---|---|
+| [FurkanCodes/POE2Radar](https://github.com/FurkanCodes/POE2Radar) Expedition planner | GPL-3.0 (a port of a RunecraftHelper fork) | A chain planner with tests; not copied, since its licence would carry over to AltRadar |

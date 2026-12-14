@@ -43,6 +43,8 @@
 #include "data/UiPanels.h"
 #include "data/Presets.h"
 #include "data/Debounce.h"
+#include "data/Expedition.h"
+#include "data/ExpeditionPlan.h"
 
 #include <cassert>
 #include <cstdio>
@@ -281,6 +283,161 @@ static void TestPathDismissals() {
     assert(d.Hidden(2, 50.f, 50.f));
     d.Reset();
     assert(!d.Hidden(1, 100.f, 100.f) && !d.Hidden(2, 50.f, 50.f));
+}
+
+static void TestExpeditionData() {
+    using namespace RadarExpedition;
+    assert(KindOf("Metadata/MiscellaneousObjects/Expedition/ExpeditionDetonator") == Kind::Detonator);
+    assert(KindOf("Metadata/MiscellaneousObjects/Expedition/ExpeditionExplosive@2") == Kind::Explosive);
+    assert(KindOf("Metadata/MiscellaneousObjects/Expedition/ExpeditionMarker") == Kind::Marker);
+    assert(KindOf("Metadata/MiscellaneousObjects/Expedition/ExpeditionRelic") == Kind::Remnant);
+    assert(KindOf("Metadata/MiscellaneousObjects/Expedition2/Expedition2Encounter") == Kind::Monolith);
+    assert(KindOf("Metadata/MiscellaneousObjects/Expedition/ExpeditionMarkerPole") == Kind::None);
+    assert(KindOf("Metadata/Chests/LeaguesExpedition/Chest") == Kind::None);
+    assert(RewardOf("RewardChestCurrencyRare") == kCurrencyRare && RewardOf("RewardChestCurrency") == kCurrency);
+    assert(RewardOf("RewardChestWeapons") == kGear && RewardOf("RewardChestBreach") == kOther && RewardOf("") == kOther);
+    assert(ModLabel("ExpeditionRelicDownsideMonsterLife2") == "Downside: Monster Life");
+    assert(ModLabel("ExpeditionRelicUpsideItemQuantityChest") == "Upside: Item Quantity Chest");
+    assert(IsDownside("ExpeditionRelicDownsideMonsterLife2") && !IsDownside("ExpeditionRelicUpsideX"));
+
+    AreaMods m;
+    m.Add("map_expedition_maximum_placement_distance_+%", 20);
+    m.Add("map_expedition_explosion_radius_+%", 50);
+    m.Add("map_some_other_stat", 99);
+    const Physics normal = PhysicsFor(false, m), grand = PhysicsFor(true, AreaMods{});
+    assert(std::fabs(normal.reach - 108.f) < 0.01f && std::fabs(normal.radius - 45.f) < 0.01f);
+    assert(grand.reach == 108.f && grand.radius == 37.f);
+    assert(EstimatedCharges(AreaMods{}) == 5);
+    m.Add("map_expedition_explosives_+%", 40);
+    assert(EstimatedCharges(m) == 7);
+    m.Add("map_expedition_is_logbook_area", 1);
+    assert(EstimatedCharges(m) == 28);
+    m.Add("map_expedition_only_one_explosive", 1);
+    assert(EstimatedCharges(m) == 1);
+
+    // The controller: found by its proof in a window of ServerData, wherever its slot moved to.
+    std::map<uintptr_t, uint8_t> mem;
+    auto put = [&](uintptr_t a, uint64_t v, size_t n) { for (size_t i = 0; i < n; ++i) mem[a + i] = static_cast<uint8_t>(v >> (8 * i)); };
+    const ReadFn read = [&](uintptr_t a, void* out, size_t n) {
+        auto* o = static_cast<uint8_t*>(out);
+        for (size_t i = 0; i < n; ++i) o[i] = mem.count(a + i) ? mem[a + i] : 0;
+        return true;
+    };
+    const uintptr_t sd = 0x100000, ctl = 0x200000, state = 0x300000, pts = 0x400000;
+    uint32_t slot = 0;
+    assert(!ReadCharges(read, sd, slot).known);
+    put(sd + 0x2730, ctl, 8);
+    put(ctl + 0x30, 0x33, 4);
+    put(ctl + 0x48, sd + 8, 8);  // points at another ServerData: not ours
+    assert(!ReadCharges(read, sd, slot).known);
+    put(ctl + 0x48, sd, 8);
+    put(ctl + 0x1E0, state, 8);
+    put(state, 0x7FF600001000ull, 8);  // vtable
+    put(state + 0x68, 15, 1);
+    Charges c = ReadCharges(read, sd, slot);
+    assert(c.known && c.total == 15 && c.placed.empty() && slot == 0x2730);
+    put(state + 0x40, pts, 8);
+    put(state + 0x48, pts + 16, 8);
+    put(pts, 1113, 4); put(pts + 4, 666, 4); put(pts + 8, 1098, 4); put(pts + 12, 711, 4);
+    c = ReadCharges(read, sd, slot);
+    assert(c.known && c.placed.size() == 2 && c.placed[1] == std::make_pair(1098, 711));
+    put(state + 0x68, 0, 1);  // a total out of 1..64 is not believed
+    assert(!ReadCharges(read, sd, slot).known);
+}
+
+// The length of a walk, as the game measures it (straight steps 1, diagonal 1.414).
+static float WalkLength(const std::vector<RadarPath::Cell>& walk) {
+    float len = 0.f;
+    for (size_t i = 0; i + 1 < walk.size(); ++i)
+        len += (walk[i].x != walk[i + 1].x && walk[i].y != walk[i + 1].y) ? 1.4f : 1.f;
+    return len;
+}
+
+static void TestExpeditionPlan() {
+    using namespace RadarExpedition;
+    using RadarPath::Cell;
+    using RadarPath::Grid;
+    auto open = [](int w, int h) {
+        Grid g;
+        g.width = w;
+        g.height = h;
+        g.cells.assign(static_cast<size_t>(w) * h, 5);
+        g.maxValue = 5;
+        return g;
+    };
+    auto checkChain = [](const PlanInput& in, const Plan& p) {
+        for (const auto& s : p.steps) {
+            assert(!s.walk.empty() && WalkLength(s.walk) <= in.reach);
+            for (const auto& t : in.targets)
+                if (t.avoid) assert(!Within(s.at, t.cell, in.radius));
+        }
+        for (size_t i = 0; i < p.steps.size(); ++i) {
+            const Cell from = i == 0 ? (in.placed.empty() ? in.detonator : in.placed.back()) : p.steps[i - 1].at;
+            assert(p.steps[i].walk.front() == from && p.steps[i].walk.back() == p.steps[i].at);
+        }
+    };
+    auto captured = [](const Plan& p, uint32_t id) {
+        for (const auto& s : p.steps)
+            if (std::find(s.captures.begin(), s.captures.end(), id) != s.captures.end()) return true;
+        return false;
+    };
+
+    // Two groups along a corridor: the chain takes the near one, then walks on to the far one.
+    const Grid g = open(400, 60);
+    PlanInput in;
+    in.detonator = {5, 30};
+    in.charges = 3;
+    in.targets = {{1, {60, 30}, 10.f}, {2, {66, 34}, 5.f}, {3, {170, 30}, 10.f}, {4, {20, 58}, 0.f}};
+    Plan p = PlanCharges(g, in);
+    checkChain(in, p);
+    assert(captured(p, 1) && captured(p, 2) && captured(p, 3) && !captured(p, 4));
+    assert(std::fabs(p.value - 25.f) < 0.01f);
+    assert(p.unused >= 0 && p.steps.size() + p.unused <= 3);
+
+    // A rich group out of reach is worth a bridge over a little value nearby.
+    in.targets = {{1, {30, 50}, 1.f}, {2, {250, 30}, 50.f}, {3, {255, 32}, 50.f}};
+    in.charges = 3;
+    p = PlanCharges(g, in);
+    checkChain(in, p);
+    assert(captured(p, 2) && captured(p, 3));
+    // With one charge it is out of reach: take what is near.
+    in.charges = 1;
+    p = PlanCharges(g, in);
+    assert(p.steps.size() == 1 && captured(p, 1) && !captured(p, 2));
+
+    // No blast reaches a remnant to avoid, even when the value sits right by it.
+    in.charges = 4;
+    in.targets = {{1, {70, 30}, 10.f}, {9, {40, 30}, 0.f, true}};
+    p = PlanCharges(g, in);
+    checkChain(in, p);
+    assert(captured(p, 1));
+
+    // Charges already down: what they uncover is done, and the chain goes on from the last one.
+    in.targets = {{1, {60, 30}, 10.f}, {3, {170, 30}, 10.f}};
+    in.placed = {{60, 30}};
+    in.charges = 3;
+    p = PlanCharges(g, in);
+    checkChain(in, p);
+    assert(p.covered.size() == 1 && p.covered[0] == 1 && !captured(p, 1) && captured(p, 3));
+    in.placed.clear();
+
+    // Reach is measured along the ground: a wall between makes the target two hops away.
+    Grid walled = open(200, 120);
+    for (int y = 0; y < 110; ++y) walled.cells[static_cast<size_t>(y) * 200 + 40] = 0;
+    in.detonator = {20, 10};
+    in.targets = {{1, {70, 10}, 10.f}};
+    in.charges = 1;
+    p = PlanCharges(walled, in);
+    assert(!captured(p, 1));  // the walk round the wall is ~250 cells: out of one charge's reach
+    in.charges = 4;
+    p = PlanCharges(walled, in);
+    checkChain(in, p);
+    assert(captured(p, 1) && p.steps.size() >= 2);
+
+    // Nothing worth a charge: no plan, every charge unused.
+    in.targets.clear();
+    p = PlanCharges(g, in);
+    assert(p.steps.empty() && p.unused == 4);
 }
 
 static void TestFarChestKeeping() {
@@ -3079,6 +3236,8 @@ int main() {
     TestRiverbankTargets();
     TestPathDismissals();
     TestFarChestKeeping();
+    TestExpeditionData();
+    TestExpeditionPlan();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");

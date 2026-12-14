@@ -254,6 +254,18 @@ public:
             DrawPicker(snap);  // the picker reads sleeping entities itself
             return;
         }
+        if (!m_overlay.memoryRead) {
+            m_overlay.memoryRead = [this](uintptr_t a, void* out, size_t n) { return ctx()->Memory.Read(a, out, n); };
+            m_overlay.serverData = [this]() -> uintptr_t {
+                const auto& q = m_overlay.questLog.Get();  // its offsets once it has proven them, else the defaults
+                const auto o = q.any ? q.offsets : RadarQuest::ChainOffsets{};
+                const uintptr_t area = RadarFar::AreaInstanceAddress(m_overlay.memoryRead,
+                                                                     ctx()->Memory.GetPatternAddress("Game States"), o);
+                uint64_t sd = 0;  // PlayerInfo is inline in AreaInstance; its first qword is ServerData
+                return area && m_overlay.memoryRead(area + o.serverData, &sd, sizeof(sd)) && RadarQuest::PlausiblePtr(sd)
+                           ? static_cast<uintptr_t>(sd) : 0;
+            };
+        }
         UpdateWispArea(snap);
         SetSleepingScan(m_overlay.cfg.ScanFarWisps && m_wispArea);
         UpdateFarScan(snap);
@@ -261,7 +273,9 @@ public:
         auto* context = const_cast<PluginSDK::Context*>(ctx());
         // A window closed from its gear menu turns its setting off: keep that.
         if (RadarUi::DrawWispCounter(context, m_overlay.cfg, m_overlay.cache.entities.wispCounts, snap)
-            | RadarUi::DrawCampaignPanel(m_overlay, context, snap))
+            | RadarUi::DrawCampaignPanel(m_overlay, context, snap)
+            | RadarUi::DrawExpeditionInfo(context, m_overlay.cfg, m_overlay.expedition, snap)
+            | RadarUi::DrawExpeditionRewards(context, m_overlay.cfg, m_overlay.expedition, snap))
             m_overlay.cfg.Save(DirectoryPath());
         RadarUi::RunPanelCapture(const_cast<PluginSDK::Context*>(ctx()), snap);
         RadarUi::RunMemDiffIdle(const_cast<PluginSDK::Context*>(ctx()), m_overlay);
@@ -367,7 +381,10 @@ private:
     void UpdateFarScan(const PluginSDK::Snapshot& snap) {
         auto& scan = m_overlay.farScan;
         const auto& cfg = m_overlay.cfg;
-        const RadarFar::Kinds kinds{cfg.FarEntityScan, cfg.ScanFarWisps && m_wispArea, CampaignFarTargets()};
+        std::string targets = CampaignFarTargets();
+        if (m_overlay.expedition.WantsFarScan())  // every marker and remnant of the dig, not only those near
+            targets += (targets.empty() ? "" : "|") + std::string(RadarExpedition::kFarTerms);
+        const RadarFar::Kinds kinds{cfg.FarEntityScan, cfg.ScanFarWisps && m_wispArea, std::move(targets)};
         if (scan.GetKinds() != kinds) {
             scan.SetKinds(kinds);
             m_farFresh = true;
@@ -464,6 +481,7 @@ private:
             e.Components.Chest = f.chestComponent;
             e.Components.MinimapIcon = f.minimapComponent;
             e.Components.Animated = f.animatedComponent;
+            e.Components.OMP = f.ompComponent;
             switch (f.kind) {
                 case RadarFar::Kind::Chest:
                     e.EntityType = PluginSDK::EntityType::Chest;

@@ -6,6 +6,7 @@
 // distance field from the player and traces a path to every target. Only the newest request is
 // kept, so a moving player never queues up stale work. No game calls happen on the worker.
 
+#include "ExpeditionPlan.h"
 #include "PathField.h"
 #include "WispRoute.h"
 
@@ -41,6 +42,12 @@ struct PathResult {
 struct RouteResult {
     uint64_t gridId = 0;
     Route route;
+};
+
+struct ExpeditionResult {
+    uint64_t gridId = 0;
+    uint64_t inputHash = 0;  // what the plan was made for (ExpeditionOverlay's fingerprint)
+    RadarExpedition::Plan plan;
 };
 
 class RequestGate {
@@ -107,6 +114,7 @@ public:
             m_lastGridId = gridId;
             m_result.reset();  // paths of the old area are meaningless now
             m_route.reset();
+            m_expedition.reset();
         }
         m_wake.notify_all();
     }
@@ -138,9 +146,29 @@ public:
         return m_route;
     }
 
+    // The Expedition charge plan (ExpeditionPlan.h), for the input with this fingerprint.
+    void RequestExpedition(RadarExpedition::PlanInput input, uint64_t inputHash) {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_expeditionRequest = ExpeditionReq{std::move(input), inputHash};
+        }
+        m_wake.notify_all();
+    }
+
+    std::shared_ptr<const ExpeditionResult> LatestExpedition() const {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_expedition;
+    }
+
+    bool ExpeditionPending() const {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_expeditionRequest.has_value() || m_planning;
+    }
+
     bool Busy() const {
         std::lock_guard<std::mutex> lock(m_mutex);
-        return m_working || m_request.has_value() || m_routeRequest.has_value() || m_pendingGrid.has_value();
+        return m_working || m_request.has_value() || m_routeRequest.has_value() || m_pendingGrid.has_value()
+               || m_expeditionRequest.has_value();
     }
 
 private:
@@ -159,6 +187,10 @@ private:
         std::vector<Deposit> deposits;
         int maxStops = 0;
     };
+    struct ExpeditionReq {
+        RadarExpedition::PlanInput input;
+        uint64_t hash = 0;
+    };
 
     void Run() {
         Grid grid;
@@ -168,15 +200,19 @@ private:
             std::optional<PendingGrid> newGrid;
             std::optional<Req> req;
             std::optional<RouteReq> routeReq;
+            std::optional<ExpeditionReq> expeditionReq;
             {
                 std::unique_lock<std::mutex> lock(m_mutex);
                 m_working = false;
-                m_wake.wait(lock, [&] { return m_stop || m_pendingGrid || m_request || m_routeRequest; });
+                m_planning = false;
+                m_wake.wait(lock, [&] { return m_stop || m_pendingGrid || m_request || m_routeRequest || m_expeditionRequest; });
                 if (m_stop) return;
                 newGrid.swap(m_pendingGrid);
                 req.swap(m_request);
                 routeReq.swap(m_routeRequest);
+                expeditionReq.swap(m_expeditionRequest);
                 m_working = true;
+                m_planning = expeditionReq.has_value();
             }
             if (newGrid) {
                 grid = DecodeWalkable(newGrid->packed.data(), newGrid->packed.size(), newGrid->width, newGrid->height);
@@ -184,6 +220,15 @@ private:
             }
             if (grid.width == 0) continue;
             if (routeReq) PlanRouteFor(grid, gridId, *routeReq);
+            if (expeditionReq) {
+                auto result = std::make_shared<ExpeditionResult>();
+                result->gridId = gridId;
+                result->inputHash = expeditionReq->hash;
+                result->plan = RadarExpedition::PlanCharges(grid, expeditionReq->input);
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_planning = false;
+                if (gridId == m_lastGridId) m_expedition = std::move(result);
+            }
             if (!req) continue;
 
             auto result = std::make_shared<PathResult>();
@@ -233,6 +278,9 @@ private:
     std::shared_ptr<const PathResult> m_result;
     std::optional<RouteReq> m_routeRequest;
     std::shared_ptr<const RouteResult> m_route;
+    std::optional<ExpeditionReq> m_expeditionRequest;
+    std::shared_ptr<const ExpeditionResult> m_expedition;
+    bool m_planning = false;
     uint64_t m_lastGridId = 0;  // the grid the UI side set last
     std::thread m_worker;  // last: starts after every other member exists
 };

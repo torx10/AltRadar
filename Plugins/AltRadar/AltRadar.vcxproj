@@ -113,6 +113,8 @@
     <ClInclude Include="data\QuestData.h" />
     <ClInclude Include="data\QuestLog.h" />
     <ClInclude Include="data\FarEntityScan.h" />
+    <ClInclude Include="data\Expedition.h" />
+    <ClInclude Include="data\ExpeditionPlan.h" />
     <ClInclude Include="data\RoomTargets.h" />
     <ClInclude Include="data\TargetOverridesStore.h" />
     <ClInclude Include="data\TextUtil.h" />
@@ -120,6 +122,7 @@
     <ClInclude Include="data\WispRoute.h" />
     <ClInclude Include="perf\PerfTiming.h" />
     <ClInclude Include="render\PathOverlay.h" />
+    <ClInclude Include="render\ExpeditionOverlay.h" />
     <ClInclude Include="data\CampaignRewards.h" />
     <ClInclude Include="data\Hotkeys.h" />
     <ClInclude Include="data\OffsetChecks.h" />

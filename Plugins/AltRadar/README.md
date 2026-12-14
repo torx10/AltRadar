@@ -14,7 +14,7 @@ POE2Fixer disables a plugin whose DrawUI is consistently over 50 ms, so DrawUI d
 - The walkable grid is unpacked once per area. The large map's terrain texture is drawn on a
   background thread and shown when ready, so opening the large map never stalls a frame.
 - Landmark tile locations are read on area load and re-checked every 5 s for new tiles.
-- The PathFinder and the wisp harvest route run on their own worker thread.
+- The PathFinder, the wisp harvest route and the Expedition planner run on their own worker thread.
 - Sleeping entities are read only in the map pickers. Far chests, rares and wisp deposits come from the game's
   far-entity list, read a slice at a time (at most 2 ms a frame), and only when their options are on; so
   does the campaign step's NPC, boss or chest while the guide draws a path, so the path reaches across the area.
@@ -115,6 +115,14 @@ Seven tabs, grouped by what you are doing:
   → RuneShape, which plugins can read the results of but not change) and the **Azmeri wisps**: deposits by kind (Vivid, Primal, Wild, Sacred) sized by deposit,
   far deposits in the Wildwood and Flotsam, a counter window, and the **harvest route** through
   them (weights per kind, 0 leaves a kind out)
+  and the **Expedition planner**: while the detonator is unpressed it reads the charges left
+  (the game's explosive controller, else an estimate from the map's mods), the placement reach
+  and blast radius with the map's mods, and plans a chain of charges over the walkable grid to
+  the chests, monoliths and remnants worth most (a worth per chest type, rune weights for the
+  monoliths, remnants with mods you pick to avoid are kept out of every blast). The plan is drawn
+  on the minimap and large map (numbered charges, blast discs, the walk between them) and the next
+  charges on the ground; an info window shows charges, reach and the plan, and a rewards window
+  lists what the plan uncovers and what it leaves
 - **Valuable drops** (Markers tab) — ground items worth at least an amount you set, in Exalted or
   Divine, priced by POE2Fixer (poe2scout, the league chosen in POE2Fixer) by what the item is, so
   any game language works. A diamond on the minimap and large map, a star at ten times the amount,
@@ -166,7 +174,7 @@ else at its place checked against what the panel is, else a few places away; an 
 (HUD, world view) is never taken for a panel. Diagnostics → Game panels shows how each was found
 and takes extra panel names for one a patch added.
 
-The campaign step and the wisp counter are overlay windows, each with a **Locked** option next to it
+The campaign step, the wisp counter and the two Expedition windows are overlay windows, each with a **Locked** option next to it
 (Campaign tab, Leagues tab). Unlocked, a window has a title bar: drag it where you want it.
 Locked, it stays put with no title bar, and clicks go through it to the game. They first appear on
 the left side, at a share of the screen height so it works on any resolution; POE2Fixer remembers

@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 
@@ -125,6 +127,22 @@ struct RadarConfig {
     bool  WispRoute = false;           // harvest route through the area's wisp deposits
     int   WispRouteStops = 16;
     std::array<float, 4> WispRouteWeights{1.f, 1.f, 1.f, 1.f};  // Vivid, Primal, Wild, Sacred; 0 = skip
+    // The Expedition planner (render/ExpeditionOverlay.h). Values are in chaos, like the host's prices.
+    bool  ExpeditionPlanner = false;
+    bool  ExpeditionInfo = true;            // charges, reach and plan window
+    bool  ExpeditionInfoLocked = false;
+    bool  ExpeditionRewards = false;        // the rewards list window
+    bool  ExpeditionRewardsLocked = false;
+    bool  ExpeditionRewardsAll = false;     // every reward seen in the area, not only this encounter's
+    bool  ExpeditionOnGround = true;        // the next planned charges on the ground
+    // By RadarExpedition::Reward: rare currency, currency, uniques, runes, gems, armour and weapons, other.
+    std::array<float, 7> ExpeditionRewardValues{40.f, 15.f, 8.f, 5.f, 3.f, 2.f, 1.f};
+    float ExpeditionRuneWeightValue = 1.f;  // a Runeshape's rune weight point, in chaos
+    float ExpeditionRemnantValue = 0.f;     // a remnant without an avoided mod
+    float ExpeditionMinValue = 0.f;         // targets worth less are left out
+    std::vector<std::string> ExpeditionAvoidMods;  // remnant mod ids no blast may set off
+    ImVec4 ExpeditionPlanColor{1.f, 150.f / 255.f, 40.f / 255.f, 1.f};
+    ImVec4 ExpeditionBlastColor{1.f, 220.f / 255.f, 90.f / 255.f, 1.f};
     bool  ShowImportantPOI = true;
     bool  DrawPoiIcons = false;
     bool  EnablePOIBackground = true;
@@ -258,6 +276,28 @@ struct RadarConfig {
                 if (j["WispRouteWeights"][i].is_number())
                     WispRouteWeights[i] = std::clamp(j["WispRouteWeights"][i].get<float>(), 0.f, 5.f);
         PathMulticolor = j.value("PathMulticolor", PathMulticolor);
+        ExpeditionPlanner = j.value("ExpeditionPlanner", ExpeditionPlanner);
+        ExpeditionInfo = j.value("ExpeditionInfo", ExpeditionInfo);
+        ExpeditionInfoLocked = j.value("ExpeditionInfoLocked", ExpeditionInfoLocked);
+        ExpeditionRewards = j.value("ExpeditionRewards", ExpeditionRewards);
+        ExpeditionRewardsLocked = j.value("ExpeditionRewardsLocked", ExpeditionRewardsLocked);
+        ExpeditionRewardsAll = j.value("ExpeditionRewardsAll", ExpeditionRewardsAll);
+        ExpeditionOnGround = j.value("ExpeditionOnGround", ExpeditionOnGround);
+        if (j.contains("ExpeditionRewardValues") && j["ExpeditionRewardValues"].is_array()
+            && j["ExpeditionRewardValues"].size() == ExpeditionRewardValues.size())
+            for (size_t i = 0; i < ExpeditionRewardValues.size(); ++i)
+                if (j["ExpeditionRewardValues"][i].is_number())
+                    ExpeditionRewardValues[i] = std::clamp(j["ExpeditionRewardValues"][i].get<float>(), 0.f, 10000.f);
+        ExpeditionRuneWeightValue = std::clamp(j.value("ExpeditionRuneWeightValue", ExpeditionRuneWeightValue), 0.f, 1000.f);
+        ExpeditionRemnantValue = std::clamp(j.value("ExpeditionRemnantValue", ExpeditionRemnantValue), 0.f, 10000.f);
+        ExpeditionMinValue = std::clamp(j.value("ExpeditionMinValue", ExpeditionMinValue), 0.f, 10000.f);
+        if (j.contains("ExpeditionAvoidMods") && j["ExpeditionAvoidMods"].is_array()) {
+            ExpeditionAvoidMods.clear();
+            for (const auto& m : j["ExpeditionAvoidMods"])
+                if (m.is_string()) ExpeditionAvoidMods.push_back(m.get<std::string>());
+        }
+        readColor("ExpeditionPlanColor", ExpeditionPlanColor);
+        readColor("ExpeditionBlastColor", ExpeditionBlastColor);
         ShowImportantPOI = j.value("ShowImportantPOI", ShowImportantPOI);
         DrawPoiIcons = j.value("DrawPoiIcons", DrawPoiIcons);
         EnablePOIBackground = j.value("EnablePOIBackground", EnablePOIBackground);
@@ -373,6 +413,20 @@ struct RadarConfig {
         j["WispRouteStops"] = WispRouteStops;
         j["WispRouteWeights"] = WispRouteWeights;
         j["PathMulticolor"] = PathMulticolor;
+        j["ExpeditionPlanner"] = ExpeditionPlanner;
+        j["ExpeditionInfo"] = ExpeditionInfo;
+        j["ExpeditionInfoLocked"] = ExpeditionInfoLocked;
+        j["ExpeditionRewards"] = ExpeditionRewards;
+        j["ExpeditionRewardsLocked"] = ExpeditionRewardsLocked;
+        j["ExpeditionRewardsAll"] = ExpeditionRewardsAll;
+        j["ExpeditionOnGround"] = ExpeditionOnGround;
+        j["ExpeditionRewardValues"] = ExpeditionRewardValues;
+        j["ExpeditionRuneWeightValue"] = ExpeditionRuneWeightValue;
+        j["ExpeditionRemnantValue"] = ExpeditionRemnantValue;
+        j["ExpeditionMinValue"] = ExpeditionMinValue;
+        j["ExpeditionAvoidMods"] = ExpeditionAvoidMods;
+        j["ExpeditionPlanColor"] = {ExpeditionPlanColor.x, ExpeditionPlanColor.y, ExpeditionPlanColor.z, ExpeditionPlanColor.w};
+        j["ExpeditionBlastColor"] = {ExpeditionBlastColor.x, ExpeditionBlastColor.y, ExpeditionBlastColor.z, ExpeditionBlastColor.w};
         j["RuneShapePathToBest"] = RuneShapePathToBest;
         j["RuneShapeShowWeights"] = RuneShapeShowWeights;
         j["RuneShapeMinimumWeight"] = RuneShapeMinimumWeight;

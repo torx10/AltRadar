@@ -104,6 +104,19 @@ public:
             service->Request(player, std::move(request));
     }
 
+    // The Expedition charge plan (data/ExpeditionPlan.h), planned on the same worker and grid.
+    bool RequestExpedition(const PluginSDK::WalkableGridHandle& grid, const PluginSDK::Snapshot& snap,
+                           RadarExpedition::PlanInput input, uint64_t inputHash) {
+        if (!EnsureGrid(grid, snap)) return false;
+        service->RequestExpedition(std::move(input), inputHash);
+        return true;
+    }
+    std::shared_ptr<const RadarPath::ExpeditionResult> LatestExpedition() const {
+        auto r = service ? service->LatestExpedition() : nullptr;
+        return r && r->gridId == gridId ? r : nullptr;
+    }
+    bool ExpeditionPending() const { return service && service->ExpeditionPending(); }
+
     // The Paths tab's click on a target's path.
     void ToggleHidden(uint64_t key, float gx, float gy) { dismissals.Toggle(key, gx, gy); }
 

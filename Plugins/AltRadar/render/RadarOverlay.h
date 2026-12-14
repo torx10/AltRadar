@@ -6,6 +6,7 @@
 
 #include "MapProjection.h"
 #include "DropMarkers.h"
+#include "ExpeditionOverlay.h"
 #include "PathOverlay.h"
 #include "data/QuestLog.h"
 #include "data/FarEntityScan.h"
@@ -28,6 +29,7 @@
 #include <climits>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <imgui.h>
 #include <string>
 #include <string_view>
@@ -580,6 +582,10 @@ public:
     DropMarkers                   drops;
     RadarQuest::QuestLogReader    questLog;  // debug, off by default
     RadarFar::FarEntityScanner    farScan;   // experimental, off by default (RadarConfig::FarEntityScan)
+    ExpeditionOverlay             expedition;
+    // Guarded game-memory reads and the ServerData address, for the Expedition charge count (set by Radar.cpp).
+    RadarExpedition::ReadFn       memoryRead;
+    std::function<uintptr_t()>    serverData;
 
     // The campaign guide's state for the character in game (data/CampaignGuide.h).
     struct CampaignState {
@@ -1093,6 +1099,7 @@ public:
                                         weight * d.size});
             }
         paths.UpdateRoute(walkable, snap, std::move(deposits), cfg.WispRouteStops);
+        expedition.Update(ctx, snap, cfg, paths, walkable, memoryRead, serverData);
         perf.Record(RadarPerf::OverlayPerfTiming::Section::AreaCacheUpdate,
                     std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - areaCacheStart)
@@ -1220,6 +1227,7 @@ public:
                 perf.flags.boundarySkipReason = "boundary edges disabled";
             }
             paths.Draw(dl, ctx, snap, cfg, &largeMapProj);  // under the markers
+            expedition.Draw(dl, ctx, snap, cfg, &largeMapProj);
             const auto entityDrawStart = std::chrono::steady_clock::now();
             cache.entities.Draw(ctx, snap, dl, cfg.LargeMapMarkerScale, &largeMapProj);
             drops.Draw(ctx, snap, dl, cfg, &largeMapProj);
@@ -1255,7 +1263,9 @@ public:
                                                             ? "cached terrain large-map only"
                                                             : "texture terrain mode disabled";
             if (cfg.PathInWorld && !GroundCoveredByPanel(ctx, snap)) paths.DrawWorld(dl, ctx, snap, cfg);
+            if (!GroundCoveredByPanel(ctx, snap)) expedition.DrawWorld(dl, ctx, snap, cfg);
             paths.Draw(dl, ctx, snap, cfg, nullptr);
+            expedition.Draw(dl, ctx, snap, cfg, nullptr);
             if (cfg.DrawMiniMapEntities) {
                 const auto entityDrawStart = std::chrono::steady_clock::now();
                 cache.entities.Draw(ctx, snap, dl, cfg.MiniMapMarkerScale);

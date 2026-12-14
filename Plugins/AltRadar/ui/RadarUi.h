@@ -33,7 +33,7 @@ inline void DrawSettings(RadarRender::RadarOverlay& overlay, UiState& ui,
         tab("Markers", [&] { DrawDisplayRulesTab(overlay.cfg, overlay.icons, ui, ctx, snap, pluginDir, overlay.targets, overlay); });
         tab("Landmarks", [&] { DrawLandmarksTab(overlay.cfg, overlay.targets, ui, snap, pluginDir, overlay); });
         tab("Paths", [&] { DrawPathsTab(overlay.cfg, overlay, snap); });
-        tab("Leagues", [&] { DrawLeaguesTab(overlay.cfg, overlay.icons, ctx); });
+        tab("Leagues", [&] { DrawLeaguesTab(overlay.cfg, overlay.icons, ctx, overlay.expedition); });
         tab("Campaign", [&] { DrawCampaignTab(overlay.cfg, overlay, pluginDir); });
         tab("Setup", [&] { DrawSetupTab(overlay.cfg, ui, overlay, ctx, snap); });
         ImGui::EndTabBar();

@@ -1,9 +1,12 @@
 #pragma once
 
-// Leagues tab (Expedition and Runeshape, Azmeri wisps, each with its path) and the wisp counter
-// window.
+// Leagues tab (Expedition and Runeshape, the Expedition planner, Azmeri wisps, each with its path)
+// and the wisp counter and Expedition windows.
 
+#include "render/ExpeditionOverlay.h"
 #include "ui/RadarUiMarkers.h"
+
+#include <set>
 
 namespace RadarUi {
 
@@ -47,7 +50,232 @@ inline RadarData::DisplayRule& EnsureExpeditionRule(RadarData::IconTables& icons
 }
 
 // League mechanics: Expedition / Runeshape and the Azmeri wisps.
-inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& icons, PluginSDK::Context* ctx) {
+// The Expedition planner's settings: what each target is worth and which remnant mods to avoid.
+inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::ExpeditionOverlay& exp) {
+    using namespace PluginUi;
+    Card("##mExpPlan", ICON_FA_BOMB, "Expedition planner",
+         "Where to put the explosives: a numbered chain from the detonator, each charge within reach of the one\n"
+         "before it, laid where the blasts uncover the most value (markers by chest type, Runeshape monoliths by\n"
+         "their best reward's price and rune weight). It is planned again whenever a charge goes down, and stops\n"
+         "once the detonator is pressed. Reach and blast radius follow the map's Expedition modifiers.", [&] {
+        Check("Plan the explosives", "expPlanner", &cfg.ExpeditionPlanner);
+        ImGui::BeginDisabled(!cfg.ExpeditionPlanner);
+        Check("Info window", "expInfo", &cfg.ExpeditionInfo, "Charges, reach, blast radius and the plan's value.");
+        ImGui::SameLine();
+        Check("Locked", "expInfoLocked", &cfg.ExpeditionInfoLocked,
+              "Unlocked: drag the window by its title bar.\nLocked: no title bar, and clicks go through it to the game.");
+        Check("Rewards window", "expRewards", &cfg.ExpeditionRewards,
+              "Every reward of the dig: the monoliths' best rewards with prices, the buried chests by type, the\n"
+              "remnants' mods, and which of them the plan uncovers.");
+        ImGui::SameLine();
+        Check("Locked", "expRewardsLocked", &cfg.ExpeditionRewardsLocked);
+        Check("All seen in the area", "expRewardsAll", &cfg.ExpeditionRewardsAll,
+              "The rewards window also lists what lies outside this dig's reach and the monoliths already done.");
+        Check("Next charges on the ground", "expGround", &cfg.ExpeditionOnGround,
+              "The next planned charges (up to 3, within 150 cells) numbered on the ground, with their blast.");
+        const LabelColumn col({"Plan colour", "Blast colour", "Rune weight point", "Remnant", "Leave out below",
+                               RadarExpedition::kRewardNames[RadarExpedition::kGear]});
+        col.RowNoWidth("Plan colour");
+        Swatch("##expPlanColour", cfg.ExpeditionPlanColor);
+        col.RowNoWidth("Blast colour");
+        Swatch("##expBlastColour", cfg.ExpeditionBlastColor);
+        ImGui::TextDisabled("Worth of each target, in chaos");
+        for (int i = 0; i < RadarExpedition::kRewardCount; ++i) {
+            char id[32];
+            std::snprintf(id, sizeof(id), "##expReward%d", i);
+            SliderFloatRow(col, RadarExpedition::kRewardNames[i], id, &cfg.ExpeditionRewardValues[static_cast<size_t>(i)],
+                           0.f, 200.f, "%.0f");
+        }
+        SliderFloatRow(col, "Rune weight point", "##expRune", &cfg.ExpeditionRuneWeightValue, 0.f, 20.f, "%.1f",
+                       "A monolith is worth its best priced reward plus its rune weight (POE2Fixer, Radar > RuneShape)\n"
+                       "times this.");
+        SliderFloatRow(col, "Remnant", "##expRemnant", &cfg.ExpeditionRemnantValue, 0.f, 100.f, "%.0f",
+                       "A remnant without an avoided mod; its mods apply when a blast reaches it.");
+        SliderFloatRow(col, "Leave out below", "##expMin", &cfg.ExpeditionMinValue, 0.f, 100.f, "%.0f",
+                       "Targets worth less than this are not planned for.");
+
+        // Every remnant mod seen here, ticked when no blast may set it off.
+        std::set<std::string> here;
+        for (const auto& [id, t] : exp.targets)
+            for (const auto& m : t.mods) here.insert(m);
+        for (const auto& m : cfg.ExpeditionAvoidMods) here.insert(m);
+        ImGui::TextDisabled("Remnant mods to avoid");
+        Tip("A charge is never planned where its blast would reach a remnant with a ticked mod.\n"
+            "Mods appear here once a remnant has been near enough to read.");
+        if (here.empty()) Hint("No remnant read yet.");
+        for (const auto& m : here) {
+            auto& avoid = cfg.ExpeditionAvoidMods;
+            const auto it = std::find(avoid.begin(), avoid.end(), m);
+            bool on = it != avoid.end();
+            ImGui::PushID(m.c_str());
+            if (ImGui::Checkbox(RadarExpedition::ModLabel(m).c_str(), &on)) {
+                if (on) avoid.push_back(m);
+                else avoid.erase(it);
+            }
+            ImGui::PopID();
+            Tip(m.c_str());
+        }
+        ImGui::EndDisabled();
+    });
+}
+
+inline const char* ExpeditionStatusText(const RadarRender::ExpeditionOverlay& exp, char* buf, size_t size) {
+    using S = RadarRender::ExpeditionOverlay::Status;
+    const auto* plan = exp.plan ? &exp.plan->plan : nullptr;
+    switch (exp.status) {
+        case S::Detonated: return "Detonated: the dig is under way.";
+        case S::Computing: return plan ? "Plan outdated, computing route..." : "Computing route...";
+        case S::Ready:
+            if (!plan || plan->steps.empty()) return "Nothing worth a charge within reach.";
+            std::snprintf(buf, size, "Plan: %zu charge%s uncover %.0fc%s", plan->steps.size(),
+                          plan->steps.size() == 1 ? "" : "s", plan->value,
+                          plan->unused > 0 ? (", " + std::to_string(plan->unused) + " spare").c_str() : "");
+            return buf;
+        default: return "";
+    }
+}
+
+// Charges, reach and the plan's state. Returns true when it was closed (the caller saves).
+inline bool DrawExpeditionInfo(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg,
+                               const RadarRender::ExpeditionOverlay& exp, const PluginSDK::Snapshot& snap) {
+    if (!ctx || !cfg.ExpeditionPlanner || !cfg.ExpeditionInfo || !exp.present) return false;
+    const auto o = InfoWindowFor("expedition", "Expedition", cfg.ExpeditionInfoLocked, snap, 0.30f);
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    {
+        PluginSDK::InfoWindow window(ctx->Overlay, o, &cfg.ExpeditionInfo);
+        if (window) {
+            const int placed = static_cast<int>(exp.placed.size());
+            if (exp.totalKnown) ImGui::Text(ICON_FA_BOMB "  Charges %d / %d", placed, exp.total);
+            else {
+                ImGui::Text(ICON_FA_BOMB "  Charges %d / ~%d", placed, exp.total);
+                PluginUi::Tip("Estimated: the game holds the total once the first charge is down.");
+            }
+            ImGui::TextDisabled("Reach %.0f  |  blast %.0f  |  %s", exp.phys.reach, exp.phys.radius,
+                                exp.mods.logbook ? "Logbook" : exp.phys.grand ? "Grand" : "normal");
+            if (exp.mods.placementPct || exp.mods.radiusPct || exp.mods.areaPct)
+                ImGui::TextDisabled("Map: reach %+d%%, blast %+d%%, area %+d%%", exp.mods.placementPct, exp.mods.radiusPct,
+                                    exp.mods.areaPct);
+            char buf[160];
+            ImGui::TextUnformatted(ExpeditionStatusText(exp, buf, sizeof(buf)));
+        }
+    }
+    return !cfg.ExpeditionInfo;
+}
+
+// The dig's rewards and what the plan does with them. Returns true when it was closed.
+inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg,
+                                  const RadarRender::ExpeditionOverlay& exp, const PluginSDK::Snapshot& snap) {
+    using Kind = RadarExpedition::Kind;
+    if (!ctx || !cfg.ExpeditionPlanner || !cfg.ExpeditionRewards || !exp.present) return false;
+    const auto o = InfoWindowFor("expeditionRewards", "Expedition rewards", cfg.ExpeditionRewardsLocked, snap, 0.48f);
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    {
+        PluginSDK::InfoWindow window(ctx->Overlay, o, &cfg.ExpeditionRewards);
+        if (window) {
+            const PluginUi::Palette pal = PluginUi::Colors();
+            auto shown = [&](const RadarRender::ExpeditionOverlay::Target& t) {
+                return cfg.ExpeditionRewardsAll || (t.inEncounter && !t.completed);
+            };
+            auto state = [&](const RadarRender::ExpeditionOverlay::Target& t) {
+                if (t.completed) ImGui::TextDisabled("done");
+                else if (t.covered) ImGui::TextColored(pal.Success, "uncovered");
+                else if (t.planned) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ImGui::ColorConvertFloat4ToU32(cfg.ExpeditionPlanColor)), "planned");
+                else if (!t.inEncounter) ImGui::TextDisabled("out of reach");
+                else if (t.avoid) ImGui::TextColored(pal.Error, "avoided");
+                else if (t.value <= 0.f) ImGui::TextDisabled("no value set");
+                else ImGui::TextDisabled("left out");
+            };
+            float planned = 0.f, uncovered = 0.f;
+            for (const auto& [id, t] : exp.targets) {
+                if (!t.inEncounter) continue;
+                if (t.covered) uncovered += t.value;
+                else if (t.planned) planned += t.value;
+            }
+            ImGui::Text("Planned %.0fc  |  uncovered %.0fc", planned, uncovered);
+            PluginUi::Tip("Monoliths count their best priced reward (one choice each, not all added up); an unpriced reward\n"
+                "counts 0 here, not as worthless. Chests count the worth set per type in the Leagues tab.");
+
+            if (ImGui::BeginTable("##expMonoliths", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+                bool any = false;
+                for (const auto& [id, t] : exp.targets) {
+                    if (t.kind != Kind::Monolith || !shown(t)) continue;
+                    if (!any) {
+                        ImGui::TableSetupColumn("Monolith");
+                        ImGui::TableSetupColumn("Best reward");
+                        ImGui::TableSetupColumn("Price");
+                        ImGui::TableSetupColumn("");
+                        ImGui::TableHeadersRow();
+                        any = true;
+                    }
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(t.name.empty() ? "Runeshape" : t.name.c_str());
+                    ImGui::TableNextColumn();
+                    if (t.best.empty()) ImGui::TextDisabled("-");
+                    else ImGui::TextUnformatted(t.best.c_str());
+                    ImGui::TableNextColumn();
+                    if (t.price > 0.f) ImGui::Text("%.0fc", t.price);
+                    else ImGui::TextDisabled("?");
+                    ImGui::TableNextColumn();
+                    state(t);
+                }
+                ImGui::EndTable();
+            }
+
+            // Buried chests by type: how many, and how many the plan and the placed charges reach.
+            struct Row { int count = 0, planned = 0, uncovered = 0; };
+            Row rows[RadarExpedition::kRewardCount];
+            for (const auto& [id, t] : exp.targets) {
+                if (t.kind != Kind::Marker || !shown(t)) continue;
+                auto& r = rows[t.reward];
+                ++r.count;
+                r.planned += t.planned && !t.covered;
+                r.uncovered += t.covered;
+            }
+            if (ImGui::BeginTable("##expChests", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+                bool any = false;
+                for (int i = 0; i < RadarExpedition::kRewardCount; ++i) {
+                    if (!rows[i].count) continue;
+                    if (!any) {
+                        ImGui::TableSetupColumn("Chests");
+                        ImGui::TableSetupColumn("Found");
+                        ImGui::TableSetupColumn("Planned");
+                        ImGui::TableSetupColumn("Uncovered");
+                        ImGui::TableHeadersRow();
+                        any = true;
+                    }
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(RadarExpedition::kRewardNames[i]);
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%d", rows[i].count);
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%d", rows[i].planned);
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%d", rows[i].uncovered);
+                }
+                ImGui::EndTable();
+            }
+
+            for (const auto& [id, t] : exp.targets) {
+                if (t.kind != Kind::Remnant || !shown(t)) continue;
+                ImGui::PushID(static_cast<int>(id));
+                ImGui::TextColored(t.avoid ? pal.Error : pal.Text, "%s Remnant", t.avoid ? ICON_FA_BAN : ICON_FA_GEM);
+                ImGui::SameLine();
+                state(t);
+                if (t.mods.empty()) ImGui::TextDisabled("    mods not read yet");
+                for (const auto& m : t.mods)
+                    ImGui::TextColored(RadarExpedition::IsDownside(m) ? pal.Warning : pal.TextDisabled, "    %s",
+                                       RadarExpedition::ModLabel(m).c_str());
+                ImGui::PopID();
+            }
+        }
+    }
+    return !cfg.ExpeditionRewards;
+}
+
+inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& icons, PluginSDK::Context* ctx,
+                           const RadarRender::ExpeditionOverlay& expedition) {
     using namespace PluginUi;
     TwoColumns("##leagueCols", [&] {
         Card("##mRuneshape", ICON_FA_GEM, "Expedition and Runeshape",
@@ -82,6 +310,7 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
             ImGui::EndDisabled();
             ImGui::PopID();
         });
+        DrawExpeditionCard(cfg, expedition);
     }, [&] {
         Card("##mWisps", ICON_FA_WIND, "Azmeri wisps",
              "Wisp deposits in the Wildwood and Flotsam.", [&] {
