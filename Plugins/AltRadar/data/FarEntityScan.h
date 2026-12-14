@@ -112,6 +112,12 @@ inline bool IsStrongbox(std::string_view path) {
     return RadarData::NormalizePathLower(path).find("strongbox") != std::string::npos;
 }
 
+// Normal-rarity chests worth walking to: strongboxes and the Conquerors of Wraeclast supplies and
+// spoils (PoE2 1.0 Chests, Metadata/Chests/Conquerors/).
+inline bool IsWorthyPlainChest(std::string_view path) {
+    return IsStrongbox(path) || path.rfind("Metadata/Chests/Conquerors/", 0) == 0;
+}
+
 // Azmeri wisp deposits (AzmeriResourceBase and its kinds; the stock wisp rules match the same).
 inline bool IsWispDeposit(std::string_view path) {
     return path.rfind("Metadata/MiscellaneousObjects/Azmeri/AzmeriResource", 0) == 0;
@@ -150,6 +156,24 @@ private:
     uint64_t m_area = UINT64_MAX;
     std::unordered_map<uint32_t, std::pair<float, float>> m_seen;  // live last time, where
     std::unordered_set<uint32_t> m_spent;
+};
+
+// Chests, and quest objects that open like one, seen opened in the live list this area: the far
+// list may hold them from a pass made before they were opened, and must not bring them back.
+class OpenedChests {
+public:
+    void Observe(uint64_t areaCounter, const std::vector<uint32_t>& opened) {
+        if (areaCounter != m_area) {
+            m_area = areaCounter;
+            m_ids.clear();
+        }
+        m_ids.insert(opened.begin(), opened.end());
+    }
+    bool Opened(uint32_t id) const { return m_ids.count(id) != 0; }
+
+private:
+    uint64_t m_area = UINT64_MAX;
+    std::unordered_set<uint32_t> m_ids;
 };
 
 // The AreaInstance address, along the quest log's chain (its offsets once it has found them).
@@ -393,13 +417,18 @@ private:
             int32_t rarity = 0;
             return omp && Read(read, omp + m_off.ompRarity, &rarity, sizeof(rarity)) && rarity >= 0 && rarity <= 3 ? rarity : 0;
         };
-        if (kind == Kind::Chest) {
-            f.chestComponent = a.chest >= 0 ? component(a.chest) : 0;
+        // Whatever opens like a chest is done with once opened: chests, and quest objects such as
+        // the Red Vale's Obelisks of Rust (QuestChestBase), whose path is not under Metadata/Chests.
+        if (a.chest >= 0) {
+            f.chestComponent = component(a.chest);
             uint8_t opened = 0;
             if (f.chestComponent && Read(read, f.chestComponent + m_off.chestOpened, &opened, 1) && opened) return;
-            // Plain barrels and urns would cover the map: strongboxes and magic or better chests only.
+        }
+        if (kind == Kind::Chest) {
+            // Plain barrels and urns would cover the map: magic or better chests, strongboxes and the
+            // Conquerors' supplies and spoils only.
             f.rarity = rarityOf();
-            if (f.rarity < 1 && !IsStrongbox(narrow) && !target) return;
+            if (f.rarity < 1 && !IsWorthyPlainChest(narrow) && !target) return;
         } else if (kind == Kind::Monster) {
             f.rarity = rarityOf();
             if (f.rarity < 2 && !target) return;

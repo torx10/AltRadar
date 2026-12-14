@@ -22,7 +22,9 @@ inline void DrawPathsTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay&
                   "Give each path its own colour instead of its target's.");
             const LabelColumn col({"Hide within"});
             SliderIntRow(col, "Hide within", "##pathHideWithin", &cfg.PathHideWithin, 0, 100,
-                         cfg.PathHideWithin == 0 ? "never" : "%d cells", "Stop drawing a path once you are this close to its target.");
+                         cfg.PathHideWithin == 0 ? "never" : "%d cells",
+                         "Hide a path once you come this close to its end; it stays hidden in this area\n"
+                         "until you click it in Now.");
             Check("Paths to every landmark", "pathUntracked", &cfg.PathUntrackedLandmarks,
                   "Off: landmark paths go only to bosses, rewards and waypoints the radar sees you finish\n"
                   "(and then go away), and to the ways into the next areas. On: also to every other landmark\n"
@@ -64,8 +66,10 @@ inline void DrawPathsTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay&
     });
 
     PluginUi::BeginCard("##pfStatus");
-    Heading(ICON_FA_CIRCLE_INFO, "Now", "What the PathFinder is doing in this area.");
-    const auto st = overlay.paths.GetStatus(snap, cfg);
+    Heading(ICON_FA_CIRCLE_INFO, "Now",
+            "What the PathFinder is doing in this area. A path goes once you reach its end (Hide within);\n"
+            "click shown or hidden to hide or bring back a path until you leave the area.");
+    const auto st = overlay.paths.GetStatus(snap);
     const Palette pal = Colors();
     if (!cfg.EnablePathFinder) StatusPill("Off", ToU32(pal.TextDisabled));
     else if (!st.running) StatusPill("Waiting", ToU32(pal.TextSecondary));
@@ -98,10 +102,18 @@ inline void DrawPathsTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay&
             ImGui::TableNextColumn();
             ImGui::Text("%.0f cells", t.distance);
             ImGui::TableNextColumn();
-            if (t.hidden) ImGui::TextDisabled("reached");
-            else if (t.found) ImGui::TextColored(pal.Success, "shown");
-            else if (st.busy) ImGui::TextDisabled("working...");
-            else ImGui::TextColored(pal.Warning, "no path (walled off?)");
+            ImGui::PushID(&t);
+            const bool hidden = t.hidden;
+            ImGui::PushStyleColor(ImGuiCol_Text, hidden    ? pal.TextDisabled
+                                                 : t.found ? pal.Success
+                                                 : st.busy ? pal.TextDisabled
+                                                           : pal.Warning);
+            const char* state = hidden ? "hidden" : t.found ? "shown" : st.busy ? "working..." : "no path (walled off?)";
+            if (ImGui::Selectable(state, false, ImGuiSelectableFlags_None, ImGui::CalcTextSize(state)))
+                overlay.paths.ToggleHidden(t.key, t.gridX, t.gridY);
+            ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(hidden ? "Show this path again" : "Hide this path");
+            ImGui::PopID();
         }
         ImGui::EndTable();
     }

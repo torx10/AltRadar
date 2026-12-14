@@ -412,6 +412,9 @@ GLOB_FIXES = {
                                        '|*Metadata/Monsters/MudBurrower/MudBurrowerHeadBossCampaignSTANDALONE',
     'act1.freythorn.defeat-king-in-mists': '*Metadata/Monsters/VoodooKing/VoodooKingBoss2'
                                            '|*Metadata/Monsters/VoodooKing/VoodooKingBoss3',
+    # No table has the Red Vale's Obelisks of Rust: the landmark list's path for them (acts.json,
+    # from chicky's Radar). Each opens like a chest, so the path moves on to the next one.
+    'act1.red-vale.activate-rust-obelisks': 'Metadata/Terrain/Gallows/Act1/1_5/Objects/QuestChestBase',
     'act3.jungle-ruins.kill-mighty-silverfist-2-skill-points': '*Metadata/Monsters/Quadrilla/QuadrillaBoss'
                                                                '|*Metadata/Monsters/Quadrilla/QuadrillaBossCampaignSTANDALONE',
 }

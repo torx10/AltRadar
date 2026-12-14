@@ -297,7 +297,8 @@ private:
     bool     m_farFresh = false;  // the far scan's results changed: merge them on the next frame
     uint64_t m_farLoggedArea = UINT64_MAX;
     RadarFar::SpentWisps m_spentWisps;
-    uint64_t m_spentWispsTime = UINT64_MAX;  // the entity list Observe last saw
+    RadarFar::OpenedChests m_openedChests;
+    uint64_t m_liveSeenTime = UINT64_MAX;  // the entity list they last saw
 
     // GetSnapshot() materializes every entity's strings (host calls + allocations), which DrawUI
     // cannot afford each frame (the host's watchdog disables a plugin whose DrawUI is consistently
@@ -371,13 +372,19 @@ private:
             scan.SetKinds(kinds);
             m_farFresh = true;
         }
-        if (kinds.wisps && snap.LastUpdateTime != m_spentWispsTime) {
-            m_spentWispsTime = snap.LastUpdateTime;
-            std::vector<RadarFar::SpentWisps::Live> live;
-            for (const auto& e : snap.Entities)
-                if (e.EntityType == PluginSDK::EntityType::AzmeriWisp && !e.IsSleeping)
-                    live.push_back({e.Id, e.GridPositionX, e.GridPositionY});
-            m_spentWisps.Observe(snap.AreaChangeCounter, live, snap.Player.GridPositionX, snap.Player.GridPositionY);
+        if (snap.LastUpdateTime != m_liveSeenTime) {
+            m_liveSeenTime = snap.LastUpdateTime;
+            std::vector<RadarFar::SpentWisps::Live> wisps;
+            std::vector<uint32_t> opened;
+            for (const auto& e : snap.Entities) {
+                if (e.IsSleeping) continue;
+                if (kinds.wisps && e.EntityType == PluginSDK::EntityType::AzmeriWisp)
+                    wisps.push_back({e.Id, e.GridPositionX, e.GridPositionY});
+                if (e.IsChestOpened) opened.push_back(e.Id);
+            }
+            if (kinds.wisps)
+                m_spentWisps.Observe(snap.AreaChangeCounter, wisps, snap.Player.GridPositionX, snap.Player.GridPositionY);
+            m_openedChests.Observe(snap.AreaChangeCounter, opened);
         }
         if (!kinds.Any() || snap.IsTown || snap.IsHideout || snap.State != PluginSDK::GameState::InGame) {
             if (scan.Active() || !scan.Results().empty()) {
@@ -437,7 +444,9 @@ private:
         std::unordered_set<uint32_t> live;
         for (const auto& e : s.Entities) live.insert(e.Id);
         for (const auto& f : scan.Results()) {
-            if (live.count(f.id) || (f.kind == RadarFar::Kind::Wisp && m_spentWisps.Spent(f.id))) continue;
+            if (live.count(f.id) || (f.kind == RadarFar::Kind::Wisp && m_spentWisps.Spent(f.id))
+                || m_openedChests.Opened(f.id))
+                continue;
             PluginSDK::Entity e;
             e.Id = f.id;
             e.Address = f.address;
@@ -461,7 +470,7 @@ private:
                     e.EntitySubtype = RadarFar::IsStrongbox(RadarData::NarrowPath(f.path)) ? PluginSDK::EntitySubtype::Strongbox
                                       : f.rarity >= 2 ? PluginSDK::EntitySubtype::ChestRare
                                       : f.rarity == 1 ? PluginSDK::EntitySubtype::ChestMagic
-                                      : PluginSDK::EntitySubtype::None;  // a campaign step's chest
+                                      : PluginSDK::EntitySubtype::None;  // a campaign step's chest, a Conquerors one
                     break;
                 case RadarFar::Kind::Shrine: e.EntityType = PluginSDK::EntityType::Shrine; break;
                 case RadarFar::Kind::Monster: e.EntityType = PluginSDK::EntityType::Monster; break;

@@ -106,6 +106,7 @@
     <ClInclude Include="data\FileIo.h" />
     <ClInclude Include="data\MemoryDiff.h" />
     <ClInclude Include="data\PathArrows.h" />
+    <ClInclude Include="data\PathDismissals.h" />
     <ClInclude Include="data\PathField.h" />
     <ClInclude Include="data\PathService.h" />
     <ClInclude Include="data\Presets.h" />

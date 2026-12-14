@@ -6,6 +6,7 @@
 
 #include "MapProjection.h"
 #include "data/PathArrows.h"
+#include "data/PathDismissals.h"
 #include "data/PathService.h"
 #include "data/RadarConfig.h"
 #include "plugin_sdk/PluginSDK.h"
@@ -43,14 +44,16 @@ public:
             ImU32 color = 0;
             float distance = 0.f;  // straight-line cells from the player
             bool found = false;    // the latest result has a path to it
-            bool hidden = false;   // within Hide within
+            bool hidden = false;   // reached or clicked away (PathDismissals)
+            uint64_t key = 0;
+            float gridX = 0.f, gridY = 0.f;
         };
         std::vector<Target> targets;
         bool routeWanted = false;
         size_t routeStops = 0;
     };
 
-    Status GetStatus(const PluginSDK::Snapshot& snap, const RadarData::RadarConfig& cfg) const {
+    Status GetStatus(const PluginSDK::Snapshot& snap) const {
         Status st;
         st.running = service != nullptr;
         st.busy = service && service->Busy();
@@ -62,7 +65,10 @@ public:
             Status::Target out{t.name, t.color, std::hypot(t.gridX - px, t.gridY - py)};
             if (result && result->gridId == gridId)
                 for (const auto& path : result->paths) out.found |= path.key == t.key;
-            out.hidden = RadarPath::WithinCells(px, py, t.gridX, t.gridY, static_cast<float>(cfg.PathHideWithin));
+            out.hidden = dismissals.Hidden(t.key, t.gridX, t.gridY);
+            out.key = t.key;
+            out.gridX = t.gridX;
+            out.gridY = t.gridY;
             st.targets.push_back(std::move(out));
         }
         st.routeWanted = routeWanted;
@@ -76,15 +82,20 @@ public:
         gate.Reset();
         gridData = nullptr;
         targets.clear();
+        dismissals.Reset();
         routeSentAt = {};
         routeDeposits = 0;
     }
 
     // Each frame: a new area's grid goes to the worker; a request goes when RequestGate allows.
     void Update(const PluginSDK::WalkableGridHandle& grid, const PluginSDK::Snapshot& snap,
-                std::vector<PathTargetSpec> wanted) {
+                std::vector<PathTargetSpec> wanted, int hideWithin) {
         targets = std::move(wanted);
         if (targets.empty() || !EnsureGrid(grid, snap)) return;
+        for (const auto& t : targets)
+            dismissals.Observe(t.key, t.gridX, t.gridY,
+                               RadarPath::WithinCells(snap.Player.GridPositionX, snap.Player.GridPositionY, t.gridX,
+                                                      t.gridY, static_cast<float>(hideWithin)));
         std::vector<RadarPath::PathTarget> request;
         request.reserve(targets.size());
         for (const auto& t : targets) request.push_back({t.key, ToCell(t.gridX, t.gridY)});
@@ -92,6 +103,9 @@ public:
         if (gate.ShouldSend(player, request, gridId, std::chrono::steady_clock::now()))
             service->Request(player, std::move(request));
     }
+
+    // The Paths tab's click on a target's path.
+    void ToggleHidden(uint64_t key, float gx, float gy) { dismissals.Toggle(key, gx, gy); }
 
     // The wisp harvest route: re-planned when a deposit appears or goes, or the player has walked
     // away from the route's start, at most every 2 s (WispRoute.h; ~100 ms on the worker).
@@ -132,11 +146,9 @@ public:
         const Painter paint{dl, ctx, snap, largeMapProj, large ? View::LargeMap : View::MiniMap, cfg};
         const auto result = service->Latest();
         if (!result || result->gridId != gridId) return;
-        const float px = snap.Player.GridPositionX, py = snap.Player.GridPositionY;
         for (const auto& path : result->paths)
             for (const auto& t : targets)
-                if (t.key == path.key && t.label
-                    && !RadarPath::WithinCells(px, py, t.gridX, t.gridY, static_cast<float>(cfg.PathHideWithin)))
+                if (t.key == path.key && t.label && !dismissals.Hidden(t.key, t.gridX, t.gridY))
                     paint.Label(t.gridX, t.gridY, t.name, cfg.PathMulticolor ? PaletteColor(path.key) : t.color);
     }
 
@@ -190,8 +202,7 @@ private:
             for (const auto& t : targets)
                 if (t.key == path.key) spec = &t;
             if (!spec) continue;  // no longer wanted
-            if (RadarPath::WithinCells(px, py, spec->gridX, spec->gridY, static_cast<float>(cfg.PathHideWithin)))
-                continue;  // reached
+            if (dismissals.Hidden(spec->key, spec->gridX, spec->gridY)) continue;  // reached or clicked away
             const ImU32 color = cfg.PathMulticolor ? PaletteColor(path.key) : spec->color;
             paint.Line(JoinPlayer(px, py, path.points, spec), color);
             if (paint.view == View::World && cfg.PathBeacons) paint.Beacon(spec->gridX, spec->gridY, color);
@@ -348,6 +359,7 @@ private:
             service->SetGrid(std::vector<uint8_t>(grid.Data(), grid.Data() + grid.SizeBytes()), grid.Width(),
                              grid.Height(), ++gridId);
             gate.Reset();
+            dismissals.Reset();  // a new area
         }
         return true;
     }
@@ -362,6 +374,7 @@ private:
     uint64_t gridId = 0;
     int gridWidth = 0, gridHeight = 0;
     std::vector<PathTargetSpec> targets;
+    RadarPath::PathDismissals dismissals;
 
     bool routeWanted = false;
     std::chrono::steady_clock::time_point routeSentAt{};

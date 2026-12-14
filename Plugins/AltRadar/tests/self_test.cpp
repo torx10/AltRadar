@@ -18,6 +18,7 @@
 #include "data/IconTables.h"
 #include "data/PathField.h"
 #include "data/PathArrows.h"
+#include "data/PathDismissals.h"
 #include "data/PathService.h"
 #include "data/QuestLog.h"
 #include "data/MemoryDiff.h"
@@ -251,6 +252,48 @@ static void TestRiverbankTargets() {
     assert(RadarFar::MatchesAnyTerm("Metadata/Monsters/QueenOfFilth/QueenofFilfthBoss_",
                                     globsOf("act3.apex-of-filth.kill-queen-of-filth")));
     assert(globsOf("act2.the-bone-pits.kill-hyenas-until-sun-clan-relic-drops").empty());
+    assert(RadarFar::MatchesAnyTerm("Metadata/Terrain/Gallows/Act1/1_5/Objects/QuestChestBase",
+                                    globsOf("act1.red-vale.activate-rust-obelisks")));
+}
+
+// A path goes once reached and stays gone; a click brings it back until you leave and return.
+static void TestPathDismissals() {
+    RadarPath::PathDismissals d;
+    d.Observe(1, 100.f, 100.f, false);
+    assert(!d.Hidden(1, 100.f, 100.f));
+    d.Observe(1, 100.f, 100.f, true);   // reached
+    d.Observe(1, 100.f, 100.f, false);  // walked off: still gone
+    assert(d.Hidden(1, 100.f, 100.f));
+    d.Toggle(1, 100.f, 100.f);  // shown again while far
+    d.Observe(1, 100.f, 100.f, false);
+    assert(!d.Hidden(1, 100.f, 100.f));
+    d.Observe(1, 100.f, 100.f, true);  // reached again: gone
+    assert(d.Hidden(1, 100.f, 100.f));
+    d.Toggle(1, 100.f, 100.f);  // shown while standing at it: stays
+    d.Observe(1, 100.f, 100.f, true);
+    assert(!d.Hidden(1, 100.f, 100.f));
+    d.Observe(1, 100.f, 100.f, false);
+    d.Observe(1, 100.f, 100.f, true);  // left and came back
+    assert(d.Hidden(1, 100.f, 100.f));
+    // The same key at another place (the campaign step's next obelisk) is another target.
+    assert(!d.Hidden(1, 300.f, 100.f));
+    d.Toggle(2, 50.f, 50.f);  // clicked away
+    assert(d.Hidden(2, 50.f, 50.f));
+    d.Reset();
+    assert(!d.Hidden(1, 100.f, 100.f) && !d.Hidden(2, 50.f, 50.f));
+}
+
+static void TestFarChestKeeping() {
+    assert(RadarFar::IsWorthyPlainChest("Metadata/Chests/Conquerors/SuppliesChestCampaign"));
+    assert(RadarFar::IsWorthyPlainChest("Metadata/Chests/Conquerors/Act1MissionsSpoilsLarge"));
+    assert(RadarFar::IsWorthyPlainChest("Metadata/Chests/StrongBoxes/Arcanist"));
+    assert(!RadarFar::IsWorthyPlainChest("Metadata/Chests/Barrels/Barrel1"));
+    RadarFar::OpenedChests opened;
+    opened.Observe(1, {7});
+    opened.Observe(1, {});  // stays opened when it drops out of the live list
+    assert(opened.Opened(7) && !opened.Opened(8));
+    opened.Observe(2, {});  // a new area
+    assert(!opened.Opened(7));
 }
 
 // A deposit that leaves the live list next to you was harvested; one far away fell asleep.
@@ -3034,6 +3077,8 @@ int main() {
     TestFarEntityScan();
     TestSpentWisps();
     TestRiverbankTargets();
+    TestPathDismissals();
+    TestFarChestKeeping();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");

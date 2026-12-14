@@ -548,11 +548,11 @@ inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, Plu
         wb.walkableCellCount, wb.boundarySegments.size());
 
     out += "\n[pathfinder]\n";
-    const auto st = overlay.paths.GetStatus(snap, cfg);
+    const auto st = overlay.paths.GetStatus(snap);
     add("on %s, running %s, busy %s, grid %dx%d, exits %s", yes(cfg.EnablePathFinder), yes(st.running), yes(st.busy),
         st.gridWidth, st.gridHeight, yes(cfg.PathToExits));
     for (const auto& t : st.targets)
-        add("  %-40s %6.0f cells  %s", t.name.c_str(), t.distance, t.hidden ? "reached" : t.found ? "path" : "NO PATH");
+        add("  %-40s %6.0f cells  %s", t.name.c_str(), t.distance, t.hidden ? "hidden" : t.found ? "path" : "NO PATH");
 
     out += "\n[exits]\n";
     int exits = 0;

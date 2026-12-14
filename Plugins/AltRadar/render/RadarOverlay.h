@@ -818,10 +818,11 @@ public:
             }
             return found;
         };
-        auto entity = [&](std::string_view globs) {  // an opened chest is done with: the next one
+        // An opened chest, or quest object that opens like one (an Obelisk of Rust), is done with:
+        // the next one.
+        auto entity = [&](std::string_view globs) {
             return nearest([&](const PluginSDK::Entity& e) {
-                return !(e.EntityType == PluginSDK::EntityType::Chest && e.IsChestOpened)
-                       && MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs);
+                return !e.IsChestOpened && MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs);
             });
         };
         auto exitTo = [&](std::string_view code) {  // the exit of this area that leads to `code`
@@ -1051,7 +1052,7 @@ public:
             pathTargets = CollectPathTargets(ctx, snap);
             pathTargetsAt = now;
         }
-        paths.Update(walkable, snap, pathTargets);
+        paths.Update(walkable, snap, pathTargets, cfg.PathHideWithin);
         if (HiddenInTown(snap)) {
             DrawPathsOnly(ctx, snap);
             perf.Record(RadarPerf::OverlayPerfTiming::Section::DrawUiTotal,
