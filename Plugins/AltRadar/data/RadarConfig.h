@@ -142,6 +142,8 @@ struct RadarConfig {
     bool  ExpeditionRewardsLocked = false;
     bool  ExpeditionRewardsAll = false;     // every reward seen in the area, not only this encounter's
     bool  ExpeditionOnGround = true;        // the next planned charges on the ground
+    int   ExpeditionGroundSteps = 3;        // how many of them
+    float ExpeditionGroundRange = 150.f;    // within this many cells of the player
     // By RadarExpedition::Reward, defaults RadarExpedition::kDefaultWorth (the self-test checks they match).
     std::array<float, 38> ExpeditionWorth{90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f,
                                           24.f, 7.4f, 5.f, 40.f, 1.f, 60.f, 22.3f,
@@ -303,6 +305,8 @@ struct RadarConfig {
         ExpeditionRewardsLocked = j.value("ExpeditionRewardsLocked", ExpeditionRewardsLocked);
         ExpeditionRewardsAll = j.value("ExpeditionRewardsAll", ExpeditionRewardsAll);
         ExpeditionOnGround = j.value("ExpeditionOnGround", ExpeditionOnGround);
+        ExpeditionGroundSteps = std::clamp(j.value("ExpeditionGroundSteps", ExpeditionGroundSteps), 1, 20);
+        ExpeditionGroundRange = std::clamp(j.value("ExpeditionGroundRange", ExpeditionGroundRange), 60.f, 400.f);
         // A new key with 0.7.7's worth types: the old ExpeditionRewardValues (7 types) is left behind.
         if (j.contains("ExpeditionWorth") && j["ExpeditionWorth"].is_array()
             && j["ExpeditionWorth"].size() <= ExpeditionWorth.size())  // an older, shorter list keeps the new defaults
@@ -450,6 +454,8 @@ struct RadarConfig {
         j["ExpeditionRewardsLocked"] = ExpeditionRewardsLocked;
         j["ExpeditionRewardsAll"] = ExpeditionRewardsAll;
         j["ExpeditionOnGround"] = ExpeditionOnGround;
+        j["ExpeditionGroundSteps"] = ExpeditionGroundSteps;
+        j["ExpeditionGroundRange"] = ExpeditionGroundRange;
         j["ExpeditionWorth"] = ExpeditionWorth;
         j["ExpeditionPriceScale"] = ExpeditionPriceScale;
         j["ExpeditionWaveScale"] = ExpeditionWaveScale;

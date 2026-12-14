@@ -46,6 +46,7 @@
 #include "data/Presets.h"
 #include "data/Debounce.h"
 #include "data/Expedition.h"
+#include "data/ExpeditionMemory.h"
 #include "data/ExpeditionPlan.h"
 
 #include <cassert>
@@ -439,6 +440,38 @@ static float WalkLength(const std::vector<RadarPath::Cell>& walk) {
     for (size_t i = 0; i + 1 < walk.size(); ++i)
         len += (walk[i].x != walk[i + 1].x && walk[i].y != walk[i + 1].y) ? 1.4f : 1.f;
     return len;
+}
+
+// A dig is remembered per area instance through a trip to town, and its targets are taken back by
+// id, or by kind and place when the game gave the entity another id.
+static void TestExpeditionMemory() {
+    using namespace RadarExpedition;
+    const std::string detonator = std::string(kObjects) + "ExpeditionDetonator";
+    assert(KindOf(detonator) == Kind::Detonator && RadarFar::MatchesAnyTerm(detonator, kDetonatorTerm));
+    assert(!RadarFar::MatchesAnyTerm(std::string(kObjects) + "ExpeditionMarker", kDetonatorTerm));
+
+    assert(AreaKey("Savannah", "").empty() && AreaKey("Savannah", "a1") != AreaKey("Savannah", "b2"));
+    AreaMemory<int> memory;
+    memory.Store("", 1);  // no hash: never kept
+    assert(memory.Size() == 0);
+    memory.Store("a", 1);
+    memory.Store("a", 2);  // the latest visit replaces the earlier
+    assert(memory.Size() == 1 && *memory.Take("a") == 2 && !memory.Take("a"));
+    for (int i = 0; i <= static_cast<int>(AreaMemory<int>::kAreas); ++i) memory.Store("m" + std::to_string(i), i);
+    assert(memory.Size() == AreaMemory<int>::kAreas && !memory.Take("m0") && *memory.Take("m1") == 1);
+
+    struct T {
+        Kind kind = Kind::None;
+        float gx = 0.f, gy = 0.f;
+        bool seen = false;
+    };
+    std::map<uint32_t, T> targets{{1, {Kind::Marker, 10.f, 10.f, false}},
+                                  {2, {Kind::Remnant, 10.5f, 10.f, false}},
+                                  {3, {Kind::Marker, 40.f, 40.f, true}}};
+    assert(RecalledNear(targets, Kind::Marker, 10.4f, 10.6f)->first == 1u);
+    assert(RecalledNear(targets, Kind::Remnant, 10.f, 10.f)->first == 2u);
+    assert(RecalledNear(targets, Kind::Marker, 12.f, 10.f) == targets.end());  // too far
+    assert(RecalledNear(targets, Kind::Marker, 40.f, 40.f) == targets.end());  // already read this visit
 }
 
 static void TestExpeditionPlan() {
@@ -1710,10 +1743,10 @@ static void TestPathArrows() {
     // Only what the view shows is emitted, however far a projected point lands: a path running a
     // billion pixels off a 1000 px screen gives the screen's worth, in the same places as unclipped.
     const View screen{0.f, 0.f, 1000.f, 1000.f};
-    const std::vector<Vec2> far = {{500, 500}, {1e9f, 500}};
-    const auto farArrows = ArrowsAlong(far, 40.f, 10.f, screen);
+    const std::vector<Vec2> distant = {{500, 500}, {1e9f, 500}};
+    const auto farArrows = ArrowsAlong(distant, 40.f, 10.f, screen);
     assert(farArrows.size() == 13 && std::fabs(farArrows[0].pos.x - 510.f) < 1e-2f);  // 510 .. 990
-    const auto farDashes = DashesAlong(far, 10.f, 5.f, screen);
+    const auto farDashes = DashesAlong(distant, 10.f, 5.f, screen);
     assert(farDashes.size() == 34 && std::fabs(farDashes.back().second.x - 1000.f) < 1e-2f);  // cut at the edge
     // Starting off screen: the pattern keeps its place along the line.
     const auto entering = DashesAlong({{-1e9f, 10}, {100, 10}}, 10.f, 5.f, screen);
@@ -3611,6 +3644,7 @@ int main() {
     TestPathDismissals();
     TestFarChestKeeping();
     TestExpeditionData();
+    TestExpeditionMemory();
     TestExpeditionPlan();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");

@@ -140,8 +140,12 @@ Seven tabs, grouped by what you are doing:
   one that would reach an avoided remnant. The plan starts greedy, then spends up to a quarter of a
   second on the worker thread trying restarts and repairs, and keeps the best. The plan is drawn
   on the minimap and large map (numbered charges, blast discs, the walk between them; once the detonator is pressed each blast's
-  disc goes as its charge goes off) and the next charges on the ground; an info window shows charges, reach and the plan, and a rewards window
-  lists what the plan uncovers and what it leaves
+  disc goes as its charge goes off) and the next charges on the ground (how many, and how far from
+  you, are settings); an info window shows charges, reach and the plan, and a rewards window
+  lists what the plan uncovers and what it leaves. In every map it looks for a detonator anywhere in
+  the area, so the whole dig is read and planned from the start, not once you walk up to it. What it
+  learnt of a dig (each target's reward, model and mods, and whether the detonator was pressed) is
+  kept for the last 8 maps, so a trip to town or the hideout and back loses nothing
 - **Valuable drops** (Markers tab) — ground items worth at least an amount you set, in Exalted or
   Divine, priced by POE2Fixer (poe2scout, the league chosen in POE2Fixer) by what the item is, so
   any game language works. A diamond on the minimap and large map, a star at ten times the amount,

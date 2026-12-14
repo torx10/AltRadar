@@ -4,13 +4,15 @@
 // buried strongboxes, explodable props, remnants, Runeshape monoliths, the area's expedition
 // modifiers), asks the path worker for a charge
 // plan (data/ExpeditionPlan.h), and draws the reach, the blasts and the plan on the maps and the
-// ground. Reads are throttled (entities 4 a second, memory twice a second, the area's modifiers every
+// ground. What it learnt of a dig is kept when the player leaves the area and back on return
+// (data/ExpeditionMemory.h). Reads are throttled (entities 4 a second, memory twice a second, the area's modifiers every
 // 5 seconds) and cached per entity, so DrawUI mostly pays for drawing.
 
 #include "MapProjection.h"
 #include "PathOverlay.h"
 #include "PoiDrawCache.h"
 #include "data/Expedition.h"
+#include "data/ExpeditionMemory.h"
 #include "data/ExpeditionPlan.h"
 #include "data/PathMatcher.h"
 #include "data/RadarConfig.h"
@@ -25,6 +27,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -71,6 +74,7 @@ public:
         bool inEncounter = false;  // within the chain's possible span of the detonator
         bool covered = false;      // a placed charge's blast reaches it
         bool planned = false;      // a planned charge's blast reaches it
+        bool seen = false;         // read on this visit to the area, not only remembered
     };
 
     enum class Status { Off, NoEncounter, Computing, Ready, Detonated };
@@ -92,23 +96,32 @@ public:
     Status status = Status::Off;
 
     void Reset() {
+        auto memory = std::move(m_memory);
         *this = ExpeditionOverlay{};
+        m_memory = std::move(memory);
     }
 
-    // The far scan's extra terms while an encounter is here: every marker and remnant of the area.
-    bool WantsFarScan() const { return present && !activated; }
+    // The far scan's terms: the detonator anywhere in the area, then every target of its dig, so the
+    // whole dig is planned without walking up to it first. Empty once it is pressed.
+    const char* FarTerms() const {
+        if (!m_inMap || activated) return "";
+        return present ? RadarExpedition::kFarTerms : RadarExpedition::kDetonatorTerm;
+    }
 
     void Update(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const RadarData::RadarConfig& cfg,
                 PathOverlay& paths, const PluginSDK::WalkableGridHandle& grid, const RadarExpedition::ReadFn& read,
                 const std::function<uintptr_t()>& serverData) {
         if (!ctx || !cfg.ExpeditionPlanner || snap.IsTown || snap.IsHideout) {
-            if (status != Status::Off || present) Reset();
+            if (status != Status::Off || present || m_inMap) Leave();
             return;
         }
         if (snap.AreaChangeCounter != m_area) {
-            Reset();
+            Leave();
             m_area = snap.AreaChangeCounter;
+            m_areaKey = RadarExpedition::AreaKey(snap.CurrentAreaName, snap.CurrentAreaHash);
+            m_recall = m_memory.Take(m_areaKey);
         }
+        m_inMap = true;
         const auto now = Clock::now();
         if (now - m_entitiesAt >= std::chrono::milliseconds(250)) {
             m_entitiesAt = now;
@@ -233,7 +246,7 @@ public:
                          placed.size() + i + 1, line, plan->plan.steps[i].bridge);
     }
 
-    // On the ground: the next planned charges, numbered, with their blast, within reach of the player.
+    // On the ground: the next planned charges, numbered, with their blast, within the set range of the player.
     void DrawWorld(ImDrawList* dl, PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
                    const RadarData::RadarConfig& cfg) const {
         if (!dl || !ctx || !present || activated || !plan || !cfg.ExpeditionOnGround || !snap.Player.IsValid) return;
@@ -242,10 +255,11 @@ public:
         paint.playerHeight = TerrainHeightAtGrid(ctx, snap.Player.GridPositionX, snap.Player.GridPositionY);
         const ImU32 color = ImGui::ColorConvertFloat4ToU32(cfg.ExpeditionPlanColor);
         // Only the next few in order: a late step that loops back near the player would read as next.
-        for (size_t i = 0; i < plan->plan.steps.size() && i < 3; ++i) {
+        const size_t shown = static_cast<size_t>(std::max(1, cfg.ExpeditionGroundSteps));
+        for (size_t i = 0; i < plan->plan.steps.size() && i < shown; ++i) {
             const auto& s = plan->plan.steps[i];
             const float x = static_cast<float>(s.at.x), y = static_cast<float>(s.at.y);
-            if (std::hypot(x - snap.Player.GridPositionX, y - snap.Player.GridPositionY) > 150.f) continue;
+            if (std::hypot(x - snap.Player.GridPositionX, y - snap.Player.GridPositionY) > cfg.ExpeditionGroundRange) continue;
             paint.Disc(x, y, phys.radius, 0, WithAlpha(color, planCurrent ? 160 : 70), 2.f);
             paint.Number(x, y, placed.size() + i + 1, color, s.bridge);
         }
@@ -261,6 +275,34 @@ private:
         return {static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y))};
     }
     static ImU32 WithAlpha(ImU32 c, int a) { return (c & 0x00FFFFFFu) | (static_cast<ImU32>(a) << 24); }
+
+    struct Remembered {
+        float detX = 0.f, detY = 0.f;
+        bool activated = false;
+        std::map<uint32_t, Target> targets;
+    };
+
+    // Keeps what was learnt of this area's dig, then forgets it here.
+    void Leave() {
+        if (present) {
+            for (auto& [id, t] : targets) t.seen = false;
+            m_memory.Store(m_areaKey, Remembered{detX, detY, activated, std::move(targets)});
+        } else if (m_recall) {  // left before its detonator was seen again
+            m_memory.Store(m_areaKey, std::move(*m_recall));
+        }
+        Reset();
+    }
+
+    // The entity's target: by id, else a remembered one it stands for, now under its id.
+    Target& TargetFor(uint32_t id, Kind kind, float gx, float gy) {
+        if (auto it = targets.find(id); it != targets.end()) return it->second;
+        Target t;
+        if (auto old = RadarExpedition::RecalledNear(targets, kind, gx, gy); old != targets.end()) {
+            t = std::move(old->second);
+            targets.erase(old);
+        }
+        return targets[id] = std::move(t);
+    }
 
     // Which placed charges are still standing: a charge is its explosive entity, gone once it goes off.
     void TrackGoneOff() {
@@ -283,6 +325,14 @@ private:
             const auto kind = RadarExpedition::KindOf(RadarData::NarrowPath(e.Path));
             if (kind == Kind::None) continue;
             if (kind == Kind::Detonator) {
+                // What was learnt here before, once its detonator is where it was: the area key may
+                // name every map of this name, not this one. What this pass read so far is read
+                // again in the next.
+                if (m_recall && std::hypot(e.GridPositionX - m_recall->detX, e.GridPositionY - m_recall->detY) <= 5.f) {
+                    activated = m_recall->activated;
+                    targets = std::move(m_recall->targets);
+                }
+                m_recall.reset();
                 present = true;
                 detX = e.GridPositionX;
                 detY = e.GridPositionY;
@@ -297,8 +347,9 @@ private:
                 m_livePlaced.emplace_back(e.Id, std::make_pair(e.GridPositionX, e.GridPositionY));
                 continue;
             }
-            auto& t = targets[e.Id];
+            auto& t = TargetFor(e.Id, kind, e.GridPositionX, e.GridPositionY);
             t.id = e.Id;
+            t.seen = true;
             t.kind = kind;
             t.gx = e.GridPositionX;
             t.gy = e.GridPositionY;
@@ -577,6 +628,10 @@ private:
     bool m_placedFromCharges = false;  // placed is the game's list, not the live explosives
     uint32_t m_slot = 0;
     uint64_t m_sentHash = 0;
+    bool m_inMap = false;  // the planner is on in a map: the far scan looks for a detonator
+    std::string m_areaKey;
+    std::optional<Remembered> m_recall;  // this area's memory, until its detonator is seen
+    RadarExpedition::AreaMemory<Remembered> m_memory;  // kept through Reset
 };
 
 } // namespace RadarRender

@@ -115,6 +115,7 @@
     <ClInclude Include="data\StatData.h" />
     <ClInclude Include="data\IdentifyShortcut.h" />
     <ClInclude Include="data\ExpeditionRunes.h" />
+    <ClInclude Include="data\ExpeditionMemory.h" />
     <ClInclude Include="data\QuestLog.h" />
     <ClInclude Include="data\FarEntityScan.h" />
     <ClInclude Include="data\Expedition.h" />

@@ -400,8 +400,8 @@ private:
         auto& scan = m_overlay.farScan;
         const auto& cfg = m_overlay.cfg;
         std::string targets = CampaignFarTargets();
-        if (m_overlay.expedition.WantsFarScan())  // every marker and remnant of the dig, not only those near
-            targets += (targets.empty() ? "" : "|") + std::string(RadarExpedition::kFarTerms);
+        if (const std::string_view terms = m_overlay.expedition.FarTerms(); !terms.empty())
+            targets += (targets.empty() ? "" : "|") + std::string(terms);
         const RadarFar::Kinds kinds{cfg.FarEntityScan, cfg.ScanFarWisps && m_wispArea, std::move(targets)};
         if (scan.GetKinds() != kinds) {
             scan.SetKinds(kinds);

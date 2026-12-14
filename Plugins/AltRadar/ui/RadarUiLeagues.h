@@ -74,10 +74,17 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
         Check("All seen in the area", "expRewardsAll", &cfg.ExpeditionRewardsAll,
               "The rewards window also lists what lies outside this dig's reach and the monoliths already done.");
         Check("Next charges on the ground", "expGround", &cfg.ExpeditionOnGround,
-              "The next planned charges (up to 3, within 150 cells) numbered on the ground, with their blast.");
+              "The next planned charges numbered on the ground, with their blast.");
         const LabelColumn col({"Plan colour", "Blast colour", "Rune weight point", "Remnant", "Leave out below",
-                               "Monolith price scale", "Monster waves", RadarExpedition::kRewardNames[RadarExpedition::kResearchStrongbox],
+                               "Monolith price scale", "Monster waves", "Charges shown", "Up to",
+                               RadarExpedition::kRewardNames[RadarExpedition::kResearchStrongbox],
                                RadarExpedition::kRewardNames[RadarExpedition::kGear]});
+        ImGui::BeginDisabled(!cfg.ExpeditionOnGround);
+        SliderIntRow(col, "Charges shown", "##expGroundSteps", &cfg.ExpeditionGroundSteps, 1, 20, "%d",
+                     "How many of the next planned charges the ground shows. The maps always show the whole plan.");
+        SliderFloatRow(col, "Up to", "##expGroundRange", &cfg.ExpeditionGroundRange, 60.f, 400.f, "%.0f cells",
+                       "How far from you a planned charge is still drawn on the ground. Raise it with a zoomed-out camera.");
+        ImGui::EndDisabled();
         col.RowNoWidth("Plan colour");
         Swatch("##expPlanColour", cfg.ExpeditionPlanColor);
         col.RowNoWidth("Blast colour");

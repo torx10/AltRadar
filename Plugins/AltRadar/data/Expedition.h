@@ -34,6 +34,8 @@ inline constexpr std::string_view kObjects = "Metadata/MiscellaneousObjects/Expe
 inline constexpr std::string_view kMonolith = "Expedition2/Expedition2Encounter";
 inline constexpr std::string_view kStrongboxes = "Metadata/Chests/StrongBoxes/";
 // For the far-entity scan: a substring each (RadarFar::MatchesAnyTerm, no wildcard).
+// The far scan looks for this in every map while the planner is on, and for kFarTerms once found.
+inline constexpr const char* kDetonatorTerm = "Metadata/MiscellaneousObjects/Expedition/ExpeditionDetonator";
 inline constexpr const char* kFarTerms =
     "Metadata/MiscellaneousObjects/Expedition/|Expedition2/Expedition2Encounter|StrongboxExpedition|"
     "ExplodingFill_BoomBarrel|Objects/FaridunExplosive|Objects/OilWell|STANDALONEExpedition|Sentinel/SentinelRandomEncounterObject|"
