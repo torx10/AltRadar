@@ -130,7 +130,8 @@ jobs:
       - name: Self-test
         if: steps.go.outputs.build == 'true' && hashFiles('Plugins/AltRadar/tests/self_test.cpp') != ''
         run: |
-          g++ -std=c++20 -static -IPlugins/AltRadar -IPOEFixer/imgui Plugins/AltRadar/tests/self_test.cpp -o self_test.exe
+          # -mbig-obj: the unoptimised test holds over 32k COFF sections (one per inline template), past the default limit.
+          g++ -std=c++20 -static -Wa,-mbig-obj -IPlugins/AltRadar -IPOEFixer/imgui Plugins/AltRadar/tests/self_test.cpp -o self_test.exe
           ./self_test.exe
 
       - uses: microsoft/setup-msbuild@v2
