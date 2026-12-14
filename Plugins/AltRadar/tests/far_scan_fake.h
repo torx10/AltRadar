@@ -112,6 +112,7 @@ private:
         if (e.opened >= 0) comps.push_back("Chest");
         if (e.rarity >= 0) comps.push_back("ObjectMagicProperties");
         if (!e.icon.empty()) comps.push_back("MinimapIcon");
+        if (RadarFar::IsWispDeposit(e.path)) comps.push_back("Animated");
         std::string key;
         for (const auto& c : comps) key += c + ",";
         uintptr_t& lookup = lookups[key];  // one lookup per archetype, as in the game

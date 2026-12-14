@@ -4,12 +4,15 @@
 // read from memory a slice at a time. POE2Fixer's sleeping scan hands every decoration's strings to
 // the plugin each refresh (0.6.8 tripped the 50 ms watchdog); here a decoration costs one node
 // read, the walk stops at a time limit each frame and resumes on the next, and only chests,
-// shrines, rare or unique monsters and the area's entity landmarks are kept.
+// shrines, rare or unique monsters, the area's entity landmarks (RadarConfig::FarEntityScan) and
+// Azmeri wisp deposits (RadarConfig::ScanFarWisps) are kept.
 // Offsets: the AreaInstance entity maps and std::map node layout agree between Gordin/GameHelper2
 // (ce40c41, no licence: THIRD_PARTY.md) and imkk000/poe2-offsets; the entity, component lookup and
 // component fields are imkk000's, the same values GameHelper2 uses. A patch can move them, so
 // every read goes through the host's guarded Memory.Read, every pointer and size is checked, and a
 // pass that finds something off stops with a reason (shown in Diagnostics) instead of guessing.
+// Nothing is written, and nothing read is followed without a check: a wrong offset or a map
+// changing mid-walk costs wrong or missing markers, never a read outside the fixed buffers here.
 
 #include "PathMatcher.h"
 #include "QuestLog.h"
@@ -50,7 +53,14 @@ inline constexpr uint32_t kDecorationId = 0x40000000;  // ids from here on are d
 inline constexpr size_t kMaxNodes = 500000;              // GameHelper2's limit for this map
 inline constexpr size_t kMaxKept = 2000;
 
-enum class Kind { Chest, Shrine, Monster, Landmark };
+enum class Kind { Chest, Shrine, Monster, Landmark, Wisp };
+
+// What a pass keeps: the far chests, shrines, rares and landmarks, and the wisp deposits.
+struct Kinds {
+    bool others = true;
+    bool wisps = true;
+    bool operator==(const Kinds&) const = default;
+};
 
 struct FarEntity {
     uint32_t id = 0;
@@ -61,11 +71,12 @@ struct FarEntity {
     float worldX = 0.f, worldY = 0.f, worldZ = 0.f, terrainZ = 0.f;
     uintptr_t chestComponent = 0;
     uintptr_t minimapComponent = 0;
+    uintptr_t animatedComponent = 0;  // a wisp's kind and size are in its model (RadarData::WispKindIndex)
 };
 
 struct PassStats {
     size_t nodes = 0, decorations = 0, entities = 0;   // map nodes, decorations among them, others read
-    size_t chests = 0, shrines = 0, monsters = 0, landmarks = 0;
+    size_t chests = 0, shrines = 0, monsters = 0, landmarks = 0, wisps = 0;
     size_t reads = 0;
     double ms = 0.0;      // time spent walking, summed over the frames it took
     int frames = 0;
@@ -78,6 +89,46 @@ inline bool PlausiblePtr(uint64_t p) { return RadarQuest::PlausiblePtr(p); }
 inline bool IsStrongbox(std::string_view path) {
     return RadarData::NormalizePathLower(path).find("strongbox") != std::string::npos;
 }
+
+// Azmeri wisp deposits (AzmeriResourceBase and its kinds; the stock wisp rules match the same).
+inline bool IsWispDeposit(std::string_view path) {
+    return path.rfind("Metadata/MiscellaneousObjects/Azmeri/AzmeriResource", 0) == 0;
+}
+
+// Wisp deposits harvested this area. A harvested deposit leaves the live list while you stand
+// next to it; one that only fell asleep left it at the edge of the network bubble. The far list
+// can still hold a harvested one, so it is not drawn again (the Wisps plugin, THIRD_PARTY.md,
+// counts harvests the same way).
+class SpentWisps {
+public:
+    struct Live {
+        uint32_t id;
+        float gridX, gridY;
+    };
+    static constexpr float kNear = 60.f;  // grid units; well inside the bubble
+
+    void Observe(uint64_t areaCounter, const std::vector<Live>& live, float playerX, float playerY) {
+        if (areaCounter != m_area) {
+            m_area = areaCounter;
+            m_seen.clear();
+            m_spent.clear();
+        }
+        std::unordered_map<uint32_t, std::pair<float, float>> now;
+        for (const auto& w : live) now[w.id] = {w.gridX, w.gridY};
+        for (const auto& [id, at] : m_seen) {
+            const float dx = at.first - playerX, dy = at.second - playerY;
+            if (!now.count(id) && dx * dx + dy * dy <= kNear * kNear) m_spent.insert(id);
+        }
+        m_seen = std::move(now);
+    }
+    bool Spent(uint32_t id) const { return m_spent.count(id) != 0; }
+    size_t Count() const { return m_spent.size(); }
+
+private:
+    uint64_t m_area = UINT64_MAX;
+    std::unordered_map<uint32_t, std::pair<float, float>> m_seen;  // live last time, where
+    std::unordered_set<uint32_t> m_spent;
+};
 
 // The AreaInstance address, along the quest log's chain (its offsets once it has found them).
 inline uintptr_t AreaInstanceAddress(const ReadFn& read, uintptr_t root, const RadarQuest::ChainOffsets& o) {
@@ -100,6 +151,7 @@ public:
     bool Begin(const ReadFn& read, uintptr_t areaInstance, std::vector<RadarData::CompiledPattern> landmarks) {
         m_pass = Pass{};
         m_pass.landmarks = std::move(landmarks);
+        m_pass.kinds = m_kinds;
         m_pass.wantIcons = false;
         for (const auto& p : m_pass.landmarks) m_pass.wantIcons |= !p.minimapIcon.empty();
         m_active = false;
@@ -192,11 +244,18 @@ public:
     const std::vector<FarEntity>& Results() const { return m_results; }
     const PassStats& Last() const { return m_last; }      // the last finished (or failed) pass
     const PassStats& Current() const { return m_pass.stats; }
-    void SetOffsets(const Offsets& o) { m_off = o; }
+    // A change of kinds starts a new pass at once.
+    void SetKinds(Kinds k) {
+        if (k == m_kinds) return;
+        m_kinds = k;
+        Reset();
+        m_nextPass = {};
+    }
+    Kinds GetKinds() const { return m_kinds; }
 
 private:
     struct Archetype {  // component indices, shared by every entity with the same lookup
-        int render = -1, chest = -1, omp = -1, minimap = -1;
+        int render = -1, chest = -1, omp = -1, minimap = -1, animated = -1;
         bool ok = false;
     };
     struct Pass {
@@ -207,6 +266,7 @@ private:
         std::vector<FarEntity> kept;
         std::vector<RadarData::CompiledPattern> landmarks;
         bool wantIcons = false;
+        Kinds kinds;
         PassStats stats;
     };
 
@@ -271,14 +331,16 @@ private:
 
         Kind kind = Kind::Landmark;
         bool keep = false;
-        if (narrow.rfind("Metadata/Chests/", 0) == 0) kind = Kind::Chest, keep = true;
-        else if (narrow.rfind("Metadata/Monsters/", 0) == 0) kind = Kind::Monster, keep = true;
-        else if (narrow.rfind("Metadata/Shrines/", 0) == 0) kind = Kind::Shrine, keep = true;
-        else if (!m_pass.landmarks.empty()) {
+        const bool others = m_pass.kinds.others;
+        if (narrow.rfind("Metadata/Chests/", 0) == 0) kind = Kind::Chest, keep = others;
+        else if (narrow.rfind("Metadata/Monsters/", 0) == 0) kind = Kind::Monster, keep = others;
+        else if (narrow.rfind("Metadata/Shrines/", 0) == 0) kind = Kind::Shrine, keep = others;
+        else if (IsWispDeposit(narrow)) kind = Kind::Wisp, keep = m_pass.kinds.wisps;
+        else if (others && !m_pass.landmarks.empty()) {
             const auto cand = RadarData::CompileCandidate(narrow);
             for (const auto& p : m_pass.landmarks) keep |= p.minimapIcon.empty() && RadarData::MatchPattern(p, cand);
         }
-        if (!keep && !m_pass.wantIcons) return;
+        if (!keep && (kind != Kind::Landmark || !others || !m_pass.wantIcons)) return;
 
         uint64_t lookup = 0;
         std::memcpy(&lookup, d + m_off.detailsLookup, sizeof(lookup));
@@ -319,6 +381,7 @@ private:
             if (f.rarity < 2) return;
         }
         if (a.minimap >= 0 && !f.minimapComponent) f.minimapComponent = component(a.minimap);
+        if (kind == Kind::Wisp && a.animated >= 0) f.animatedComponent = component(a.animated);
         const uintptr_t render = component(a.render);
         float world[3] = {};
         float tz = 0.f;
@@ -336,6 +399,7 @@ private:
             case Kind::Shrine: ++m_pass.stats.shrines; break;
             case Kind::Monster: ++m_pass.stats.monsters; break;
             case Kind::Landmark: ++m_pass.stats.landmarks; break;
+            case Kind::Wisp: ++m_pass.stats.wisps; break;
         }
         m_pass.kept.push_back(std::move(f));
     }
@@ -402,6 +466,7 @@ private:
             else if (n == "Chest") a.chest = i;
             else if (n == "ObjectMagicProperties") a.omp = i;
             else if (n == "MinimapIcon") a.minimap = i;
+            else if (n == "Animated") a.animated = i;
         }
         a.ok = true;
         return a;
@@ -421,7 +486,9 @@ private:
         return it->second;
     }
 
-    Offsets m_off;
+    // Fixed: the buffers above are sized for these offsets.
+    const Offsets m_off;
+    Kinds m_kinds;
     uint64_t m_areaCounter = UINT64_MAX;
     Clock::time_point m_nextPass{};
     int m_passes = 0;

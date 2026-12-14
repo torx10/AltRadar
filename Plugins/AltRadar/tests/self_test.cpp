@@ -107,13 +107,16 @@ static std::vector<FarScanFake::Entity> FarScanArea() {
     e.push_back({"Metadata/NPC/Somebody", 18, 1800.f, 2000.f});                             // not wanted
     e.push_back({"Metadata/Chests/Chest1", 19, 1900.f, 2000.f, 1, 0});                     // magic chest
     e.push_back({"Metadata/Chests/Barrels/Barrel1", 20, 2000.f, 2000.f, -1, 0});            // plain barrel
+    e.push_back({"Metadata/MiscellaneousObjects/Azmeri/AzmeriResourceBase", 21, 2100.f, 2000.f});
+    e.push_back({"Metadata/MiscellaneousObjects/Azmeri/AzmeriFuelResupply", 22, 2200.f, 2000.f});  // not a deposit
     return e;
 }
 
 static std::vector<RadarFar::FarEntity> RunFarScan(FarScanFake::Memory& mem, uintptr_t area, int slice,
-                                                   RadarFar::PassStats& stats) {
+                                                   RadarFar::PassStats& stats, RadarFar::Kinds kinds = {}) {
     const RadarFar::ReadFn read = [&](uintptr_t a, void* out, size_t n) { return mem.Read(a, out, n); };
     RadarFar::FarEntityScanner scan;
+    scan.SetKinds(kinds);
     std::vector<CompiledPattern> landmarks = {CompilePattern("entity:Metadata/Terrain/Gallows/Act1/1_4/Objects/DeadMessengerChest"),
                                               CompilePattern("minimap:G3_8_ParasiteRare")};
     if (!scan.Begin(read, area, landmarks)) {
@@ -144,22 +147,29 @@ static void TestFarEntityScan() {
     RadarFar::PassStats all, sliced;
     const auto found = RunFarScan(mem, 0x40000000, 1000000, all);
     assert(all.complete && all.ended == "done");
-    assert(all.nodes == 61 && all.decorations == 50 && all.entities == 11);
-    assert(all.chests == 2 && all.monsters == 2 && all.shrines == 1 && all.landmarks == 2);
+    assert(all.nodes == 63 && all.decorations == 50 && all.entities == 13);
+    assert(all.chests == 2 && all.monsters == 2 && all.shrines == 1 && all.landmarks == 2 && all.wisps == 1);
     std::set<uint32_t> ids;
     for (const auto& f : found) ids.insert(f.id);
-    assert((ids == std::set<uint32_t>{10, 12, 14, 15, 16, 17, 19}));
+    assert((ids == std::set<uint32_t>{10, 12, 14, 15, 16, 17, 19, 21}));
     for (const auto& f : found) {
         assert(f.worldY == 2000.f && f.terrainZ == -5.f);
         if (f.id == 14) assert(f.kind == RadarFar::Kind::Monster && f.rarity == 3);
         if (f.id == 10) assert(f.kind == RadarFar::Kind::Chest && f.chestComponent && f.path == L"Metadata/Chests/StrongBoxes/Arcanist");
         if (f.id == 17) assert(f.kind == RadarFar::Kind::Landmark && f.minimapComponent);
+        if (f.id == 21) assert(f.kind == RadarFar::Kind::Wisp && f.animatedComponent && f.rarity == 0);
     }
+    // Find far deposits alone: only the deposits; Far chests and rares alone: no deposits.
+    RadarFar::PassStats wispsOnly, othersOnly;
+    const auto deposits = RunFarScan(mem, 0x40000000, 1000000, wispsOnly, {false, true});
+    assert(deposits.size() == 1 && deposits[0].id == 21 && wispsOnly.landmarks == 0);
+    assert(RunFarScan(mem, 0x40000000, 1000000, othersOnly, {true, false}).size() == found.size() - 1);
+    assert(othersOnly.wisps == 0);
     // One node per frame: the same result, over as many frames as nodes.
     const auto slow = RunFarScan(mem, 0x40000000, 1, sliced);
-    assert(slow.size() == found.size() && sliced.complete && sliced.frames >= 61);
+    assert(slow.size() == found.size() && sliced.complete && sliced.frames >= 63);
     // Decorations cost one read each: never their entity, path or components.
-    assert(all.reads < 50 + 11 * 12);
+    assert(all.reads < 50 + 13 * 12);
 
     // Not a std::map where the sleeping map should be: a reason, nothing found.
     RadarFar::PassStats bad;
@@ -174,6 +184,39 @@ static void TestFarEntityScan() {
     RadarFar::PassStats loop;
     RunFarScan(loopMem, 0x40000000, 1000000, loop);
     assert(!loop.ended.empty());
+
+    // Garbage where the game's memory should be (a patch, a node freed and reused mid-walk): pointers
+    // to other objects or random words. Every pass still ends, keeps at most what is there, and
+    // (under -fsanitize=address) reads nothing outside its buffers.
+    for (uint32_t seed = 1; seed <= 300; ++seed) {
+        FarScanFake::Memory junk = mem;
+        uint32_t r = seed;
+        auto next = [&] { return r = r * 1664525u + 1013904223u; };
+        std::vector<std::vector<uint8_t>*> blocks;
+        for (auto& [start, bytes] : junk.blocks)
+            if (start >= 0x60000000 && !bytes.empty()) blocks.push_back(&bytes);  // the map and entities
+        for (int k = 0; k < 1 + static_cast<int>(seed % 40); ++k) {
+            auto& bytes = *blocks[next() % blocks.size()];
+            const size_t slot = next() % bytes.size() / 8 * 8;
+            uint64_t v = seed % 2 ? 0x60000000 + (next() % 0x20000) * 8 : (uint64_t{next()} << 32 | next());
+            std::memcpy(bytes.data() + slot, &v, std::min<size_t>(8, bytes.size() - slot));
+        }
+        RadarFar::PassStats st;
+        const auto kept = RunFarScan(junk, 0x40000000, 7, st);
+        assert(!st.ended.empty() && kept.size() <= 13);
+    }
+}
+
+// A deposit that leaves the live list next to you was harvested; one far away fell asleep.
+static void TestSpentWisps() {
+    RadarFar::SpentWisps spent;
+    spent.Observe(1, {{5, 100.f, 100.f}, {6, 400.f, 100.f}}, 100.f, 120.f);
+    spent.Observe(1, {}, 110.f, 110.f);  // both gone: 5 beside you, 6 at the bubble's edge
+    assert(spent.Spent(5) && !spent.Spent(6) && spent.Count() == 1);
+    spent.Observe(1, {{6, 400.f, 100.f}}, 390.f, 100.f);  // 6 wakes up again: still not spent
+    assert(!spent.Spent(6) && spent.Spent(5));
+    spent.Observe(2, {}, 0.f, 0.f);  // a new area
+    assert(!spent.Spent(5) && spent.Count() == 0);
 }
 
 // GameHelper2's landmark list places some landmarks on entities or minimap icons, not tiles.
@@ -2943,6 +2986,7 @@ int main() {
     TestPathMatcher();
     TestEntityLandmarkPatterns();
     TestFarEntityScan();
+    TestSpentWisps();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");

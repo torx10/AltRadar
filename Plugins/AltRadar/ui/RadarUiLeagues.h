@@ -95,8 +95,9 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
                   "Locked: it stays put, has no title bar, and clicks go through it to the game.");
             ImGui::EndDisabled();
             Check("Find far deposits", "wispFar", &cfg.ScanFarWisps,
-                  "Also read sleeping entities so every deposit of the area shows. Costly: the game then\n"
-                  "reports every sleeping entity of the map, so leave it off if frames get slow.");
+                  "Also shows the deposits outside the network bubble, in the Wildwood, the Flotsam and any map\n"
+                  "where a deposit has been seen. Read from the game's far-entity list, at most 2 ms a frame;\n"
+                  "Setup > Diagnostics > Far entities shows what it found and its cost.");
         });
         ImGui::BeginDisabled(!cfg.EnablePathFinder);
         Card("##pfWisps", ICON_FA_WIND, "Wisp harvest route",

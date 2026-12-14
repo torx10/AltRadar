@@ -296,6 +296,8 @@ private:
     bool     m_sleepingScan = false;
     bool     m_farFresh = false;  // the far scan's results changed: merge them on the next frame
     uint64_t m_farLoggedArea = UINT64_MAX;
+    RadarFar::SpentWisps m_spentWisps;
+    uint64_t m_spentWispsTime = UINT64_MAX;  // the entity list Observe last saw
 
     // GetSnapshot() materializes every entity's strings (host calls + allocations), which DrawUI
     // cannot afford each frame (the host's watchdog disables a plugin whose DrawUI is consistently
@@ -348,18 +350,34 @@ private:
 
     // Never EntityScan::IncludeSleeping: it returns the whole sleeping map and every decoration (tens
     // of thousands), and GetSnapshot copies each one's strings before we can skip it, so 0.6.8 tripped
-    // POE2Fixer's 50 ms watchdog at once. Far entities come from UpdateFarScan instead.
-    // shortcut: so a newer host gives no far wisp deposits; add wisps to the far scan if wanted.
+    // POE2Fixer's 50 ms watchdog at once. Far entities, wisp deposits included, come from UpdateFarScan.
+    // shortcut: kept for hosts that still put far deposits in the list (ids are merged once); drop it
+    // once the far scan has found deposits in game.
     void SetSleepingScan(bool on) {
         if (on == m_sleepingScan) return;
         ctx()->Overlay.SetIncludeSleepingEntities(on);
         m_sleepingScan = on;
     }
 
-    // The far scan (data/FarEntityScan.h) walks a slice of the game's sleeping map each frame.
+    // The far scan (data/FarEntityScan.h) walks a slice of the game's sleeping map each frame: for
+    // Far chests and rares anywhere, and for Find far deposits where wisps are.
     void UpdateFarScan(const PluginSDK::Snapshot& snap) {
         auto& scan = m_overlay.farScan;
-        if (!m_overlay.cfg.FarEntityScan || snap.IsTown || snap.IsHideout || snap.State != PluginSDK::GameState::InGame) {
+        const auto& cfg = m_overlay.cfg;
+        const RadarFar::Kinds kinds{cfg.FarEntityScan, cfg.ScanFarWisps && m_wispArea};
+        if (scan.GetKinds() != kinds) {
+            scan.SetKinds(kinds);
+            m_farFresh = true;
+        }
+        if (kinds.wisps && snap.LastUpdateTime != m_spentWispsTime) {
+            m_spentWispsTime = snap.LastUpdateTime;
+            std::vector<RadarFar::SpentWisps::Live> live;
+            for (const auto& e : snap.Entities)
+                if (e.EntityType == PluginSDK::EntityType::AzmeriWisp && !e.IsSleeping)
+                    live.push_back({e.Id, e.GridPositionX, e.GridPositionY});
+            m_spentWisps.Observe(snap.AreaChangeCounter, live, snap.Player.GridPositionX, snap.Player.GridPositionY);
+        }
+        if (!(kinds.others || kinds.wisps) || snap.IsTown || snap.IsHideout || snap.State != PluginSDK::GameState::InGame) {
             if (scan.Active() || !scan.Results().empty()) {
                 scan.Reset();
                 m_farFresh = true;
@@ -374,6 +392,7 @@ private:
         };
         const auto landmarks = [&] {
             std::vector<RadarData::CompiledPattern> out;
+            if (!kinds.others) return out;
             for (const auto* t : m_overlay.targets.GetTargetsForArea(snap.CurrentAreaHash, snap.CurrentAreaName))
                 if (auto p = RadarData::CompilePattern(t->path); p.entityOnly) out.push_back(std::move(p));
             return out;
@@ -389,22 +408,22 @@ private:
         char line[400];
         std::snprintf(line, sizeof(line),
                       "Far entities in %s: %s; %zu nodes (%zu decorations), %zu entities read; kept %zu chests, "
-                      "%zu shrines, %zu rare monsters, %zu landmarks; %.1f ms over %d frames, %zu reads",
+                      "%zu shrines, %zu rare monsters, %zu landmarks, %zu wisp deposits; %.1f ms over %d frames, %zu reads",
                       snap.CurrentAreaName.c_str(), st.ended.c_str(), st.nodes, st.decorations, st.entities, st.chests,
-                      st.shrines, st.monsters, st.landmarks, st.ms, st.frames, st.reads);
+                      st.shrines, st.monsters, st.landmarks, st.wisps, st.ms, st.frames, st.reads);
         RadarData::RadarLog::Instance().Info(line);
     }
 
     // Adds the far scan's entities to the entity list as sleeping ones; the live list wins.
     void MergeFarEntities(PluginSDK::Snapshot& s) {
         const auto& scan = m_overlay.farScan;
-        if (!m_overlay.cfg.FarEntityScan || scan.Results().empty() || scan.AreaCounter() != s.AreaChangeCounter) return;
+        if (scan.Results().empty() || scan.AreaCounter() != s.AreaChangeCounter) return;
         const float conv = s.WorldToGridConvertor > 1.f ? s.WorldToGridConvertor : ctx()->Terrain.GetWorldToGridConvertor();
         if (!(conv > 1.f)) return;
         std::unordered_set<uint32_t> live;
         for (const auto& e : s.Entities) live.insert(e.Id);
         for (const auto& f : scan.Results()) {
-            if (live.count(f.id)) continue;
+            if (live.count(f.id) || (f.kind == RadarFar::Kind::Wisp && m_spentWisps.Spent(f.id))) continue;
             PluginSDK::Entity e;
             e.Id = f.id;
             e.Address = f.address;
@@ -421,6 +440,7 @@ private:
             e.TerrainHeight = f.terrainZ;
             e.Components.Chest = f.chestComponent;
             e.Components.MinimapIcon = f.minimapComponent;
+            e.Components.Animated = f.animatedComponent;
             switch (f.kind) {
                 case RadarFar::Kind::Chest:
                     e.EntityType = PluginSDK::EntityType::Chest;
@@ -430,6 +450,7 @@ private:
                     break;
                 case RadarFar::Kind::Shrine: e.EntityType = PluginSDK::EntityType::Shrine; break;
                 case RadarFar::Kind::Monster: e.EntityType = PluginSDK::EntityType::Monster; break;
+                case RadarFar::Kind::Wisp: e.EntityType = PluginSDK::EntityType::AzmeriWisp; break;
                 case RadarFar::Kind::Landmark: break;  // only the landmark matcher looks at these
             }
             s.Entities.push_back(std::move(e));

@@ -15,7 +15,8 @@ POE2Fixer disables a plugin whose DrawUI is consistently over 50 ms, so DrawUI d
   background thread and shown when ready, so opening the large map never stalls a frame.
 - Landmark tile locations are read on area load and re-checked every 5 s for new tiles.
 - The PathFinder and the wisp harvest route run on their own worker thread.
-- Sleeping entities are read only in the map pickers and, with Find far wisp deposits, in wisp areas.
+- Sleeping entities are read only in the map pickers. Far chests, rares and wisp deposits come from the game's
+  far-entity list, read a slice at a time (at most 2 ms a frame), and only when their options are on.
 
 Measured with the real DrawUI against a simulated host (2600x2600 area, ~8000 entities): about
 0.7 ms per frame on average, the 33 ms entity refreshes about 4 ms, and the area-load frame about

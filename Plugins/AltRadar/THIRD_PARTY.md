@@ -14,7 +14,7 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | [nlohmann/json](https://github.com/nlohmann/json) | MIT | JSON library, as shipped | `third_party/json.hpp` |
 | [stb_image](https://github.com/nothings/stb) | Public domain or MIT | Image loading, as shipped | `third_party/stb_image.h` |
 | [repoe-fork/dat-export](https://github.com/repoe-fork/dat-export) | No licence file (game data © Grinding Gear Games) | PoE2 0.5.5 tables (Mods, Stats, Chests, MiscAnimated, Azmeri) read to write rules and checks; no file copied | `config/display_rules.json`, `data/RadarTypes.h`, tests |
-| [InfernalVoooid/Wisps](https://github.com/InfernalVoooid/Wisps) | MIT | Idea: wisp value (kind × size, cluster boost), distance-field pathing | `data/WispRoute.h`, `data/PathField.h` |
+| [InfernalVoooid/Wisps](https://github.com/InfernalVoooid/Wisps) | MIT | Idea: wisp value (kind × size, cluster boost), distance-field pathing; a deposit gone while you are near it was harvested | `data/WispRoute.h`, `data/PathField.h`, `data/FarEntityScan.h` |
 | [Sikaka/POE2Radar](https://github.com/Sikaka/POE2Radar) | MIT | Menu and layout inspiration; A* and path smoothing as reference (own implementation) | `ui/`, `data/PathField.h` |
 | [FurkanCodes/POE2Radar](https://github.com/FurkanCodes/POE2Radar), [VanviroDev/POE2Radar](https://github.com/VanviroDev/POE2Radar), [NattKh/POE2Radar](https://github.com/NattKh/POE2Radar) | MIT | Idea: paths drawn on the ground with a destination beacon | `render/PathOverlay.h` |
 | [Gordin/GameHelper2](https://github.com/Gordin/GameHelper2) | No licence file | Idea: hide a path once its target is reached | `render/PathOverlay.h` |
