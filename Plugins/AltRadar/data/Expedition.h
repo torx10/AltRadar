@@ -27,7 +27,7 @@ namespace RadarExpedition {
 
 using ReadFn = RadarQuest::ReadFn;
 
-enum class Kind { None, Detonator, Explosive, Marker, Remnant, Monolith, Strongbox, Prop };
+enum class Kind { None, Detonator, Explosive, Marker, Remnant, Monolith, Strongbox, Prop, Boss };
 
 inline constexpr std::string_view kObjects = "Metadata/MiscellaneousObjects/Expedition/";
 inline constexpr std::string_view kMonolith = "Expedition2/Expedition2Encounter";
@@ -35,7 +35,7 @@ inline constexpr std::string_view kStrongboxes = "Metadata/Chests/StrongBoxes/";
 // For the far-entity scan: a substring each (RadarFar::MatchesAnyTerm, no wildcard).
 inline constexpr const char* kFarTerms =
     "Metadata/MiscellaneousObjects/Expedition/|Expedition2/Expedition2Encounter|StrongboxExpedition|"
-    "ExplodingFill_BoomBarrel|Objects/FaridunExplosive|Objects/OilWell";
+    "ExplodingFill_BoomBarrel|Objects/FaridunExplosive|Objects/OilWell|STANDALONEExpedition";
 
 // An explodable prop: how far its own blast surely uncovers, and how far it may reach. The game
 // states each prop's radius (inherent_explosion_radius, read by bnc-anonymous/AutoExpedition, MIT);
@@ -62,6 +62,11 @@ inline Kind KindOf(std::string_view path) {
     if (path.rfind(kStrongboxes, 0) == 0 && path.size() > 10 && path.substr(path.size() - 10) == "Expedition")
         return Kind::Strongbox;
     if (PropBlastOf(path).sure > 0.f) return Kind::Prop;
+    // A boss frozen in the dig, freed by a blast (a tablet's "additional frozen boss",
+    // map_expedition_num_frozen_bosses_+): Metadata/Monsters/<Family>/<Boss>STANDALONEExpedition,
+    // five of them in 1.0 MonsterVarieties (Zekoa, Oloton, Tetzcatl, Yaota, Xilozoma).
+    if (path.rfind("Metadata/Monsters/", 0) == 0 && path.size() > 20 && path.substr(path.size() - 20) == "STANDALONEExpedition")
+        return Kind::Boss;
     if (path.rfind(kObjects, 0) != 0) return Kind::None;
     const std::string_view name = path.substr(kObjects.size());
     if (name == "ExpeditionDetonator") return Kind::Detonator;
@@ -77,18 +82,20 @@ inline Kind KindOf(std::string_view path) {
 enum Reward : int {
     kCurrencyRare, kCurrency, kUnique, kRunes, kGems, kGear, kMaps, kGrandOther,
     kChestRare, kChestMagic, kChestNormal, kRareMonster, kMonster, kStrongbox, kResearchStrongbox, kUnknown,
+    kFrozenBoss,  // after kUnknown: worths are saved by position, so a new one goes on the end
     kRewardCount
 };
 inline constexpr const char* kRewardNames[kRewardCount] = {
     "Rare currency", "Currency", "Uniques", "Runes", "Gems", "Armour and weapons", "Maps", "Other reward chest",
     "Rare chest", "Magic chest", "Chest", "Rare monster marker", "Monster marker", "Strongbox",
-    "Researcher's strongbox", "Marker not yet seen"};
+    "Researcher's strongbox", "Marker not yet seen", "Frozen boss"};
 
 // Defaults from AutoExpedition's own table: its relative worths, here read as chaos. The monster
 // markers are its pack figures summed (a rare marker 1.05 rares, 0.41 magic, 0.77 normal at 20 /
 // 6.45 / 0.5; a monster marker 1.39 normal, 0.74 magic, 0.095 rare); a type it does not price is 1.
+// A frozen boss is 60, as each of the five is in its table (the same as a monolith's boss).
 inline constexpr float kDefaultWorth[kRewardCount] = {
-    90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f, 24.f, 7.4f, 5.f, 40.f, 1.f};
+    90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f, 24.f, 7.4f, 5.f, 40.f, 1.f, 60.f};
 
 inline Reward RewardOf(std::string_view icon) {
     constexpr std::string_view prefix = "RewardChest";
@@ -216,6 +223,18 @@ inline float ExtentOf(Kind kind, std::string_view path) {
     if (kind == Kind::Strongbox) return 4.25f;
     if (kind == Kind::Prop && path.find("ExplodingFill_BoomBarrel") != std::string_view::npos) return 5.2f;
     return 2.25f;
+}
+
+// How many charges, in placement order, have gone off since the detonator was pressed. A charge
+// seen since then and gone now went off, and so did every charge before it: the chain goes off in
+// order. A charge never seen (out of the game's range for the player) goes with the next seen one.
+// shortcut: a seen charge that leaves the player's range counts as gone off; the game's own
+// "exploded" state would tell them apart if a drawn blast ever drops early.
+inline size_t ChargesGoneOff(const std::vector<bool>& seen, const std::vector<bool>& liveNow) {
+    size_t gone = 0;
+    for (size_t i = 0; i < seen.size() && i < liveNow.size(); ++i)
+        if (seen[i] && !liveNow[i]) gone = i + 1;
+    return gone;
 }
 
 // The charge total before the game holds it (its controller exists only once a charge is down):

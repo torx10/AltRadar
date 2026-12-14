@@ -304,6 +304,18 @@ static void TestExpeditionData() {
     assert(StrongboxReward("Metadata/Chests/StrongBoxes/BasicStrongboxExpedition") == kStrongbox);
     assert(KindOf("Metadata/Terrain/Gallows/Leagues/Expedition/Objects/ExplodingFill_BoomBarrel") == Kind::Prop);
     assert(KindOf("Metadata/Terrain/Gallows/Leagues/Expedition/Objects/ExplodingFill_StrongBox") == Kind::None);
+    // A tablet's frozen boss (1.0 MonsterVarieties); its usual map version is not one.
+    assert(KindOf("Metadata/Monsters/VaalBossStatue/VaalStatueBossSTANDALONEExpedition") == Kind::Boss);
+    assert(KindOf("Metadata/Monsters/Quadrilla/QuadrillaBossSTANDALONEExpedition@71") == Kind::Boss);
+    assert(KindOf("Metadata/Monsters/ReaperBoss/EzomyteReaperBossSTANDALONE") == Kind::None);
+    assert(std::string_view(kFarTerms).find("STANDALONEExpedition") != std::string_view::npos);
+    assert(kDefaultWorth[kFrozenBoss] == 60.f && kFrozenBoss == kRewardCount - 1);
+    // Gone off: a charge seen and gone, and every one before it; a charge never seen waits for a later one.
+    assert(ChargesGoneOff({true, true, true}, {true, true, true}) == 0);
+    assert(ChargesGoneOff({true, true, true}, {false, true, true}) == 1);
+    assert(ChargesGoneOff({true, false, true}, {false, false, true}) == 1);  // the unseen second waits
+    assert(ChargesGoneOff({true, false, true}, {false, false, false}) == 3);
+    assert(ChargesGoneOff({false, false}, {false, false}) == 0);
     const PropBlast oil = PropBlastOf("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Basin/Objects/OilWell@3");
     assert(oil.sure == 110.f && oil.most == 112.f);
     assert(PropBlastOf("Metadata/Terrain/Objects/OilWell").sure == 0.f);  // not the dig's
@@ -709,6 +721,31 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     clamped.Load(pluginDir);
     assert(clamped.PathLineWidth == 3.f && clamped.PathArrowSpacing == 12 && clamped.PathArrowSpeed == 0);
     assert(clamped.PathGroundRange == 500);
+
+    // The look: saved, clamped, and the old per-path colour option read as its mode.
+    RadarConfig look;
+    look.PathColorMode = 2;
+    look.PathColor = ImVec4(0.2f, 0.4f, 0.6f, 1.f);
+    look.PathOpacity = 0.5f;
+    look.PathLineStyle = 1;
+    look.PathOutline = false;
+    look.PathArrowShape = 2;
+    look.PathArrowSize = 1.5f;
+    look.Save(pluginDir);
+    RadarConfig lookBack;
+    lookBack.Load(pluginDir);
+    assert(lookBack.PathColorMode == 2 && lookBack.PathColor.z == 0.6f && lookBack.PathOpacity == 0.5f);
+    assert(lookBack.PathLineStyle == 1 && !lookBack.PathOutline && lookBack.PathArrowShape == 2 && lookBack.PathArrowSize == 1.5f);
+    WriteRaw(pluginDir / "config" / "settings.json", R"({"PathMulticolor": true, "PathOpacity": 0, "PathLineStyle": 7})");
+    RadarConfig oldLook;
+    oldLook.Load(pluginDir);
+    assert(oldLook.PathColorMode == 1 && oldLook.PathOpacity == 0.1f && oldLook.PathLineStyle == 2);
+    // An Expedition worth list from before the frozen boss keeps its values and the boss's default.
+    WriteRaw(pluginDir / "config" / "settings.json",
+             R"({"ExpeditionWorth": [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]})");
+    RadarConfig oldWorth;
+    oldWorth.Load(pluginDir);
+    assert(oldWorth.ExpeditionWorth[15] == 16.f && oldWorth.ExpeditionWorth[16] == 60.f);
 
     // the old guessed panel list moves to the captured name; a list of the user's own stays
     WriteRaw(pluginDir / "config" / "settings.json", R"({"PathHidePanels": "world,waypoint,atlas"})");
@@ -1588,6 +1625,14 @@ static void TestPathArrows() {
     const auto all = ResampleAlong({{0, 0}, {10, 0}}, 6.f, 100.f);
     assert(all.size() == 3 && all.back().x == 10.f);  // 0, 6, then the end
     assert(ResampleAlong({{5, 5}}, 6.f, 100.f).size() == 1);
+
+    // Dashes: 10 on, 5 off along the L; one turns the corner as two pieces.
+    const auto dashes = DashesAlong({{0, 0}, {20, 0}, {20, 20}}, 10.f, 5.f);
+    assert(dashes.size() == 4);  // 0-10 | 15-20 + corner 0-5 | 30-40 (y 10-20)
+    assert(dashes[0].second.x == 10.f && dashes[1].first.x == 15.f && dashes[1].second.x == 20.f);
+    assert(dashes[2].first.y == 0.f && std::fabs(dashes[2].second.y - 5.f) < 1e-3f);
+    assert(std::fabs(dashes[3].first.y - 10.f) < 1e-3f && dashes[3].second.y == 20.f);
+    assert(DashesAlong({{0, 0}}, 10.f, 5.f).empty() && DashesAlong({{0, 0}, {5, 0}}, 0.f, 5.f).empty());
     // Hide a reached path; 0 never hides.
     assert(WithinCells(0, 0, 3, 4, 5.f) && !WithinCells(0, 0, 3, 4, 4.9f) && !WithinCells(0, 0, 0, 0, 0.f));
 }

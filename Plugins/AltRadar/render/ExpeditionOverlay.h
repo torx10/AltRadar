@@ -85,6 +85,7 @@ public:
     int total = 0;
     bool totalKnown = false;
     std::vector<std::pair<float, float>> placed;  // grid, in placement order
+    size_t goneOff = 0;  // after detonation: how many of placed, in order, have gone off
     std::map<uint32_t, Target> targets;
     std::shared_ptr<const RadarPath::ExpeditionResult> plan;  // the latest, current or not
     bool planCurrent = false;
@@ -138,7 +139,8 @@ public:
         total = totalKnown ? charges.total : RadarExpedition::EstimatedCharges(mods);
         phys = RadarExpedition::PhysicsFor(mods.logbook || (totalKnown && total >= RadarExpedition::kGrandChargeThreshold), mods);
         placed.clear();
-        if (charges.known && charges.placed.size() >= m_livePlaced.size())
+        m_placedFromCharges = charges.known && charges.placed.size() >= m_livePlaced.size();
+        if (m_placedFromCharges)
             for (const auto& [x, y] : charges.placed) placed.emplace_back(static_cast<float>(x), static_cast<float>(y));
         else
             for (const auto& [id, p] : m_livePlaced) placed.push_back(p);
@@ -146,6 +148,7 @@ public:
 
         if (activated) {
             status = Status::Detonated;
+            TrackGoneOff();
             return;
         }
         RadarExpedition::PlanInput in;
@@ -197,7 +200,8 @@ public:
         const Painter paint{dl, ctx, snap, largeMapProj, large ? View::LargeMap : View::MiniMap};
         const ImU32 planColor = ImGui::ColorConvertFloat4ToU32(cfg.ExpeditionPlanColor);
         const ImU32 blastColor = ImGui::ColorConvertFloat4ToU32(cfg.ExpeditionBlastColor);
-        for (const auto& [x, y] : placed) paint.Disc(x, y, phys.radius, WithAlpha(blastColor, 50), WithAlpha(blastColor, 200));
+        for (size_t i = activated ? goneOff : 0; i < placed.size(); ++i)
+            paint.Disc(placed[i].first, placed[i].second, phys.radius, WithAlpha(blastColor, 50), WithAlpha(blastColor, 200));
         if (!activated) {
             const auto head = placed.empty() ? std::make_pair(detX, detY) : placed.back();
             const int left = total - static_cast<int>(placed.size());
@@ -258,6 +262,21 @@ private:
     }
     static ImU32 WithAlpha(ImU32 c, int a) { return (c & 0x00FFFFFFu) | (static_cast<ImU32>(a) << 24); }
 
+    // Which placed charges are still standing: a charge is its explosive entity, gone once it goes off.
+    void TrackGoneOff() {
+        if (!m_placedFromCharges) {  // the live charges themselves: one gone off is already not in placed
+            goneOff = 0;
+            return;
+        }
+        std::vector<bool> live(placed.size(), false);
+        for (size_t i = 0; i < placed.size(); ++i)
+            for (const auto& [id, p] : m_livePlaced)
+                live[i] = live[i] || std::hypot(p.first - placed[i].first, p.second - placed[i].second) <= 3.f;
+        m_seen.resize(placed.size(), false);
+        for (size_t i = 0; i < placed.size(); ++i) m_seen[i] = m_seen[i] || live[i];
+        goneOff = std::max(goneOff, RadarExpedition::ChargesGoneOff(m_seen, live));
+    }
+
     void ReadEntities(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap) {
         m_livePlaced.clear();
         for (const auto& e : snap.Entities) {
@@ -293,6 +312,9 @@ private:
                 t.completed = e.Components.Chest && ctx->Components.IsChestOpened(e.Components.Chest);
             } else if (kind == Kind::Prop) {
                 t.blast = RadarExpedition::PropBlastOf(RadarData::NarrowPath(e.Path));
+            } else if (kind == Kind::Boss) {
+                t.reward = RadarExpedition::kFrozenBoss;
+                t.completed = e.MaxHP > 0 && e.CurrentHP <= 0;  // slain: freed earlier
             }
             if (kind == Kind::Remnant && !t.modsRead && e.Components.HasOMP()) {
                 for (const auto& m : ctx->Components.EnumerateMonsterMods(e.Components.OMP))
@@ -363,7 +385,8 @@ private:
                     if (t.reward == RadarExpedition::kRareMonster || t.reward == RadarExpedition::kMonster)
                         t.monsters = RadarExpedition::MarkerMonsters(t.reward == RadarExpedition::kRareMonster, t.value);
                     break;
-                case Kind::Strongbox: t.value = t.completed ? 0.f : cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
+                case Kind::Strongbox:
+                case Kind::Boss: t.value = t.completed ? 0.f : cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
                 case Kind::Monolith:
                     t.value = t.completed ? 0.f
                                           : t.price * cfg.ExpeditionPriceScale
@@ -521,6 +544,8 @@ private:
     uint64_t m_area = UINT64_MAX;
     Clock::time_point m_entitiesAt{}, m_modsAt{}, m_runesAt{}, m_chargesAt{}, m_sentAt{};
     std::vector<std::pair<uint32_t, std::pair<float, float>>> m_livePlaced;
+    std::vector<bool> m_seen;  // after detonation: each placed charge seen standing since
+    bool m_placedFromCharges = false;  // placed is the game's list, not the live explosives
     uint32_t m_slot = 0;
     uint64_t m_sentHash = 0;
 };

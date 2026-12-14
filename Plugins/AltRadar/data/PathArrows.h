@@ -4,7 +4,9 @@
 // `phase` so that a phase growing with time makes the arrows flow toward the target. Spacing is in
 // screen pixels, so the arrows stay evenly spread at any map zoom.
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace RadarPath {
@@ -32,6 +34,34 @@ inline std::vector<Arrow> ArrowsAlong(const std::vector<Vec2>& line, float spaci
         for (; next <= walked + len; next += spacing) {
             const float t = (next - walked) / len;
             out.push_back({{line[i].x + dx * t, line[i].y + dy * t}, {dx / len, dy / len}});
+        }
+        walked += len;
+    }
+    return out;
+}
+
+// The drawn pieces of a dashed line: `on` pixels drawn, then `off` skipped, from the line's start.
+// A dash that turns a corner comes out as two pieces.
+inline std::vector<std::pair<Vec2, Vec2>> DashesAlong(const std::vector<Vec2>& line, float on, float off) {
+    std::vector<std::pair<Vec2, Vec2>> out;
+    if (line.size() < 2 || on <= 0.f) return out;
+    const float period = on + std::max(0.f, off);
+    float walked = 0.f;  // distance along the line at line[i]
+    for (size_t i = 0; i + 1 < line.size(); ++i) {
+        const float dx = line[i + 1].x - line[i].x, dy = line[i + 1].y - line[i].y;
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len <= 0.f) continue;
+        const auto at = [&](float s) { return Vec2{line[i].x + dx * s / len, line[i].y + dy * s / len}; };
+        for (float s = 0.f; s < len;) {
+            const float inPeriod = std::fmod(walked + s, period);
+            // At least a thousandth of a pixel a step, so rounding cannot stall the walk.
+            if (inPeriod < on) {
+                const float e = std::min(len, s + std::max(on - inPeriod, 1e-3f));
+                out.push_back({at(s), at(e)});
+                s = e;
+            } else {
+                s += std::max(period - inPeriod, 1e-3f);
+            }
         }
         walked += len;
     }

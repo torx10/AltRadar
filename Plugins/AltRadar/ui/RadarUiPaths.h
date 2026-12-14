@@ -18,8 +18,6 @@ inline void DrawPathsTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay&
         });
         ImGui::BeginDisabled(!cfg.EnablePathFinder);
         Card("##pfPaths", ICON_FA_LOCATION_DOT, "Paths", nullptr, [&] {
-            Check("A colour per path", "pathMulticolor", &cfg.PathMulticolor,
-                  "Give each path its own colour instead of its target's.");
             const LabelColumn col({"Hide within"});
             SliderIntRow(col, "Hide within", "##pathHideWithin", &cfg.PathHideWithin, 0, 100,
                          cfg.PathHideWithin == 0 ? "never" : "%d cells",
@@ -41,10 +39,27 @@ inline void DrawPathsTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverlay&
     }, [&] {
         ImGui::BeginDisabled(!cfg.EnablePathFinder);
         Card("##pfLook", ICON_FA_PALETTE, "Look", nullptr, [&] {
-            const LabelColumn col({"Line width", "Arrow spacing", "Arrow speed"});
+            const LabelColumn col({"Colour", "Line", "Line width", "Opacity", "Arrows", "Arrow size", "Arrow spacing",
+                                   "Arrow speed"});
+            col.Row("Colour");
+            Combo("##pathColorMode", cfg.PathColorMode, {"The target's", "One per path", "One for all"});
+            Tip("The target's: each path in its landmark's or marker's colour. One per path: each its own,\n"
+                "told apart where paths run side by side. One for all: the colour beside it.");
+            if (cfg.PathColorMode == 2) {
+                ImGui::SameLine();
+                Swatch("##pathColour", cfg.PathColor);
+            }
+            col.Row("Line");
+            Combo("##pathLineStyle", cfg.PathLineStyle, {"Solid", "Dashed", "Dotted"});
             SliderFloatRow(col, "Line width", "##pathWidth", &cfg.PathLineWidth, 0.5f, 3.f, "x%.1f");
+            SliderFloatRow(col, "Opacity", "##pathOpacity", &cfg.PathOpacity, 0.1f, 1.f, "%.2f",
+                           "The paths, their arrows and the light pillars on the ground; the wisp route too.");
+            Check("Dark edge", "pathOutline", &cfg.PathOutline, "A dark edge along the line and arrows, so they read on any ground.");
             Check("Moving arrows along the path", "pathArrows", &cfg.PathArrows);
             ImGui::BeginDisabled(!cfg.PathArrows);
+            col.Row("Arrows");
+            Combo("##pathArrowShape", cfg.PathArrowShape, {"Arrowhead", "Chevron", "Dot"});
+            SliderFloatRow(col, "Arrow size", "##arrowSize", &cfg.PathArrowSize, 0.5f, 3.f, "x%.1f");
             SliderIntRow(col, "Arrow spacing", "##arrowSpacing", &cfg.PathArrowSpacing, 12, 80, "%d px");
             SliderIntRow(col, "Arrow speed", "##arrowSpeed", &cfg.PathArrowSpeed, 0, 120,
                          cfg.PathArrowSpeed == 0 ? "still" : "%d px/s");

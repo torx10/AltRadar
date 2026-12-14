@@ -73,12 +73,18 @@ struct RadarConfig {
     int   EntityUpdateIntervalMs = 33;  // at most this often: full snapshot + entity marker rebuild
     bool  ShowWispCounter = true;
     bool  EnablePathFinder = true;     // draw the way to targets marked Draw Path
-    bool  PathMulticolor = false;      // a distinct colour per path instead of the target's
+    int   PathColorMode = 0;           // 0 the target's colour, 1 a colour per path, 2 PathColor for every path
+    ImVec4 PathColor{1.f, 170.f / 255.f, 40.f / 255.f, 1.f};
     bool  RuneShapePathToBest = false; // path to the best-weighted Runeshape(s)
     bool  PathArrows = true;           // animated arrows along paths and the wisp route
     bool  PathInWorld = true;          // also draw paths on the ground while the large map is closed
     int   PathHideWithin = 20;         // hide a target's path within this many cells of it (0 = never)
     float PathLineWidth = 1.f;         // path line and arrow size, x the built-in width
+    float PathOpacity = 1.f;           // paths, their arrows and light pillars (0.1-1)
+    int   PathLineStyle = 0;           // 0 solid, 1 dashed, 2 dotted
+    bool  PathOutline = true;          // a dark edge along the line and arrows
+    int   PathArrowShape = 0;          // 0 filled arrowhead, 1 open chevron, 2 dot
+    float PathArrowSize = 1.f;         // arrows, x the line width's size
     int   PathArrowSpacing = 28;       // px between arrows on the maps (x1.7 on the ground)
     int   PathArrowSpeed = 30;         // px a second the arrows drift (0 = still)
     int   PathGroundRange = 250;       // cells of each path drawn on the ground
@@ -137,8 +143,8 @@ struct RadarConfig {
     bool  ExpeditionRewardsAll = false;     // every reward seen in the area, not only this encounter's
     bool  ExpeditionOnGround = true;        // the next planned charges on the ground
     // By RadarExpedition::Reward, defaults RadarExpedition::kDefaultWorth (the self-test checks they match).
-    std::array<float, 16> ExpeditionWorth{90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f,
-                                          24.f, 7.4f, 5.f, 40.f, 1.f};
+    std::array<float, 17> ExpeditionWorth{90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f,
+                                          24.f, 7.4f, 5.f, 40.f, 1.f, 60.f};
     float ExpeditionPriceScale = 1.f;       // what a chaos of a monolith's price counts for beside those worths
     float ExpeditionWaveScale = 1.f;        // what a monolith's monster waves count for (1 = AutoExpedition's table)
     float ExpeditionRuneWeightValue = 1.f;  // a Runeshape's rune weight point, in chaos
@@ -224,6 +230,11 @@ struct RadarConfig {
         PathInWorld = j.value("PathInWorld", PathInWorld);
         PathHideWithin = std::clamp(j.value("PathHideWithin", PathHideWithin), 0, 100);
         PathLineWidth = std::clamp(j.value("PathLineWidth", PathLineWidth), 0.5f, 3.f);
+        PathOpacity = std::clamp(j.value("PathOpacity", PathOpacity), 0.1f, 1.f);
+        PathLineStyle = std::clamp(j.value("PathLineStyle", PathLineStyle), 0, 2);
+        PathOutline = j.value("PathOutline", PathOutline);
+        PathArrowShape = std::clamp(j.value("PathArrowShape", PathArrowShape), 0, 2);
+        PathArrowSize = std::clamp(j.value("PathArrowSize", PathArrowSize), 0.5f, 3.f);
         PathArrowSpacing = std::clamp(j.value("PathArrowSpacing", PathArrowSpacing), 12, 80);
         PathArrowSpeed = std::clamp(j.value("PathArrowSpeed", PathArrowSpeed), 0, 120);
         PathGroundRange = std::clamp(j.value("PathGroundRange", PathGroundRange), 60, 500);
@@ -280,7 +291,9 @@ struct RadarConfig {
             for (size_t i = 0; i < 4; ++i)
                 if (j["WispRouteWeights"][i].is_number())
                     WispRouteWeights[i] = std::clamp(j["WispRouteWeights"][i].get<float>(), 0.f, 5.f);
-        PathMulticolor = j.value("PathMulticolor", PathMulticolor);
+        // PathMulticolor: the per-path colour option before there was a choice of three.
+        PathColorMode = std::clamp(j.value("PathColorMode", j.value("PathMulticolor", false) ? 1 : 0), 0, 2);
+        readColor("PathColor", PathColor);
         ExpeditionPlanner = j.value("ExpeditionPlanner", ExpeditionPlanner);
         ExpeditionInfo = j.value("ExpeditionInfo", ExpeditionInfo);
         ExpeditionInfoLocked = j.value("ExpeditionInfoLocked", ExpeditionInfoLocked);
@@ -290,8 +303,8 @@ struct RadarConfig {
         ExpeditionOnGround = j.value("ExpeditionOnGround", ExpeditionOnGround);
         // A new key with 0.7.7's worth types: the old ExpeditionRewardValues (7 types) is left behind.
         if (j.contains("ExpeditionWorth") && j["ExpeditionWorth"].is_array()
-            && j["ExpeditionWorth"].size() == ExpeditionWorth.size())
-            for (size_t i = 0; i < ExpeditionWorth.size(); ++i)
+            && j["ExpeditionWorth"].size() <= ExpeditionWorth.size())  // an older, shorter list keeps the new defaults
+            for (size_t i = 0; i < j["ExpeditionWorth"].size(); ++i)
                 if (j["ExpeditionWorth"][i].is_number())
                     ExpeditionWorth[i] = std::clamp(j["ExpeditionWorth"][i].get<float>(), 0.f, 10000.f);
         ExpeditionRuneWeightValue = std::clamp(j.value("ExpeditionRuneWeightValue", ExpeditionRuneWeightValue), 0.f, 1000.f);
@@ -380,6 +393,11 @@ struct RadarConfig {
         j["PathInWorld"] = PathInWorld;
         j["PathHideWithin"] = PathHideWithin;
         j["PathLineWidth"] = PathLineWidth;
+        j["PathOpacity"] = PathOpacity;
+        j["PathLineStyle"] = PathLineStyle;
+        j["PathOutline"] = PathOutline;
+        j["PathArrowShape"] = PathArrowShape;
+        j["PathArrowSize"] = PathArrowSize;
         j["PathArrowSpacing"] = PathArrowSpacing;
         j["PathArrowSpeed"] = PathArrowSpeed;
         j["PathGroundRange"] = PathGroundRange;
@@ -421,7 +439,8 @@ struct RadarConfig {
         j["WispRoute"] = WispRoute;
         j["WispRouteStops"] = WispRouteStops;
         j["WispRouteWeights"] = WispRouteWeights;
-        j["PathMulticolor"] = PathMulticolor;
+        j["PathColorMode"] = PathColorMode;
+        j["PathColor"] = {PathColor.x, PathColor.y, PathColor.z, PathColor.w};
         j["ExpeditionPlanner"] = ExpeditionPlanner;
         j["ExpeditionInfo"] = ExpeditionInfo;
         j["ExpeditionInfoLocked"] = ExpeditionInfoLocked;

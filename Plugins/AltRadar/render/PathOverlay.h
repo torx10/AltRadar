@@ -162,7 +162,7 @@ public:
         for (const auto& path : result->paths)
             for (const auto& t : targets)
                 if (t.key == path.key && t.label && !dismissals.Hidden(t.key, t.gridX, t.gridY))
-                    paint.Label(t.gridX, t.gridY, t.name, cfg.PathMulticolor ? PaletteColor(path.key) : t.color);
+                    paint.Label(t.gridX, t.gridY, t.name, ColorFor(cfg, path.key, t.color));
     }
 
     // On the ground of the game view (the large map closed): the nearest PathGroundRange cells of
@@ -176,6 +176,13 @@ public:
         paint.worldScale = WorldToGridScale(snap, ctx);
         paint.playerHeight = TerrainHeightAtGrid(ctx, snap.Player.GridPositionX, snap.Player.GridPositionY);
         DrawWith(paint, cfg);
+    }
+
+    // A path's colour as the Paths tab sets it: its target's, its own, or one for all.
+    static ImU32 ColorFor(const RadarData::RadarConfig& cfg, uint64_t key, ImU32 targetColor) {
+        return cfg.PathColorMode == 1 ? PaletteColor(key)
+               : cfg.PathColorMode == 2 ? ImGui::ColorConvertFloat4ToU32(cfg.PathColor)
+                                        : targetColor;
     }
 
     static ImU32 PaletteColor(uint64_t key) {
@@ -216,7 +223,7 @@ private:
                 if (t.key == path.key) spec = &t;
             if (!spec) continue;  // no longer wanted
             if (dismissals.Hidden(spec->key, spec->gridX, spec->gridY)) continue;  // reached or clicked away
-            const ImU32 color = cfg.PathMulticolor ? PaletteColor(path.key) : spec->color;
+            const ImU32 color = ColorFor(cfg, path.key, spec->color);
             paint.Line(JoinPlayer(px, py, path.points, spec), color);
             if (paint.view == View::World && cfg.PathBeacons) paint.Beacon(spec->gridX, spec->gridY, color);
             if (spec->label && paint.view == View::World) paint.Label(spec->gridX, spec->gridY, spec->name, color);
@@ -251,17 +258,37 @@ private:
             return s.valid;
         }
 
+        // A colour at the Paths tab's opacity, times `scale`.
+        ImU32 Faded(ImU32 c, float scale) const {
+            const float a = static_cast<float>((c >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(cfg.PathOpacity, 0.1f, 1.f) * scale;
+            return (c & ~IM_COL32_A_MASK) | (static_cast<ImU32>(std::clamp(a, 0.f, 255.f)) << IM_COL32_A_SHIFT);
+        }
+
         void Line(const std::vector<GridPoint>& path, ImU32 color) const {
             const bool world = view == View::World;
             const std::vector<GridPoint> pts =
                 world ? RadarPath::ResampleAlong(path, kWorldStepCells, static_cast<float>(cfg.PathGroundRange)) : path;
             const float thickness = (world ? 4.f : view == View::LargeMap ? 2.5f : 2.f) * cfg.PathLineWidth;
+            color = Faded(color, 1.f);
+            const ImU32 edge = Faded(IM_COL32(0, 0, 0, 150), 1.f);
             std::vector<RadarPath::Vec2> run;
+            auto segment = [&](ImVec2 a, ImVec2 b) {
+                if (cfg.PathOutline) dl->AddLine(a, b, edge, thickness + 2.f);
+                dl->AddLine(a, b, color, thickness);
+            };
             auto flush = [&] {
-                for (size_t i = 0; i + 1 < run.size(); ++i) {
-                    const ImVec2 a(run[i].x, run[i].y), b(run[i + 1].x, run[i + 1].y);
-                    dl->AddLine(a, b, IM_COL32(0, 0, 0, 150), thickness + 2.f);
-                    dl->AddLine(a, b, color, thickness);
+                if (cfg.PathLineStyle == 1) {
+                    for (const auto& [a, b] : RadarPath::DashesAlong(run, thickness * 5.f, thickness * 3.5f))
+                        segment(ImVec2(a.x, a.y), ImVec2(b.x, b.y));
+                } else if (cfg.PathLineStyle == 2) {
+                    for (const auto& d : RadarPath::ArrowsAlong(run, thickness * 3.f, 0.f)) {
+                        const ImVec2 c(d.pos.x, d.pos.y);
+                        if (cfg.PathOutline) dl->AddCircleFilled(c, thickness * 0.75f + 1.f, edge);
+                        dl->AddCircleFilled(c, thickness * 0.75f, color);
+                    }
+                } else {
+                    for (size_t i = 0; i + 1 < run.size(); ++i)
+                        segment(ImVec2(run[i].x, run[i].y), ImVec2(run[i + 1].x, run[i + 1].y));
                 }
                 if (cfg.PathArrows) {
                     // Drifting toward the target; further apart on the ground, where paths are larger.
@@ -283,13 +310,32 @@ private:
             flush();
         }
 
+        // color already carries the opacity (Line fades it).
         void Chevron(const RadarPath::Arrow& a, ImU32 color) const {
-            const float size = (view == View::World ? 8.f : view == View::LargeMap ? 5.f : 4.f) * cfg.PathLineWidth;
+            const float size =
+                (view == View::World ? 8.f : view == View::LargeMap ? 5.f : 4.f) * cfg.PathLineWidth * cfg.PathArrowSize;
+            const ImU32 edge = Faded(IM_COL32(0, 0, 0, 170), 1.f);
+            const ImVec2 at(a.pos.x, a.pos.y);
+            if (cfg.PathArrowShape == 2) {
+                if (cfg.PathOutline) dl->AddCircleFilled(at, size * 0.45f + 1.5f, edge);
+                dl->AddCircleFilled(at, size * 0.45f, color);
+                return;
+            }
             const ImVec2 tip(a.pos.x + a.dir.x * size, a.pos.y + a.dir.y * size);
             const ImVec2 back(a.pos.x - a.dir.x * size, a.pos.y - a.dir.y * size);
             const ImVec2 side(-a.dir.y * size, a.dir.x * size);
             const ImVec2 l(back.x + side.x, back.y + side.y), r(back.x - side.x, back.y - side.y);
-            dl->AddTriangleFilled(tip, l, r, IM_COL32(0, 0, 0, 170));
+            if (cfg.PathArrowShape == 1) {
+                const float w = std::max(1.5f, size * 0.25f);
+                if (cfg.PathOutline) {
+                    dl->AddLine(l, tip, edge, w + 2.f);
+                    dl->AddLine(r, tip, edge, w + 2.f);
+                }
+                dl->AddLine(l, tip, color, w);
+                dl->AddLine(r, tip, color, w);
+                return;
+            }
+            if (cfg.PathOutline) dl->AddTriangleFilled(tip, l, r, edge);
             const ImVec2 l2(back.x + side.x * 0.6f, back.y + side.y * 0.6f), r2(back.x - side.x * 0.6f, back.y - side.y * 0.6f);
             dl->AddTriangleFilled(tip, l2, r2, color);
         }
@@ -329,9 +375,10 @@ private:
             ImVec2 s;
             if (!Project(gx, gy, s)) return;
             const ImVec2 top(s.x, s.y - 90.f);
-            dl->AddLine(s, top, IM_COL32(0, 0, 0, 150), 7.f);
+            color = Faded(color, 1.f);
+            dl->AddLine(s, top, Faded(IM_COL32(0, 0, 0, 150), 1.f), 7.f);
             dl->AddLine(s, top, color, 4.f);
-            dl->AddCircle(s, 12.f, IM_COL32(0, 0, 0, 170), 0, 5.f);
+            dl->AddCircle(s, 12.f, Faded(IM_COL32(0, 0, 0, 170), 1.f), 0, 5.f);
             dl->AddCircle(s, 12.f, color, 0, 2.5f);
         }
     };

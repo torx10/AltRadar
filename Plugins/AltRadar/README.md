@@ -110,8 +110,9 @@ Seven tabs, grouped by what you are doing:
   for one area or every area of its category (Acts or Endgame); saved in `config/targets/rooms.json`;
   ships with the Viridian Wildwood's feature rooms
 - **Paths** — the walking route to every landmark and room target with Draw Path ticked, to the
-  best Runeshape and through the wisp deposits (both set on Leagues) and to the campaign step; one colour per target or one per path, with animated
-  arrows. With the large map closed the paths are also drawn on the ground, with a light pillar on
+  best Runeshape and through the wisp deposits (both set on Leagues) and to the campaign step, with animated arrows. **Look** sets the colour (the target's, one per path, or one
+  for all), the line (solid, dashed or dotted), its width and opacity, a dark edge, and the arrows'
+  shape (arrowhead, chevron or dot), size, spacing and speed. With the large map closed the paths are also drawn on the ground, with a light pillar on
   each target in view; a path is hidden once you are within a set distance of its target, and
   ground paths hide under the waypoint map. **Paths to every exit** adds a path to each exit the
   radar can see, labelled with where it leads ("To: The Grelwood"; "Exit" when that is not a
@@ -127,7 +128,7 @@ Seven tabs, grouped by what you are doing:
   (the game's explosive controller, else an estimate from the map's mods), the placement reach
   and blast radius with the map's mods (in the game's own integer arithmetic; a blast catches a thing
   at its edge, so a buried strongbox or barrel from further away than a marker), and plans a chain of charges over the walkable grid to
-  the chests, markers, buried strongboxes, monoliths and remnants worth most (a worth per reward
+  the chests, markers, buried strongboxes, a tablet's frozen bosses (worth 60 each by default), monoliths and remnants worth most (a worth per reward
   chest type, per marker read from its model, per strongbox, a price scale and rune weights for the
   monoliths, remnants with mods you pick to avoid are kept out of every blast). It also counts
   the monsters: each monolith's waves and the packs a marker brings, with the remnant runes a
@@ -138,8 +139,8 @@ Seven tabs, grouped by what you are doing:
   Faridun explosives and oil wells a charge sets off are counted with their own blast, and never
   one that would reach an avoided remnant. The plan starts greedy, then spends up to a quarter of a
   second on the worker thread trying restarts and repairs, and keeps the best. The plan is drawn
-  on the minimap and large map (numbered charges, blast discs, the walk between them) and the next
-  charges on the ground; an info window shows charges, reach and the plan, and a rewards window
+  on the minimap and large map (numbered charges, blast discs, the walk between them; once the detonator is pressed each blast's
+  disc goes as its charge goes off) and the next charges on the ground; an info window shows charges, reach and the plan, and a rewards window
   lists what the plan uncovers and what it leaves
 - **Valuable drops** (Markers tab) — ground items worth at least an amount you set, in Exalted or
   Divine, priced by POE2Fixer (poe2scout, the league chosen in POE2Fixer) by what the item is, so
