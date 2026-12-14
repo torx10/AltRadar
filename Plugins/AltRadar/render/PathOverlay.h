@@ -248,14 +248,14 @@ private:
                 const float wx = snap.Player.WorldX + (gx - snap.Player.GridPositionX) * worldScale;
                 const float wy = snap.Player.WorldY + (gy - snap.Player.GridPositionY) * worldScale;
                 const float wz = snap.Player.WorldZ + TerrainHeightAtGrid(ctx, gx, gy) - playerHeight;
-                return ctx->Render.WorldToScreen(wx, wy, wz, out.x, out.y);
+                return ctx->Render.WorldToScreen(wx, wy, wz, out.x, out.y) && std::isfinite(out.x) && std::isfinite(out.y);
             }
             const ProjectedScreen s =
                 view == View::LargeMap
                     ? ProjectGridLargeMapLayer(*largeMapProj, ctx, snap, gx, gy, 0.f, MapLayerSubject::Terrain)
                     : ProjectGridToMiniMapScreen(ctx, snap, gx, gy, TerrainHeightAtGrid(ctx, gx, gy), 6.f);
             out = ImVec2(s.sx, s.sy);
-            return s.valid;
+            return s.valid && std::isfinite(out.x) && std::isfinite(out.y);
         }
 
         // A colour at the Paths tab's opacity, times `scale`.
@@ -272,16 +272,20 @@ private:
             color = Faded(color, 1.f);
             const ImU32 edge = Faded(IM_COL32(0, 0, 0, 150), 1.f);
             std::vector<RadarPath::Vec2> run;
+            // Dashes, dots and arrows only where they can be seen (the screen, plus room for an arrow).
+            const ImVec2 screen = ImGui::GetIO().DisplaySize;
+            const float margin = 64.f * std::max(1.f, cfg.PathLineWidth * cfg.PathArrowSize);
+            const RadarPath::View shown{-margin, -margin, screen.x + margin, screen.y + margin};
             auto segment = [&](ImVec2 a, ImVec2 b) {
                 if (cfg.PathOutline) dl->AddLine(a, b, edge, thickness + 2.f);
                 dl->AddLine(a, b, color, thickness);
             };
             auto flush = [&] {
                 if (cfg.PathLineStyle == 1) {
-                    for (const auto& [a, b] : RadarPath::DashesAlong(run, thickness * 5.f, thickness * 3.5f))
+                    for (const auto& [a, b] : RadarPath::DashesAlong(run, thickness * 5.f, thickness * 3.5f, shown))
                         segment(ImVec2(a.x, a.y), ImVec2(b.x, b.y));
                 } else if (cfg.PathLineStyle == 2) {
-                    for (const auto& d : RadarPath::ArrowsAlong(run, thickness * 3.f, 0.f)) {
+                    for (const auto& d : RadarPath::ArrowsAlong(run, thickness * 3.f, 0.f, shown)) {
                         const ImVec2 c(d.pos.x, d.pos.y);
                         if (cfg.PathOutline) dl->AddCircleFilled(c, thickness * 0.75f + 1.f, edge);
                         dl->AddCircleFilled(c, thickness * 0.75f, color);
@@ -294,7 +298,7 @@ private:
                     // Drifting toward the target; further apart on the ground, where paths are larger.
                     const float spacing = static_cast<float>(cfg.PathArrowSpacing) * (world ? 1.7f : 1.f);
                     const float phase = static_cast<float>(ImGui::GetTime()) * static_cast<float>(cfg.PathArrowSpeed);
-                    for (const auto& a : RadarPath::ArrowsAlong(run, spacing, phase)) Chevron(a, color);
+                    for (const auto& a : RadarPath::ArrowsAlong(run, spacing, phase, shown)) Chevron(a, color);
                 }
                 run.clear();
             };

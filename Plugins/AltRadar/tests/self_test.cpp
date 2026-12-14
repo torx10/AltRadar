@@ -5,6 +5,7 @@
 #ifndef _WIN32
 // Map the MSVC-only functions the data code uses, so this also runs on Linux.
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstring>
 #include <thread>
@@ -1706,6 +1707,24 @@ static void TestPathArrows() {
     assert(dashes[2].first.y == 0.f && std::fabs(dashes[2].second.y - 5.f) < 1e-3f);
     assert(std::fabs(dashes[3].first.y - 10.f) < 1e-3f && dashes[3].second.y == 20.f);
     assert(DashesAlong({{0, 0}}, 10.f, 5.f).empty() && DashesAlong({{0, 0}, {5, 0}}, 0.f, 5.f).empty());
+    // Only what the view shows is emitted, however far a projected point lands: a path running a
+    // billion pixels off a 1000 px screen gives the screen's worth, in the same places as unclipped.
+    const View screen{0.f, 0.f, 1000.f, 1000.f};
+    const std::vector<Vec2> far = {{500, 500}, {1e9f, 500}};
+    const auto farArrows = ArrowsAlong(far, 40.f, 10.f, screen);
+    assert(farArrows.size() == 13 && std::fabs(farArrows[0].pos.x - 510.f) < 1e-2f);  // 510 .. 990
+    const auto farDashes = DashesAlong(far, 10.f, 5.f, screen);
+    assert(farDashes.size() == 34 && std::fabs(farDashes.back().second.x - 1000.f) < 1e-2f);  // cut at the edge
+    // Starting off screen: the pattern keeps its place along the line.
+    const auto entering = DashesAlong({{-1e9f, 10}, {100, 10}}, 10.f, 5.f, screen);
+    for (const auto& [a, b] : entering) assert(a.x >= -1e-2f && b.x <= 100.01f && b.x - a.x <= 10.01f);
+    assert(!entering.empty() && entering.size() <= 8);
+    // A point at infinity ends the walk instead of looping for ever.
+    const float inf = std::numeric_limits<float>::infinity();
+    assert(ArrowsAlong({{0, 0}, {inf, 0}}, 40.f, 0.f, screen).empty());
+    assert(DashesAlong({{0, 0}, {100, 0}, {inf, inf}}, 10.f, 5.f, screen).size() == 7);
+    // An arrow landing on a corner is drawn once.
+    assert(ArrowsAlong({{0, 0}, {40, 0}, {40, 40}}, 40.f, 0.f).size() == 3);  // at 0, 40 (the corner), 80
     // Hide a reached path; 0 never hides.
     assert(WithinCells(0, 0, 3, 4, 5.f) && !WithinCells(0, 0, 3, 4, 4.9f) && !WithinCells(0, 0, 0, 0, 0.f));
 }
