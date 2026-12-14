@@ -118,8 +118,12 @@ Seven tabs, grouped by what you are doing:
   and the **Expedition planner**: while the detonator is unpressed it reads the charges left
   (the game's explosive controller, else an estimate from the map's mods), the placement reach
   and blast radius with the map's mods, and plans a chain of charges over the walkable grid to
-  the chests, monoliths and remnants worth most (a worth per chest type, rune weights for the
-  monoliths, remnants with mods you pick to avoid are kept out of every blast). The plan is drawn
+  the chests, markers, buried strongboxes, monoliths and remnants worth most (a worth per reward
+  chest type, per marker read from its model, per strongbox, a price scale and rune weights for the
+  monoliths, remnants with mods you pick to avoid are kept out of every blast). Explodable barrels,
+  Faridun explosives and oil wells a charge sets off are counted with their own blast, and never
+  one that would reach an avoided remnant. The plan starts greedy, then spends up to a quarter of a
+  second on the worker thread trying restarts and repairs, and keeps the best. The plan is drawn
   on the minimap and large map (numbered charges, blast discs, the walk between them) and the next
   charges on the ground; an info window shows charges, reach and the plan, and a rewards window
   lists what the plan uncovers and what it leaves

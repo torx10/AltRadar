@@ -5,7 +5,9 @@
 // The game facts here are from yokkenUA/RunecraftHelper (a GameHelper2 plugin with no licence: only
 // its findings are used, no code) as recorded with their history in immo0815/immo-poe (MIT,
 // schema/poe2.offsets.json): the entity paths, the bases of reach and blast radius, the detonator's
-// "activated" state, and the explosive controller's place in ServerData. See THIRD_PARTY.md.
+// "activated" state, and the explosive controller's place in ServerData. What the markers' models
+// mean, the props' blast radii and the default worths are bnc-anonymous/AutoExpedition's (MIT,
+// commit ff6b923). See THIRD_PARTY.md.
 //
 // Every memory read goes through the host's guarded Memory.Read and is checked before it is
 // believed; a wrong offset reads as "not known", never as a number.
@@ -25,16 +27,41 @@ namespace RadarExpedition {
 
 using ReadFn = RadarQuest::ReadFn;
 
-enum class Kind { None, Detonator, Explosive, Marker, Remnant, Monolith };
+enum class Kind { None, Detonator, Explosive, Marker, Remnant, Monolith, Strongbox, Prop };
 
 inline constexpr std::string_view kObjects = "Metadata/MiscellaneousObjects/Expedition/";
 inline constexpr std::string_view kMonolith = "Expedition2/Expedition2Encounter";
+inline constexpr std::string_view kStrongboxes = "Metadata/Chests/StrongBoxes/";
 // For the far-entity scan: a substring each (RadarFar::MatchesAnyTerm, no wildcard).
-inline constexpr const char* kFarTerms = "Metadata/MiscellaneousObjects/Expedition/|Expedition2/Expedition2Encounter";
+inline constexpr const char* kFarTerms =
+    "Metadata/MiscellaneousObjects/Expedition/|Expedition2/Expedition2Encounter|StrongboxExpedition|"
+    "ExplodingFill_BoomBarrel|Objects/FaridunExplosive|Objects/OilWell";
+
+// An explodable prop: how far its own blast surely uncovers, and how far it may reach. The game
+// states each prop's radius (inherent_explosion_radius, read by bnc-anonymous/AutoExpedition, MIT);
+// RunecraftHelper measured a little less for two of them. Coverage takes the smaller figure, keeping
+// avoided remnants clear the larger.
+struct PropBlast {
+    float sure = 0.f;
+    float most = 0.f;
+};
+
+inline PropBlast PropBlastOf(std::string_view path) {
+    path = path.substr(0, path.find('@'));
+    if (path.find("Leagues/Expedition/") == std::string_view::npos) return {};
+    if (path.find("ExplodingFill_BoomBarrel") != std::string_view::npos) return {55.f, 60.f};
+    if (path.find("/Objects/FaridunExplosive") != std::string_view::npos) return {74.f, 80.f};
+    if (path.find("/Objects/OilWell") != std::string_view::npos) return {110.f, 112.f};
+    return {};
+}
 
 inline Kind KindOf(std::string_view path) {
     path = path.substr(0, path.find('@'));
     if (path.find(kMonolith) != std::string_view::npos) return Kind::Monolith;
+    // A strongbox the dig buries: Metadata/Chests/StrongBoxes/<Type>StrongboxExpedition.
+    if (path.rfind(kStrongboxes, 0) == 0 && path.size() > 10 && path.substr(path.size() - 10) == "Expedition")
+        return Kind::Strongbox;
+    if (PropBlastOf(path).sure > 0.f) return Kind::Prop;
     if (path.rfind(kObjects, 0) != 0) return Kind::None;
     const std::string_view name = path.substr(kObjects.size());
     if (name == "ExpeditionDetonator") return Kind::Detonator;
@@ -44,14 +71,28 @@ inline Kind KindOf(std::string_view path) {
     return Kind::None;
 }
 
-// What a buried chest holds, by its marker's map icon (MinimapIcons.dat "RewardChest<Type>").
-enum Reward : int { kCurrencyRare, kCurrency, kUnique, kRunes, kGems, kGear, kOther, kRewardCount };
-inline constexpr const char* kRewardNames[kRewardCount] = {"Rare currency", "Currency", "Uniques", "Runes",
-                                                          "Gems", "Armour and weapons", "Other"};
+// What a target is, for its worth. A Grand dig's reward chests say their type by map icon
+// (MinimapIcons.dat "RewardChest<Type>"); every other marker by its model, which also tells a buried
+// chest's rarity from a monster's marker (bnc-anonymous/AutoExpedition's findings, MIT).
+enum Reward : int {
+    kCurrencyRare, kCurrency, kUnique, kRunes, kGems, kGear, kMaps, kGrandOther,
+    kChestRare, kChestMagic, kChestNormal, kRareMonster, kMonster, kStrongbox, kResearchStrongbox, kUnknown,
+    kRewardCount
+};
+inline constexpr const char* kRewardNames[kRewardCount] = {
+    "Rare currency", "Currency", "Uniques", "Runes", "Gems", "Armour and weapons", "Maps", "Other reward chest",
+    "Rare chest", "Magic chest", "Chest", "Rare monster marker", "Monster marker", "Strongbox",
+    "Researcher's strongbox", "Marker not yet seen"};
+
+// Defaults from AutoExpedition's own table: its relative worths, here read as chaos. The monster
+// markers are its pack figures summed (a rare marker 1.05 rares, 0.41 magic, 0.77 normal at 20 /
+// 6.45 / 0.5; a monster marker 1.39 normal, 0.74 magic, 0.095 rare); a type it does not price is 1.
+inline constexpr float kDefaultWorth[kRewardCount] = {
+    90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f, 24.f, 7.4f, 5.f, 40.f, 1.f};
 
 inline Reward RewardOf(std::string_view icon) {
     constexpr std::string_view prefix = "RewardChest";
-    if (icon.rfind(prefix, 0) != 0) return kOther;
+    if (icon.rfind(prefix, 0) != 0) return kUnknown;
     const std::string_view t = icon.substr(prefix.size());
     if (t == "CurrencyRare") return kCurrencyRare;
     if (t == "Currency") return kCurrency;
@@ -59,7 +100,33 @@ inline Reward RewardOf(std::string_view icon) {
     if (t == "Runes") return kRunes;
     if (t == "Gems") return kGems;
     if (t == "Armour" || t == "Weapons" || t == "Trinkets") return kGear;
-    return kOther;
+    if (t == "Maps") return kMaps;
+    return kGrandOther;
+}
+
+inline bool ContainsNoCase(std::string_view hay, std::string_view needle) {
+    return std::search(hay.begin(), hay.end(), needle.begin(), needle.end(), [](char a, char b) {
+               return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+           }) != hay.end();
+}
+
+// A marker's type from its map icon, else its model (Animated path): "elitemarker", "monstermarker",
+// "chestmarker3" (rare), "chestmarker2" (magic), "chestmarker_signpost" (normal); a Grand dig's chests
+// wear ChestMarkers/Chest<Type> and are told apart by icon. An empty model (art not streamed in yet)
+// or an unknown one is kUnknown, not assumed to be a plain chest.
+inline Reward MarkerReward(std::string_view icon, std::string_view model) {
+    if (const Reward r = RewardOf(icon); r != kUnknown) return r;
+    if (ContainsNoCase(model, "elitemarker")) return kRareMonster;
+    if (ContainsNoCase(model, "monstermarker")) return kMonster;
+    if (ContainsNoCase(model, "chestmarkers/")) return kGrandOther;
+    if (ContainsNoCase(model, "chestmarker3")) return kChestRare;
+    if (ContainsNoCase(model, "chestmarker2")) return kChestMagic;
+    if (ContainsNoCase(model, "chestmarker_signpost")) return kChestNormal;
+    return kUnknown;
+}
+
+inline Reward StrongboxReward(std::string_view path) {
+    return path.find("ResearchStrongbox") != std::string_view::npos ? kResearchStrongbox : kStrongbox;
 }
 
 // A remnant's mod id, readable: "ExpeditionRelicDownsideMonsterLife2" -> "Downside: Monster Life".

@@ -74,18 +74,40 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
         Check("Next charges on the ground", "expGround", &cfg.ExpeditionOnGround,
               "The next planned charges (up to 3, within 150 cells) numbered on the ground, with their blast.");
         const LabelColumn col({"Plan colour", "Blast colour", "Rune weight point", "Remnant", "Leave out below",
+                               "Monolith price scale", RadarExpedition::kRewardNames[RadarExpedition::kResearchStrongbox],
                                RadarExpedition::kRewardNames[RadarExpedition::kGear]});
         col.RowNoWidth("Plan colour");
         Swatch("##expPlanColour", cfg.ExpeditionPlanColor);
         col.RowNoWidth("Blast colour");
         Swatch("##expBlastColour", cfg.ExpeditionBlastColor);
         ImGui::TextDisabled("Worth of each target, in chaos");
-        for (int i = 0; i < RadarExpedition::kRewardCount; ++i) {
+        Tip("The defaults are bnc-anonymous/AutoExpedition's relative worths, read as chaos. Only the ratios\n"
+            "matter to the plan: set one to 0 and no charge goes out of its way for it.");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Defaults##expWorth"))
+            for (int i = 0; i < RadarExpedition::kRewardCount; ++i)
+                cfg.ExpeditionWorth[static_cast<size_t>(i)] = RadarExpedition::kDefaultWorth[i];
+        using namespace RadarExpedition;
+        // The unseen-marker row sits with the markers, not after the strongboxes.
+        static constexpr int kOrder[kRewardCount] = {kCurrencyRare, kCurrency, kUnique, kRunes, kGems, kGear, kMaps, kGrandOther,
+                                                     kChestRare, kChestMagic, kChestNormal, kRareMonster, kMonster, kUnknown,
+                                                     kStrongbox, kResearchStrongbox};
+        for (int i : kOrder) {
+            if (i == kCurrencyRare) ImGui::TextDisabled("Reward chests (Grand digs, by map icon)");
+            else if (i == kChestRare) ImGui::TextDisabled("Markers (by their model)");
+            else if (i == kStrongbox) ImGui::TextDisabled("Buried strongboxes");
             char id[32];
-            std::snprintf(id, sizeof(id), "##expReward%d", i);
-            SliderFloatRow(col, RadarExpedition::kRewardNames[i], id, &cfg.ExpeditionRewardValues[static_cast<size_t>(i)],
-                           0.f, 200.f, "%.0f");
+            std::snprintf(id, sizeof(id), "##expWorth%d", i);
+            // %.3g shows the defaults exactly (3.25, 90) and rounds a dragged value to 3 digits.
+            SliderFloatRow(col, kRewardNames[i], id, &cfg.ExpeditionWorth[static_cast<size_t>(i)],
+                           0.f, 200.f, "%.3g",
+                           i == RadarExpedition::kUnknown ? "A marker whose model has not loaded yet (the game streams it in as you get near)."
+                                                         : nullptr);
         }
+        ImGui::TextDisabled("Monoliths");
+        SliderFloatRow(col, "Monolith price scale", "##expPriceScale", &cfg.ExpeditionPriceScale, 0.f, 5.f, "%.2f",
+                       "A monolith is worth its best reward's price (POE2Fixer, in chaos) times this, plus its rune weight\n"
+                       "times the rune weight point. 1 when the worths above are chaos.");
         SliderFloatRow(col, "Rune weight point", "##expRune", &cfg.ExpeditionRuneWeightValue, 0.f, 20.f, "%.1f",
                        "A monolith is worth its best priced reward plus its rune weight (POE2Fixer, Radar > RuneShape)\n"
                        "times this.");
@@ -222,11 +244,16 @@ inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfi
                 ImGui::EndTable();
             }
 
-            // Buried chests by type: how many, and how many the plan and the placed charges reach.
+            // Markers and strongboxes by type: how many, and how many the plan and the placed charges reach.
             struct Row { int count = 0, planned = 0, uncovered = 0; };
             Row rows[RadarExpedition::kRewardCount];
+            int props = 0, propsSet = 0;
             for (const auto& [id, t] : exp.targets) {
-                if (t.kind != Kind::Marker || !shown(t)) continue;
+                if (t.kind == Kind::Prop && shown(t)) {
+                    ++props;
+                    propsSet += t.planned || t.covered;
+                }
+                if ((t.kind != Kind::Marker && t.kind != Kind::Strongbox) || !shown(t)) continue;
                 auto& r = rows[t.reward];
                 ++r.count;
                 r.planned += t.planned && !t.covered;
@@ -237,7 +264,7 @@ inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfi
                 for (int i = 0; i < RadarExpedition::kRewardCount; ++i) {
                     if (!rows[i].count) continue;
                     if (!any) {
-                        ImGui::TableSetupColumn("Chests");
+                        ImGui::TableSetupColumn("Markers");
                         ImGui::TableSetupColumn("Found");
                         ImGui::TableSetupColumn("Planned");
                         ImGui::TableSetupColumn("Uncovered");
@@ -257,6 +284,11 @@ inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfi
                 ImGui::EndTable();
             }
 
+            if (props) {
+                ImGui::Text("Explodable props: %d, %d set off by the plan", props, propsSet);
+                PluginUi::Tip("Barrels, Faridun explosives and oil wells go off when a blast reaches them, uncovering what\n"
+                    "lies within their own, larger radius.");
+            }
             for (const auto& [id, t] : exp.targets) {
                 if (t.kind != Kind::Remnant || !shown(t)) continue;
                 ImGui::PushID(static_cast<int>(id));

@@ -1,7 +1,8 @@
 #pragma once
 
-// The Expedition planner on the radar: reads the encounter (detonator, charges, buried-chest markers,
-// remnants, Runeshape monoliths, the area's expedition modifiers), asks the path worker for a charge
+// The Expedition planner on the radar: reads the encounter (detonator, charges, markers by type,
+// buried strongboxes, explodable props, remnants, Runeshape monoliths, the area's expedition
+// modifiers), asks the path worker for a charge
 // plan (data/ExpeditionPlan.h), and draws the reach, the blasts and the plan on the maps and the
 // ground. Reads are throttled (entities 4 a second, memory twice a second, the area's modifiers every
 // 5 seconds) and cached per entity, so DrawUI mostly pays for drawing.
@@ -30,6 +31,9 @@
 namespace RadarRender {
 
 class ExpeditionOverlay {
+    static_assert(std::tuple_size_v<decltype(RadarData::RadarConfig::ExpeditionWorth)> == RadarExpedition::kRewardCount,
+                  "one worth per RadarExpedition::Reward");
+
 public:
     using Kind = RadarExpedition::Kind;
     using Clock = std::chrono::steady_clock;
@@ -38,8 +42,10 @@ public:
         uint32_t id = 0;
         Kind kind = Kind::None;
         float gx = 0.f, gy = 0.f;
-        int reward = RadarExpedition::kOther;  // a marker's chest type
-        bool iconRead = false;
+        int reward = RadarExpedition::kUnknown;  // a marker's or strongbox's type (RadarExpedition::Reward)
+        std::string icon;   // a marker's map icon id
+        std::string model;  // a marker's model, once the game has streamed it in
+        RadarExpedition::PropBlast blast;  // an explodable prop's own blast
         std::string name;    // a monolith's anchor rune
         std::string best;    // a monolith's best reward, "3x Divine Orb"
         float price = 0.f;   // that reward's price in chaos, 0 = unpriced
@@ -136,10 +142,17 @@ public:
         in.reach = phys.reach;
         in.radius = phys.radius;
         for (const auto& [id, t] : targets)
-            if (t.inEncounter && (t.value > 0.f || t.avoid)) in.targets.push_back({id, Cell(t.gx, t.gy), t.value, t.avoid});
+            if (t.inEncounter && (t.value > 0.f || t.avoid || t.blast.sure > 0.f))
+                in.targets.push_back({id, Cell(t.gx, t.gy), t.value, t.avoid, t.blast.sure, t.blast.most});
         const uint64_t hash = Fingerprint(in);
         plan = paths.LatestExpedition();
         planCurrent = plan && plan->inputHash == hash;
+        // The last plan's charges still to place: the search starts from them, so a charge put where
+        // the plan said keeps the rest of the plan unless something better turns up.
+        if (plan && !planCurrent) {
+            const size_t done = in.placed.size() - std::min(in.placed.size(), static_cast<size_t>(plan->plan.placedAtPlan));
+            for (size_t i = done; i < plan->plan.steps.size(); ++i) in.hint.push_back(plan->plan.steps[i].at);
+        }
         if (!planCurrent && hash != m_sentHash && now - m_sentAt >= std::chrono::milliseconds(300)
             && paths.RequestExpedition(grid, snap, std::move(in), hash)) {
             m_sentHash = hash;
@@ -147,10 +160,13 @@ public:
         }
         status = planCurrent ? Status::Ready : Status::Computing;
         for (auto& [id, t] : targets) t.planned = false;
-        if (plan)
+        if (plan) {
             for (const auto& s : plan->plan.steps)
                 for (uint32_t id : s.captures)
                     if (auto it = targets.find(id); it != targets.end()) it->second.planned = true;
+            for (uint32_t id : plan->plan.covered)  // a placed charge's props set off
+                if (auto it = targets.find(id); it != targets.end()) it->second.covered = true;
+        }
     }
 
     // On the minimap, or on the large map when largeMapProj is given.
@@ -169,6 +185,13 @@ public:
         }
         for (const auto& [id, t] : targets) {
             if (!t.inEncounter) continue;
+            if (t.kind == Kind::Prop) {
+                // A prop's own blast, drawn once a charge (placed or planned) sets it off.
+                if (t.covered || t.planned)
+                    paint.Disc(t.gx, t.gy, t.blast.sure, WithAlpha(blastColor, 18), WithAlpha(t.covered ? blastColor : planColor, 120), 1.f);
+                paint.Dot(t.gx, t.gy, IM_COL32(255, 120, 40, 255));
+                continue;
+            }
             if (t.avoid) paint.Cross(t.gx, t.gy, IM_COL32(255, 70, 70, 255));
             else if (t.covered) paint.Dot(t.gx, t.gy, IM_COL32(110, 230, 110, 255));
             else if (t.planned) paint.Ring(t.gx, t.gy, planColor);
@@ -240,12 +263,15 @@ private:
             t.kind = kind;
             t.gx = e.GridPositionX;
             t.gy = e.GridPositionY;
-            if (kind == Kind::Marker && !t.iconRead && e.Components.HasMinimapIcon()) {
-                const std::string icon = PoiDrawCache::MinimapIconId(ctx, e);
-                if (!icon.empty()) {
-                    t.reward = RadarExpedition::RewardOf(icon);
-                    t.iconRead = true;
-                }
+            if (kind == Kind::Marker) {
+                if (t.icon.empty() && e.Components.HasMinimapIcon()) t.icon = PoiDrawCache::MinimapIconId(ctx, e);
+                if (t.model.empty() && e.Components.HasAnimated()) t.model = ctx->Components.ReadAnimated(e.Components.Animated).Path;
+                t.reward = RadarExpedition::MarkerReward(t.icon, t.model);
+            } else if (kind == Kind::Strongbox) {
+                t.reward = RadarExpedition::StrongboxReward(RadarData::NarrowPath(e.Path));
+                t.completed = e.Components.Chest && ctx->Components.IsChestOpened(e.Components.Chest);
+            } else if (kind == Kind::Prop) {
+                t.blast = RadarExpedition::PropBlastOf(RadarData::NarrowPath(e.Path));
             }
             if (kind == Kind::Remnant && !t.modsRead && e.Components.HasOMP()) {
                 for (const auto& m : ctx->Components.EnumerateMonsterMods(e.Components.OMP))
@@ -296,9 +322,12 @@ private:
                 t.avoid |= std::find(cfg.ExpeditionAvoidMods.begin(), cfg.ExpeditionAvoidMods.end(), m)
                            != cfg.ExpeditionAvoidMods.end();
             switch (t.kind) {
-                case Kind::Marker: t.value = cfg.ExpeditionRewardValues[static_cast<size_t>(t.reward)]; break;
+                case Kind::Marker: t.value = cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
+                case Kind::Strongbox: t.value = t.completed ? 0.f : cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
                 case Kind::Monolith:
-                    t.value = t.completed ? 0.f : t.price + static_cast<float>(std::max(0, t.runeWeight)) * cfg.ExpeditionRuneWeightValue;
+                    t.value = t.completed ? 0.f
+                                          : t.price * cfg.ExpeditionPriceScale
+                                                + static_cast<float>(std::max(0, t.runeWeight)) * cfg.ExpeditionRuneWeightValue;
                     break;
                 case Kind::Remnant: t.value = t.avoid ? 0.f : cfg.ExpeditionRemnantValue; break;
                 default: t.value = 0.f;
@@ -318,6 +347,7 @@ private:
             mix(t.id);
             mix(static_cast<uint64_t>(t.cell.x) << 32 | static_cast<uint32_t>(t.cell.y));
             mix(static_cast<uint64_t>(std::lround(t.value * 10.f)) << 1 | (t.avoid ? 1u : 0u));
+            mix(static_cast<uint64_t>(std::lround(t.sets * 10.f)));
         }
         return h;
     }

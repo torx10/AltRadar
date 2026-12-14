@@ -295,7 +295,29 @@ static void TestExpeditionData() {
     assert(KindOf("Metadata/MiscellaneousObjects/Expedition/ExpeditionMarkerPole") == Kind::None);
     assert(KindOf("Metadata/Chests/LeaguesExpedition/Chest") == Kind::None);
     assert(RewardOf("RewardChestCurrencyRare") == kCurrencyRare && RewardOf("RewardChestCurrency") == kCurrency);
-    assert(RewardOf("RewardChestWeapons") == kGear && RewardOf("RewardChestBreach") == kOther && RewardOf("") == kOther);
+    assert(RewardOf("RewardChestWeapons") == kGear && RewardOf("RewardChestBreach") == kGrandOther && RewardOf("") == kUnknown);
+    // Strongboxes the dig buries, and props that explode, with the smaller radius sure and the larger the most.
+    assert(KindOf("Metadata/Chests/StrongBoxes/ResearchStrongboxExpedition") == Kind::Strongbox);
+    assert(KindOf("Metadata/Chests/StrongBoxes/ArmourerStrongboxHigh") == Kind::None);
+    assert(StrongboxReward("Metadata/Chests/StrongBoxes/ResearchStrongboxExpedition") == kResearchStrongbox);
+    assert(StrongboxReward("Metadata/Chests/StrongBoxes/BasicStrongboxExpedition") == kStrongbox);
+    assert(KindOf("Metadata/Terrain/Gallows/Leagues/Expedition/Objects/ExplodingFill_BoomBarrel") == Kind::Prop);
+    assert(KindOf("Metadata/Terrain/Gallows/Leagues/Expedition/Objects/ExplodingFill_StrongBox") == Kind::None);
+    const PropBlast oil = PropBlastOf("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Basin/Objects/OilWell@3");
+    assert(oil.sure == 110.f && oil.most == 112.f);
+    assert(PropBlastOf("Metadata/Terrain/Objects/OilWell").sure == 0.f);  // not the dig's
+    // A marker's type: the icon first, then the model, never guessed from nothing.
+    assert(MarkerReward("RewardChestUnique", "Art/Models/Terrain/Doodads/Leagues/Expedition/ChestMarkers/ChestCurrency.ao") == kUnique);
+    assert(MarkerReward("", "Metadata/Terrain/Doodads/Leagues/Expedition/ChestMarkers/ChestCurrency.ao") == kGrandOther);
+    assert(MarkerReward("", "Metadata/Terrain/Doodads/Leagues/Expedition/chestmarker3_02.ao") == kChestRare);
+    assert(MarkerReward("", "Metadata/Terrain/Doodads/Leagues/Expedition/chestmarker2.ao") == kChestMagic);
+    assert(MarkerReward("", "Metadata/Terrain/Doodads/Leagues/Expedition/chestmarker_signpost_03.ao") == kChestNormal);
+    assert(MarkerReward("", "Metadata/Terrain/Doodads/Leagues/Expedition/elitemarker_02.ao") == kRareMonster);
+    assert(MarkerReward("", "Metadata/Terrain/Doodads/Leagues/Expedition/MonsterMarker.ao") == kMonster);
+    assert(MarkerReward("", "") == kUnknown && MarkerReward("", "something_else.ao") == kUnknown);
+    // The config's defaults are the table's.
+    const RadarData::RadarConfig defaults;
+    for (int i = 0; i < kRewardCount; ++i) assert(defaults.ExpeditionWorth[static_cast<size_t>(i)] == kDefaultWorth[i]);
     assert(ModLabel("ExpeditionRelicDownsideMonsterLife2") == "Downside: Monster Life");
     assert(ModLabel("ExpeditionRelicUpsideItemQuantityChest") == "Upside: Item Quantity Chest");
     assert(IsDownside("ExpeditionRelicDownsideMonsterLife2") && !IsDownside("ExpeditionRelicUpsideX"));
@@ -438,6 +460,50 @@ static void TestExpeditionPlan() {
     in.targets.clear();
     p = PlanCharges(g, in);
     assert(p.steps.empty() && p.unused == 4);
+
+    // The search beats greedy: the richest first charge (north, 10) is a dead end, while east holds
+    // 6 and then 9 for the two charges.
+    Grid junction;
+    junction.width = 300;
+    junction.height = 120;
+    junction.cells.assign(static_cast<size_t>(300) * 120, 0);
+    junction.maxValue = 5;
+    for (int y = 0; y < 120; ++y)
+        for (int x = 0; x < 300; ++x)
+            if ((x >= 27 && x <= 33 && y >= 10 && y <= 103) || (y >= 97 && y <= 103 && x >= 20 && x <= 290))
+                junction.cells[static_cast<size_t>(y) * 300 + x] = 5;
+    PlanInput trap;
+    trap.detonator = {30, 100};
+    trap.charges = 2;
+    trap.targets = {{1, {30, 25}, 10.f}, {2, {120, 100}, 6.f}, {3, {205, 100}, 9.f}};
+    PlanInput greedyOnly = trap;
+    greedyOnly.iterations = 0;
+    assert(std::fabs(PlanCharges(junction, greedyOnly).value - 10.f) < 0.01f);
+    p = PlanCharges(junction, trap);
+    checkChain(trap, p);
+    assert(captured(p, 2) && captured(p, 3) && std::fabs(p.value - 15.f) < 0.01f);
+    // The same input gives the same plan, and the previous plan offered back is never lost.
+    const Plan again = PlanCharges(junction, trap);
+    assert(again.steps.size() == p.steps.size());
+    for (size_t i = 0; i < p.steps.size(); ++i) assert(again.steps[i].at == p.steps[i].at);
+    greedyOnly.hint = {p.steps[0].at, p.steps[1].at};
+    assert(std::fabs(PlanCharges(junction, greedyOnly).value - 15.f) < 0.01f);
+
+    // A barrel a blast reaches goes off and uncovers what lies within its own radius, setting off
+    // the next barrel in turn: one charge takes a target three times its blast away.
+    PlanInput props;
+    props.detonator = {5, 30};
+    props.charges = 1;
+    props.targets = {{1, {150, 30}, 10.f}, {2, {210, 30}, 7.f}, {50, {100, 30}, 0.f, false, 60.f, 60.f},
+                     {51, {155, 30}, 0.f, false, 60.f, 60.f}};
+    p = PlanCharges(g, props);
+    checkChain(props, p);
+    assert(captured(p, 1) && captured(p, 2) && captured(p, 50) && captured(p, 51));
+    // A barrel whose chain could reach a remnant to avoid is never set off.
+    props.targets.push_back({9, {200, 45}, 0.f, true});
+    p = PlanCharges(g, props);
+    checkChain(props, p);
+    assert(!captured(p, 50) && !captured(p, 51) && !captured(p, 1));
 }
 
 static void TestFarChestKeeping() {

@@ -135,8 +135,10 @@ struct RadarConfig {
     bool  ExpeditionRewardsLocked = false;
     bool  ExpeditionRewardsAll = false;     // every reward seen in the area, not only this encounter's
     bool  ExpeditionOnGround = true;        // the next planned charges on the ground
-    // By RadarExpedition::Reward: rare currency, currency, uniques, runes, gems, armour and weapons, other.
-    std::array<float, 7> ExpeditionRewardValues{40.f, 15.f, 8.f, 5.f, 3.f, 2.f, 1.f};
+    // By RadarExpedition::Reward, defaults RadarExpedition::kDefaultWorth (the self-test checks they match).
+    std::array<float, 16> ExpeditionWorth{90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f,
+                                          24.f, 7.4f, 5.f, 40.f, 1.f};
+    float ExpeditionPriceScale = 1.f;       // what a chaos of a monolith's price counts for beside those worths
     float ExpeditionRuneWeightValue = 1.f;  // a Runeshape's rune weight point, in chaos
     float ExpeditionRemnantValue = 0.f;     // a remnant without an avoided mod
     float ExpeditionMinValue = 0.f;         // targets worth less are left out
@@ -283,12 +285,14 @@ struct RadarConfig {
         ExpeditionRewardsLocked = j.value("ExpeditionRewardsLocked", ExpeditionRewardsLocked);
         ExpeditionRewardsAll = j.value("ExpeditionRewardsAll", ExpeditionRewardsAll);
         ExpeditionOnGround = j.value("ExpeditionOnGround", ExpeditionOnGround);
-        if (j.contains("ExpeditionRewardValues") && j["ExpeditionRewardValues"].is_array()
-            && j["ExpeditionRewardValues"].size() == ExpeditionRewardValues.size())
-            for (size_t i = 0; i < ExpeditionRewardValues.size(); ++i)
-                if (j["ExpeditionRewardValues"][i].is_number())
-                    ExpeditionRewardValues[i] = std::clamp(j["ExpeditionRewardValues"][i].get<float>(), 0.f, 10000.f);
+        // A new key with 0.7.7's worth types: the old ExpeditionRewardValues (7 types) is left behind.
+        if (j.contains("ExpeditionWorth") && j["ExpeditionWorth"].is_array()
+            && j["ExpeditionWorth"].size() == ExpeditionWorth.size())
+            for (size_t i = 0; i < ExpeditionWorth.size(); ++i)
+                if (j["ExpeditionWorth"][i].is_number())
+                    ExpeditionWorth[i] = std::clamp(j["ExpeditionWorth"][i].get<float>(), 0.f, 10000.f);
         ExpeditionRuneWeightValue = std::clamp(j.value("ExpeditionRuneWeightValue", ExpeditionRuneWeightValue), 0.f, 1000.f);
+        ExpeditionPriceScale = std::clamp(j.value("ExpeditionPriceScale", ExpeditionPriceScale), 0.f, 100.f);
         ExpeditionRemnantValue = std::clamp(j.value("ExpeditionRemnantValue", ExpeditionRemnantValue), 0.f, 10000.f);
         ExpeditionMinValue = std::clamp(j.value("ExpeditionMinValue", ExpeditionMinValue), 0.f, 10000.f);
         if (j.contains("ExpeditionAvoidMods") && j["ExpeditionAvoidMods"].is_array()) {
@@ -420,7 +424,8 @@ struct RadarConfig {
         j["ExpeditionRewardsLocked"] = ExpeditionRewardsLocked;
         j["ExpeditionRewardsAll"] = ExpeditionRewardsAll;
         j["ExpeditionOnGround"] = ExpeditionOnGround;
-        j["ExpeditionRewardValues"] = ExpeditionRewardValues;
+        j["ExpeditionWorth"] = ExpeditionWorth;
+        j["ExpeditionPriceScale"] = ExpeditionPriceScale;
         j["ExpeditionRuneWeightValue"] = ExpeditionRuneWeightValue;
         j["ExpeditionRemnantValue"] = ExpeditionRemnantValue;
         j["ExpeditionMinValue"] = ExpeditionMinValue;

@@ -92,7 +92,7 @@ struct FarEntity {
     float worldX = 0.f, worldY = 0.f, worldZ = 0.f, terrainZ = 0.f;
     uintptr_t chestComponent = 0;
     uintptr_t minimapComponent = 0;
-    uintptr_t animatedComponent = 0;  // a wisp's kind and size are in its model (RadarData::WispKindIndex)
+    uintptr_t animatedComponent = 0;  // a wisp's kind and size, an Expedition marker's type: in its model
     uintptr_t ompComponent = 0;       // ObjectMagicProperties: an Expedition remnant's mods
 };
 
@@ -435,7 +435,8 @@ private:
             if (f.rarity < 2 && !target) return;
         }
         if (a.minimap >= 0 && !f.minimapComponent) f.minimapComponent = component(a.minimap);
-        if (kind == Kind::Wisp && a.animated >= 0) f.animatedComponent = component(a.animated);
+        // A wisp's kind and size, an Expedition marker's type: both are in the model.
+        if ((kind == Kind::Wisp || kind == Kind::Landmark) && a.animated >= 0) f.animatedComponent = component(a.animated);
         if (kind == Kind::Landmark && a.omp >= 0) f.ompComponent = component(a.omp);
         const uintptr_t render = component(a.render);
         float world[3] = {};
