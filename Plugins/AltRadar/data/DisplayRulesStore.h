@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 10;
+    static constexpr int kSchemaVersion = 11;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -106,6 +106,10 @@ public:
         // Path on a marker rule now draws a path (the In this area list); the Expedition rule had it
         // set while it did nothing.
         {10, {}, {}, {}, {}, {"stock.expedition"}},
+        // PoE2 1.0 Mods / MonsterVarieties: the Abyss spirit (possessed host and free wisp), Amanamu's
+        // monster (immune inside its Void, AbyssAmanamu's find) and an Expedition rare with the Bond
+        // rune, which may pass a modifier to another rare when it dies (AutoExpedition's find).
+        {11, {"stock.possessed_abyss", "stock.free_wisp_abyss", "stock.amanamu_rare", "stock.expedition_bond"}, {}, {}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {

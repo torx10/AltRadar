@@ -183,16 +183,39 @@ struct Physics {
 };
 
 // Bases in grid cells, from the game's own code (RunecraftHelper's disassembly): reach 108 / 90,
-// radius 37 / 30, each scaled by its map modifier; an area-of-effect modifier scales the area, so
-// the radius by its square root. A real blast reaches a little further (the engine adds to it for
-// nearby uncovered ground), so these are the safe, smaller values.
+// radius 37 / 30, each scaled by its map modifier. The game works in integers and truncates
+// (bnc-anonymous/AutoExpedition, MIT, read off the routines that apply them): the reach is
+// (100 + placement%) * base / 100; an area-of-effect modifier scales the area, so the radius takes
+// the integer square root of (100 + area%) * 100, over 100, times (1 + radius%), times the base. At
+// +8% area that is 30, where a float root gives 31 and the game leaves the extra cell unlit.
+inline int AreaRootPercent(int areaPct) {
+    const int squared = std::max(0, (areaPct + 100) * 100);
+    int root = static_cast<int>(std::sqrt(static_cast<double>(squared)));
+    while (root > 0 && root * root > squared) --root;
+    while ((root + 1) * (root + 1) <= squared) ++root;
+    return root;
+}
+
 inline Physics PhysicsFor(bool grand, const AreaMods& m) {
     Physics p;
     p.grand = grand;
-    p.reach = (grand ? 108.f : 90.f) * std::max(0.1f, 1.f + m.placementPct / 100.f);
-    p.radius = (grand ? 37.f : 30.f) * std::max(0.1f, 1.f + m.radiusPct / 100.f)
-               * std::sqrt(std::max(0.1f, 1.f + m.areaPct / 100.f));
+    p.reach = std::floor(std::max(1.f, 100.f + static_cast<float>(m.placementPct)) * (grand ? 108.f : 90.f) / 100.f);
+    const float scale = std::max(0.01f, static_cast<float>(AreaRootPercent(m.areaPct)) / 100.f)
+                        * std::max(0.01f, 1.f + static_cast<float>(m.radiusPct) / 100.f);
+    p.radius = std::max(1.f, std::floor((grand ? 37.f : 30.f) * scale));
     return p;
+}
+
+// How far past the blast radius a thing is still caught: a blast catches a thing when it reaches
+// its edge. AutoExpedition (MIT) measured it from where the placement circle lights and unlights
+// each object: 2.25 cells for a marker, a remnant and anything else one cell across, about 4.3 for
+// a buried strongbox (two cells across), 5.2 for a barrel.
+// shortcut: the Faridun explosive and oil well take the one-cell figure; measure them if a plan
+// misses one by a few cells.
+inline float ExtentOf(Kind kind, std::string_view path) {
+    if (kind == Kind::Strongbox) return 4.25f;
+    if (kind == Kind::Prop && path.find("ExplodingFill_BoomBarrel") != std::string_view::npos) return 5.2f;
+    return 2.25f;
 }
 
 // The charge total before the game holds it (its controller exists only once a charge is down):

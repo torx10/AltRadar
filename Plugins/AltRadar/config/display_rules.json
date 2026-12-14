@@ -2126,6 +2126,40 @@
             ],
             "Chest": "",
             "Color": [
+                220,
+                45,
+                70,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.possessed_abyss",
+            "Label": "Possessed Abyss",
+            "Life": "Alive",
+            "MatchTerms": [],
+            "Mods": [
+                "SpiritPossessedAbyss"
+            ],
+            "Name": "Possessed (Abyss)",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "",
+            "RememberUntilZone": false,
+            "Shape": "Skull",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Monster"
+            ],
+            "Chest": "",
+            "Color": [
                 170,
                 255,
                 170,
@@ -2285,6 +2319,108 @@
             "RememberUntilZone": false,
             "Shape": "Star",
             "Size": 6.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Monster"
+            ],
+            "Chest": "",
+            "Color": [
+                220,
+                45,
+                70,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.free_wisp_abyss",
+            "Label": "Abyss Wisp",
+            "Life": "Alive",
+            "MatchTerms": [
+                "*TormentedSpirits/Vampire/TormentedSpiritoftheVampire*"
+            ],
+            "Mods": [],
+            "Name": "Free wisp (Abyss)",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "",
+            "RememberUntilZone": false,
+            "Shape": "Star",
+            "Size": 6.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Monster"
+            ],
+            "Chest": "",
+            "Color": [
+                150,
+                70,
+                230,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.amanamu_rare",
+            "Label": "Amanamu",
+            "Life": "Alive",
+            "MatchTerms": [],
+            "Mods": [
+                "MonsterAbyssLightlessFaction1"
+            ],
+            "Name": "Amanamu's monster (immune in its Void)",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "Hostile",
+            "RememberUntilZone": false,
+            "Shape": "Skull",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Monster"
+            ],
+            "Chest": "",
+            "Color": [
+                235,
+                200,
+                90,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.expedition_bond",
+            "Label": "Bond",
+            "Life": "Alive",
+            "MatchTerms": [],
+            "Mods": [
+                "ExpeditionMonsterModRuneBond"
+            ],
+            "Name": "Expedition rare with the Bond rune",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "Rare",
+            "Reaction": "Hostile",
+            "RememberUntilZone": false,
+            "Shape": "Claw",
+            "Size": 7.0,
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
@@ -3041,5 +3177,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 10
+    "SchemaVersion": 11
 }

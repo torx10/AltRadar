@@ -5,7 +5,7 @@
 //
 // The rules it plans by: the charges form one chain from the detonator, each placed within the
 // reach of the one before it measured along walkable ground; each blast uncovers what lies within
-// its radius; an explodable prop a blast reaches goes off too and uncovers what lies within its own
+// its radius, out to the thing's edge (PlanTarget::extent); an explodable prop a blast reaches goes off too and uncovers what lies within its own
 // radius, setting off the props there in turn; no blast, nor any prop it sets off, may reach a
 // remnant the player wants to avoid.
 //
@@ -58,6 +58,7 @@ struct PlanTarget {
     bool avoid = false;  // no blast may reach it
     float sets = 0.f;      // an explodable prop: how far its own blast surely uncovers; 0 = not one
     float setsSafe = 0.f;  // and how far it may reach at most, for keeping avoided targets clear
+    float extent = 2.25f;  // how far past a blast's radius it is still caught (Expedition.h ExtentOf)
     Monsters monsters;     // a monster marker's pack, worth more with runes in force
     std::vector<PlanChoice> choices;  // a Runeshape's rewards
 };
@@ -249,13 +250,13 @@ public:
                 auto reaches = [&](size_t p) {
                     const auto& prop = in.targets[p];
                     for (const auto& a : in.targets)
-                        if (a.avoid && Within(prop.cell, a.cell, prop.setsSafe + 2.f)) return true;
+                        if (a.avoid && Within(prop.cell, a.cell, prop.setsSafe + 2.f + a.extent)) return true;
                     return false;
                 };
                 danger = reaches(i);
                 for (size_t k : widest[i]) danger |= in.targets[k].sets > 0.f && reaches(k);
             }
-            if (t.avoid || danger) m_forbid.push_back(t.cell);
+            if (t.avoid || danger) m_forbid.emplace_back(t.cell, t.extent);
         }
         m_base.assign(n, 0);
         for (const Cell& p : in.placed) Apply(p, m_base);
@@ -398,7 +399,7 @@ private:
                 const auto& p = m_in.targets[queue[q]];
                 const float r = widest ? p.setsSafe + 2.f : std::max(1.f, p.sets - 1.f);
                 for (size_t j = 0; j < n; ++j)
-                    if (!seen[j] && Within(p.cell, m_in.targets[j].cell, r)) {
+                    if (!seen[j] && Within(p.cell, m_in.targets[j].cell, widest ? r + m_in.targets[j].extent : r)) {
                         seen[j] = 1;
                         out[i].push_back(j);
                         if (m_in.targets[j].sets > 0.f) queue.push_back(j);
@@ -409,8 +410,9 @@ private:
     }
 
     bool Safe(Cell c) const {
-        for (const Cell& f : m_forbid)
-            if (Within(c, f, m_in.radius + 2.f)) return false;
+        // A cell spare past where the game would catch it.
+        for (const auto& [f, extent] : m_forbid)
+            if (Within(c, f, m_in.radius + extent + 1.f)) return false;
         return true;
     }
 
@@ -426,7 +428,7 @@ private:
             return true;
         };
         auto visit = [&](size_t j) {
-            if (!Within(c, m_in.targets[j].cell, m_blast) || !take(j)) return;
+            if (!Within(c, m_in.targets[j].cell, m_blast + m_in.targets[j].extent) || !take(j)) return;
             for (size_t k : m_closure[j]) take(k);
         };
         if (local)
@@ -732,7 +734,7 @@ private:
     bool m_ok = false;
     int m_left = 0;
     std::vector<std::vector<size_t>> m_closure;
-    std::vector<Cell> m_forbid;  // avoided targets, and props that would set one off
+    std::vector<std::pair<Cell, float>> m_forbid;  // avoided targets, and props that would set one off, with their extent
     std::vector<char> m_base;    // what the placed charges already take
     std::vector<uint32_t> m_mark;
     uint32_t m_stamp = 0;

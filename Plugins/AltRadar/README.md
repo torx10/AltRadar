@@ -92,7 +92,9 @@ Seven tabs, grouped by what you are doing:
   rules in groups (Monsters, Strongboxes and chests, Encounters, Travel and town, Quests and NPCs,
   Players, Hidden from the map), each with a count and All on / All off; rules can also match an entity's model (`Model`), which is how the Vaal, Ezomyte, Ventor's
   and Etched Beetle strongboxes are told apart. Rares with dangerous affixes (PoE2 0.5.5 data) are
-  marked and labelled Slow, Drain, Immune or Hazard. **Never drawn** at the bottom lists entities
+  marked and labelled Slow, Drain, Immune or Hazard; Amanamu's monsters (immune inside its Void:
+  pull them out), Expedition rares with the Bond rune (may pass a modifier to another rare when they
+  die) and the Abyss spirit (free, or possessing a monster) have their own markers. **Never drawn** at the bottom lists entities
   that are never drawn (`config/targets/ignore.json`): add by pattern or pick from the map
 - **Landmarks** — one view at a time: **Here** (the area you are in, the landmarks for every area,
   and its room targets), **Acts** (by act, areas in the order the campaign visits them, with how many
@@ -117,7 +119,8 @@ Seven tabs, grouped by what you are doing:
   them (weights per kind, 0 leaves a kind out)
   and the **Expedition planner**: while the detonator is unpressed it reads the charges left
   (the game's explosive controller, else an estimate from the map's mods), the placement reach
-  and blast radius with the map's mods, and plans a chain of charges over the walkable grid to
+  and blast radius with the map's mods (in the game's own integer arithmetic; a blast catches a thing
+  at its edge, so a buried strongbox or barrel from further away than a marker), and plans a chain of charges over the walkable grid to
   the chests, markers, buried strongboxes, monoliths and remnants worth most (a worth per reward
   chest type, per marker read from its model, per strongbox, a price scale and rune weights for the
   monoliths, remnants with mods you pick to avoid are kept out of every blast). It also counts

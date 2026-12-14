@@ -329,6 +329,17 @@ static void TestExpeditionData() {
     const Physics normal = PhysicsFor(false, m), grand = PhysicsFor(true, AreaMods{});
     assert(std::fabs(normal.reach - 108.f) < 0.01f && std::fabs(normal.radius - 45.f) < 0.01f);
     assert(grand.reach == 108.f && grand.radius == 37.f);
+    // The game's integer arithmetic (AutoExpedition): +8% area is a root of 103, a blast of 30 not 31;
+    // +44% area a root of 120; +15% reach 103.5, truncated.
+    assert(AreaRootPercent(0) == 100 && AreaRootPercent(8) == 103 && AreaRootPercent(44) == 120);
+    AreaMods area8, area44, reach15;
+    area8.Add("map_expedition_explosion_area_of_effect_+%", 8);
+    area44.Add("map_expedition_explosion_area_of_effect_+%", 44);
+    reach15.Add("map_expedition_maximum_placement_distance_+%", 15);
+    assert(PhysicsFor(false, area8).radius == 30.f && PhysicsFor(true, area44).radius == 44.f);
+    assert(PhysicsFor(false, reach15).reach == 103.f);
+    assert(ExtentOf(Kind::Marker, "") == 2.25f && ExtentOf(Kind::Strongbox, "") > 4.f
+           && ExtentOf(Kind::Prop, "Metadata/Terrain/Leagues/Expedition/ExplodingFill_BoomBarrel") > 5.f);
     assert(EstimatedCharges(AreaMods{}) == 5);
     m.Add("map_expedition_explosives_+%", 40);
     assert(EstimatedCharges(m) == 7);
@@ -391,7 +402,7 @@ static void TestExpeditionPlan() {
         for (const auto& s : p.steps) {
             assert(!s.walk.empty() && WalkLength(s.walk) <= in.reach);
             for (const auto& t : in.targets)
-                if (t.avoid) assert(!Within(s.at, t.cell, in.radius));
+                if (t.avoid) assert(!Within(s.at, t.cell, in.radius + t.extent));
         }
         for (size_t i = 0; i < p.steps.size(); ++i) {
             const Cell from = i == 0 ? (in.placed.empty() ? in.detonator : in.placed.back()) : p.steps[i - 1].at;
@@ -433,6 +444,20 @@ static void TestExpeditionPlan() {
     p = PlanCharges(g, in);
     checkChain(in, p);
     assert(captured(p, 1));
+
+    // A blast catches a thing at its edge: one charge, at most 89 cells down the corridor, takes a
+    // marker 31 cells past it (radius 30, a cell spare, 2.25 of marker) and not one 32 past.
+    in.charges = 1;
+    in.targets = {{1, {125, 30}, 10.f}};
+    assert(captured(PlanCharges(g, in), 1));
+    in.targets = {{1, {126, 30}, 10.f}};
+    assert(!captured(PlanCharges(g, in), 1));
+    // And no charge lands where the game would catch a remnant to avoid by its edge.
+    in.charges = 2;
+    in.targets = {{1, {80, 30}, 10.f}, {9, {113, 30}, 0.f, true}};
+    p = PlanCharges(g, in);
+    checkChain(in, p);
+    for (const auto& s : p.steps) assert(!Within(s.at, {113, 30}, in.radius + 2.25f + 1.f));
 
     // Charges already down: what they uncover is done, and the chain goes on from the last one.
     in.targets = {{1, {60, 30}, 10.f}, {3, {170, 30}, 10.f}};
@@ -1306,7 +1331,8 @@ static void TestAzmeriSpirits() {
         {"TormentedSpiritoftheOwlPrimal", "stock.free_wisp_primal"}, {"TormentedSpiritoftheBearWildViper", "stock.free_wisp_wild"},
         {"TormentedSpiritoftheRabbitSacred_", "stock.free_wisp_sacred"}, {"TormentedSpiritoftheFoxSacred", "stock.free_wisp_sacred"},
         {"TormentedSpiritoftheOwlPrimalPossesedDaemon", "stock.hide_wisp_daemon"},
-        {"TormentedSpiritoftheRabbitSacredPossesedDaemonPlayer", "stock.hide_wisp_daemon"}};
+        {"TormentedSpiritoftheRabbitSacredPossesedDaemonPlayer", "stock.hide_wisp_daemon"},
+        {"Vampire/TormentedSpiritoftheVampire", "stock.free_wisp_abyss"}};
     for (const auto& [name, want] : free) {
         const auto got = firstMonsterRule(spirits + name, "");
         if (got != want) std::fprintf(stderr, "%s -> %s (want %s)\n", name, got.c_str(), want);
@@ -1315,7 +1341,9 @@ static void TestAzmeriSpirits() {
     const std::pair<const char*, const char*> mods[] = {
         {"SpiritPossessedDex", "stock.possessed_vivid"}, {"SpiritPossessedInt", "stock.possessed_primal"},
         {"SpiritPossessedStr", "stock.possessed_wild"}, {"SpiritPossessedSacred", "stock.possessed_sacred"},
-        {"SpiritTouchedDex", "stock.spirit_touched"}, {"SpiritTouchedSacred", "stock.spirit_touched"}};
+        {"SpiritTouchedDex", "stock.spirit_touched"}, {"SpiritTouchedSacred", "stock.spirit_touched"},
+        {"SpiritPossessedAbyss", "stock.possessed_abyss"}, {"SpiritTouchedVampire", "stock.spirit_touched"},
+        {"MonsterAbyssLightlessFaction1", "stock.amanamu_rare"}};
     for (const auto& [mod, want] : mods) assert(firstMonsterRule("Metadata/Monsters/Wolves/Wolf", mod) == want);
     // An ordinary monster reaches none of the spirit rules.
     const auto plain = firstMonsterRule("Metadata/Monsters/Wolves/Wolf", "SomeOtherMod");

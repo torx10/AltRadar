@@ -46,6 +46,7 @@ public:
         std::string icon;   // a marker's map icon id
         std::string model;  // a marker's model, once the game has streamed it in
         RadarExpedition::PropBlast blast;  // an explodable prop's own blast
+        float extent = 2.25f;              // how far past a blast's radius it is caught
         std::string name;    // a monolith's anchor rune
         std::string best;    // a monolith's best reward, "3x Divine Orb"
         float price = 0.f;   // that reward's price in chaos, 0 = unpriced
@@ -155,7 +156,8 @@ public:
         in.radius = phys.radius;
         for (const auto& [id, t] : targets)
             if (t.inEncounter && (t.value > 0.f || t.avoid || t.blast.sure > 0.f))
-                in.targets.push_back({id, Cell(t.gx, t.gy), t.value, t.avoid, t.blast.sure, t.blast.most, t.monsters, t.choices});
+                in.targets.push_back({id, Cell(t.gx, t.gy), t.value, t.avoid, t.blast.sure, t.blast.most, t.extent, t.monsters,
+                                      t.choices});
         const uint64_t hash = Fingerprint(in);
         plan = paths.LatestExpedition();
         planCurrent = plan && plan->inputHash == hash;
@@ -281,6 +283,7 @@ private:
             t.kind = kind;
             t.gx = e.GridPositionX;
             t.gy = e.GridPositionY;
+            t.extent = RadarExpedition::ExtentOf(kind, RadarData::NarrowPath(e.Path));
             if (kind == Kind::Marker) {
                 if (t.icon.empty() && e.Components.HasMinimapIcon()) t.icon = PoiDrawCache::MinimapIconId(ctx, e);
                 if (t.model.empty() && e.Components.HasAnimated()) t.model = ctx->Components.ReadAnimated(e.Components.Animated).Path;
@@ -347,7 +350,7 @@ private:
             t.inEncounter = std::hypot(t.gx - detX, t.gy - detY) <= span;
             t.covered = false;
             for (const auto& [x, y] : placed)
-                t.covered |= std::hypot(t.gx - x, t.gy - y) <= std::max(1.f, phys.radius - 1.f);
+                t.covered |= std::hypot(t.gx - x, t.gy - y) <= std::max(1.f, phys.radius - 1.f) + t.extent;
             t.avoid = false;
             for (const auto& m : t.mods)
                 t.avoid |= std::find(cfg.ExpeditionAvoidMods.begin(), cfg.ExpeditionAvoidMods.end(), m)
@@ -403,7 +406,7 @@ private:
             mix(t.id);
             mix(static_cast<uint64_t>(t.cell.x) << 32 | static_cast<uint32_t>(t.cell.y));
             mix(static_cast<uint64_t>(std::lround(t.value * 10.f)) << 1 | (t.avoid ? 1u : 0u));
-            mix(static_cast<uint64_t>(std::lround(t.sets * 10.f)));
+            mix(static_cast<uint64_t>(std::lround(t.sets * 10.f)) << 16 | static_cast<uint64_t>(std::lround(t.extent * 10.f)));
             mix(static_cast<uint64_t>(std::lround(t.monsters.Worth() * 10.f)));
             for (const auto& c : t.choices) {
                 mix(static_cast<uint64_t>(std::lround(c.reward * 10.f)) << 20 ^ static_cast<uint64_t>(std::lround(c.waves.Worth() * 10.f)));
