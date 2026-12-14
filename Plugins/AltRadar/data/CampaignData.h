@@ -42,9 +42,9 @@ struct Area {
 };
 
 inline constexpr Step kSteps[535] = {
-    {"act1.riverbank.speak-wounded-man", 0, "", "G1_1", "Talk to the Wounded Man.", Kind::Npc, "Wounded Man", "Metadata/npc/wounded", "", false, "", "", Priority::Main, {2801, -1}, -1, -1},
+    {"act1.riverbank.speak-wounded-man", 0, "", "G1_1", "Talk to the Wounded Man.", Kind::Npc, "Wounded Man", "Metadata/Terrain/Gallows/Act1/1_1/Objects/TutorialNPCZombie", "", false, "", "", Priority::Main, {2801, -1}, -1, -1},
     {"act1.riverbank.equip-starter-weapon", 0, "", "G1_1", "Equip your starter weapon.", Kind::None, "", "", "", false, "", "", Priority::Main, {-1, -1}, -1, -1},
-    {"act1.riverbank.loot-large-chests", 0, "", "G1_1", "Loot the Large Chests; equip useful items and skills.", Kind::QuestObject, "Large Chest", "Metadata/chests/*large*", "", false, "", "Follow the Riverbank route and open the tutorial chests.", Priority::Main, {-1, -1}, -1, -1},
+    {"act1.riverbank.loot-large-chests", 0, "", "G1_1", "Loot the Large Chests; equip useful items and skills.", Kind::QuestObject, "Large Chest", "Metadata/Chests/GallowsTutorialChest*|Metadata/Chests/TutorialSupportGemChest", "", false, "", "Follow the Riverbank route and open the tutorial chests.", Priority::Main, {-1, -1}, -1, -1},
     {"act1.riverbank.defeat-bloated-miller", 0, "", "G1_1", "Kill The Bloated Miller.", Kind::Boss, "The Bloated Miller", "Metadata/monsters/swollenmiller/swollenmiller", "", true, "", "", Priority::Main, {2934, -1}, -1, -1},
     {"act1.riverbank.enter-clearfell-encampment", 0, "", "G1_1", "Enter Clearfell Encampment behind the boss.", Kind::AreaTransition, "Clearfell Encampment", "", "G1_town", false, "", "The entrance opens beyond The Bloated Miller.", Priority::Main, {2890, -1}, -1, -1},
     {"act1.clearfell-town.speak-renly-for-gem", 0, "", "G1_town", "Talk to Renly and take the level 1 Skill Gem.", Kind::Npc, "Renly", "Metadata/npc/four_act1/renly*", "", false, "Skill Gem Lv1", "", Priority::Main, {2936, 2925}, -1, -1},
@@ -101,7 +101,7 @@ inline constexpr Step kSteps[535] = {
     {"act1.clearfell-town.claim-ominous-charm", 0, "", "G1_town", "Claim a Ruby, Sapphire, or Topaz Charm from Finn.", Kind::Npc, "Finn", "Metadata/npc/four_act1/finn", "", false, "Ruby/Sapphire/Topaz Charm", "", Priority::Useful, {4791, -1}, -1, -1},
     {"act1.freythorn.travel-ogham-farmlands", 0, "", "G1_12", "Travel to Ogham Farmlands.", Kind::None, "", "", "", false, "", "", Priority::Main, {-1, -1}, -1, -1},
     {"act1.ogham-farmlands.open-lute-box", 0, "", "G1_13_1", "Open Una's Lute Box in the house near the checkpoint.", Kind::QuestObject, "Una's Lute Box", "Metadata/chests/questchests/una/lutebox", "", false, "Una's Lute, +2 Weapon Set Skill Points", "", Priority::Main, {2940, -1}, 3741, -1},
-    {"act1.ogham-farmlands.defeat-crop-circle-dogs", 0, "", "G1_13_1", "Kill the rare dogs in the crop circle.", Kind::Boss, "Crop Circle Rare Dogs", "Metadata/monsters/rabidferaldogmonster/rabiddogfarmlandsrare", "", false, "Skill Gem Lv4", "", Priority::Useful, {-1, -1}, -1, -1},
+    {"act1.ogham-farmlands.defeat-crop-circle-dogs", 0, "", "G1_13_1", "Kill the rare dogs in the crop circle.", Kind::Boss, "Crop Circle Rare Dogs", "Metadata/Monsters/RabidFeralDogMonster/RabidDogLargeFarmlands", "", false, "Skill Gem Lv4", "", Priority::Useful, {-1, -1}, -1, -1},
     {"act1.ogham-farmlands.enter-ogham-village", 0, "", "G1_13_1", "Enter Ogham Village.", Kind::AreaTransition, "Ogham Village", "", "G1_13_2", false, "", "", Priority::Main, {2903, -1}, -1, -1},
     {"act1.ogham-village.collect-smithing-tools", 0, "", "G1_13_2", "Collect the Smithing Tools in the house (first character only).", Kind::QuestObject, "Smithing Tools", "", "", false, "Salvage Bench", "", Priority::Main, {4942, -1}, -1, -1},
     {"act1.ogham-village.open-blacksmith-chest", 0, "", "G1_13_2", "Open the Blacksmith's Chest in the same house.", Kind::QuestObject, "Blacksmith's Chest", "", "", false, "Blank Rune, Artificer's Orb", "", Priority::Useful, {-1, -1}, -1, -1},

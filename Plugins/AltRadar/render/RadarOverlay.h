@@ -675,7 +675,8 @@ public:
             const auto& s = RadarCampaign::kSteps[i];
             if (!s.bossDefeated || !*s.globs || campaign.area != s.area || RadarCampaign::Done(p, i)) continue;
             for (const auto& e : snap.Entities)
-                if (e.IsValid && e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0
+                // Live ones only: a far (sleeping) monster has no life read.
+                if (e.IsValid && !e.IsSleeping && e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0
                     && MatchesAnyGlob(RadarData::NarrowPath(e.Path), s.globs)) {
                     changed |= RadarCampaign::Tick(p, s.id);
                     break;
@@ -821,8 +822,11 @@ public:
             }
             return found;
         };
-        auto entity = [&](std::string_view globs) {
-            return nearest([&](const PluginSDK::Entity& e) { return MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs); });
+        auto entity = [&](std::string_view globs) {  // an opened chest is done with: the next one
+            return nearest([&](const PluginSDK::Entity& e) {
+                return !(e.EntityType == PluginSDK::EntityType::Chest && e.IsChestOpened)
+                       && MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs);
+            });
         };
         auto exitTo = [&](std::string_view code) {  // the exit of this area that leads to `code`
             return nearest([&](const PluginSDK::Entity& e) {

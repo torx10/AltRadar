@@ -163,8 +163,9 @@ inline std::string QuestLogReport(const RadarQuest::QuestLogReader::State& st) {
 inline std::vector<std::string> FarScanSummary(const RadarFar::FarEntityScanner& scan) {
     std::vector<std::string> out;
     char line[400];
-    std::snprintf(line, sizeof(line), "chests and rares %s, wisp deposits %s, walking now %s, passes this area %d, "
-                  "entities from it %zu", scan.GetKinds().others ? "yes" : "no", scan.GetKinds().wisps ? "yes" : "no",
+    std::snprintf(line, sizeof(line), "chests and rares %s, wisp deposits %s, campaign target %s, walking now %s, "
+                  "passes this area %d, entities from it %zu", scan.GetKinds().others ? "yes" : "no",
+                  scan.GetKinds().wisps ? "yes" : "no", scan.GetKinds().targets.empty() ? "no" : "yes",
                   scan.Active() ? "yes" : "no", scan.PassesInArea(), scan.Results().size());
     out.push_back(line);
     const auto& l = scan.Last();
@@ -175,7 +176,8 @@ inline std::vector<std::string> FarScanSummary(const RadarFar::FarEntityScanner&
                   l.entities);
     out.push_back(line);
     std::snprintf(line, sizeof(line), "  kept %zu chests, %zu shrines, %zu rare or unique monsters, %zu landmarks, "
-                  "%zu wisp deposits", l.chests, l.shrines, l.monsters, l.landmarks, l.wisps);
+                  "%zu wisp deposits; %zu of them the campaign step's target", l.chests, l.shrines, l.monsters,
+                  l.landmarks, l.wisps, l.targets);
     out.push_back(line);
     std::snprintf(line, sizeof(line), "  %.1f ms over %d frames (%.2f ms a frame), %zu memory reads", l.ms, l.frames,
                   l.frames ? l.ms / l.frames : 0.0, l.reads);

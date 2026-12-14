@@ -360,11 +360,13 @@ private:
     }
 
     // The far scan (data/FarEntityScan.h) walks a slice of the game's sleeping map each frame: for
-    // Far chests and rares anywhere, and for Find far deposits where wisps are.
+    // Far chests and rares anywhere, for Find far deposits where wisps are, and for the campaign
+    // step's NPC, boss or chest when the guide draws a path to it (one at the far end of the area is
+    // otherwise found only once it is near).
     void UpdateFarScan(const PluginSDK::Snapshot& snap) {
         auto& scan = m_overlay.farScan;
         const auto& cfg = m_overlay.cfg;
-        const RadarFar::Kinds kinds{cfg.FarEntityScan, cfg.ScanFarWisps && m_wispArea};
+        const RadarFar::Kinds kinds{cfg.FarEntityScan, cfg.ScanFarWisps && m_wispArea, CampaignFarTargets()};
         if (scan.GetKinds() != kinds) {
             scan.SetKinds(kinds);
             m_farFresh = true;
@@ -377,7 +379,7 @@ private:
                     live.push_back({e.Id, e.GridPositionX, e.GridPositionY});
             m_spentWisps.Observe(snap.AreaChangeCounter, live, snap.Player.GridPositionX, snap.Player.GridPositionY);
         }
-        if (!(kinds.others || kinds.wisps) || snap.IsTown || snap.IsHideout || snap.State != PluginSDK::GameState::InGame) {
+        if (!kinds.Any() || snap.IsTown || snap.IsHideout || snap.State != PluginSDK::GameState::InGame) {
             if (scan.Active() || !scan.Results().empty()) {
                 scan.Reset();
                 m_farFresh = true;
@@ -408,10 +410,22 @@ private:
         char line[400];
         std::snprintf(line, sizeof(line),
                       "Far entities in %s: %s; %zu nodes (%zu decorations), %zu entities read; kept %zu chests, "
-                      "%zu shrines, %zu rare monsters, %zu landmarks, %zu wisp deposits; %.1f ms over %d frames, %zu reads",
+                      "%zu shrines, %zu rare monsters, %zu landmarks, %zu wisp deposits, %zu campaign targets; %.1f ms over "
+                      "%d frames, %zu reads",
                       snap.CurrentAreaName.c_str(), st.ended.c_str(), st.nodes, st.decorations, st.entities, st.chests,
-                      st.shrines, st.monsters, st.landmarks, st.wisps, st.ms, st.frames, st.reads);
+                      st.shrines, st.monsters, st.landmarks, st.wisps, st.targets, st.ms, st.frames, st.reads);
         RadarData::RadarLog::Instance().Info(line);
+    }
+
+    // The entity globs of the campaign step the guide draws a path to, when it is in this area.
+    std::string CampaignFarTargets() const {
+        const auto& cfg = m_overlay.cfg;
+        const auto& c = m_overlay.campaign;
+        if (!cfg.CampaignEnabled || !cfg.CampaignPath || !cfg.EnablePathFinder || c.step < 0) return {};
+        const auto& s = RadarCampaign::kSteps[c.step];
+        using RadarCampaignData::Kind;
+        const bool entity = s.kind == Kind::Npc || s.kind == Kind::Boss || s.kind == Kind::QuestObject;
+        return entity && c.area == s.area ? std::string(s.globs) : std::string{};
     }
 
     // Adds the far scan's entities to the entity list as sleeping ones; the live list wins.
@@ -446,7 +460,8 @@ private:
                     e.EntityType = PluginSDK::EntityType::Chest;
                     e.EntitySubtype = RadarFar::IsStrongbox(RadarData::NarrowPath(f.path)) ? PluginSDK::EntitySubtype::Strongbox
                                       : f.rarity >= 2 ? PluginSDK::EntitySubtype::ChestRare
-                                      : PluginSDK::EntitySubtype::ChestMagic;
+                                      : f.rarity == 1 ? PluginSDK::EntitySubtype::ChestMagic
+                                      : PluginSDK::EntitySubtype::None;  // a campaign step's chest
                     break;
                 case RadarFar::Kind::Shrine: e.EntityType = PluginSDK::EntityType::Shrine; break;
                 case RadarFar::Kind::Monster: e.EntityType = PluginSDK::EntityType::Monster; break;

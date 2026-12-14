@@ -4,8 +4,8 @@
 // read from memory a slice at a time. POE2Fixer's sleeping scan hands every decoration's strings to
 // the plugin each refresh (0.6.8 tripped the 50 ms watchdog); here a decoration costs one node
 // read, the walk stops at a time limit each frame and resumes on the next, and only chests,
-// shrines, rare or unique monsters, the area's entity landmarks (RadarConfig::FarEntityScan) and
-// Azmeri wisp deposits (RadarConfig::ScanFarWisps) are kept.
+// shrines, rare or unique monsters, the area's entity landmarks (RadarConfig::FarEntityScan), Azmeri
+// wisp deposits (RadarConfig::ScanFarWisps) and the campaign step's target are kept.
 // Offsets: the AreaInstance entity maps and std::map node layout agree between Gordin/GameHelper2
 // (ce40c41, no licence: THIRD_PARTY.md) and imkk000/poe2-offsets; the entity, component lookup and
 // component fields are imkk000's, the same values GameHelper2 uses. A patch can move them, so
@@ -16,6 +16,7 @@
 
 #include "PathMatcher.h"
 #include "QuestLog.h"
+#include "RadarTypes.h"
 
 #include <chrono>
 #include <cmath>
@@ -55,12 +56,26 @@ inline constexpr size_t kMaxKept = 2000;
 
 enum class Kind { Chest, Shrine, Monster, Landmark, Wisp };
 
-// What a pass keeps: the far chests, shrines, rares and landmarks, and the wisp deposits.
+// What a pass keeps: the far chests, shrines, rares and landmarks, the wisp deposits, and entities
+// whose path matches `targets` ('|'-separated RadarData::MatchesRuleTerm globs: the campaign
+// step's NPC, boss or chest, whatever its kind and rarity).
 struct Kinds {
     bool others = true;
     bool wisps = true;
+    std::string targets;
     bool operator==(const Kinds&) const = default;
+    bool Any() const { return others || wisps || !targets.empty(); }
 };
+
+inline bool MatchesAnyTerm(std::string_view path, std::string_view globs) {
+    while (!globs.empty()) {
+        const size_t bar = globs.find('|');
+        const auto term = globs.substr(0, bar);
+        if (!term.empty() && RadarData::MatchesRuleTerm(path, term)) return true;
+        globs = bar == std::string_view::npos ? std::string_view{} : globs.substr(bar + 1);
+    }
+    return false;
+}
 
 struct FarEntity {
     uint32_t id = 0;
@@ -77,6 +92,7 @@ struct FarEntity {
 struct PassStats {
     size_t nodes = 0, decorations = 0, entities = 0;   // map nodes, decorations among them, others read
     size_t chests = 0, shrines = 0, monsters = 0, landmarks = 0, wisps = 0;
+    size_t targets = 0;   // of those, the campaign step's
     size_t reads = 0;
     double ms = 0.0;      // time spent walking, summed over the frames it took
     int frames = 0;
@@ -332,6 +348,7 @@ private:
         Kind kind = Kind::Landmark;
         bool keep = false;
         const bool others = m_pass.kinds.others;
+        const bool target = MatchesAnyTerm(narrow, m_pass.kinds.targets);
         if (narrow.rfind("Metadata/Chests/", 0) == 0) kind = Kind::Chest, keep = others;
         else if (narrow.rfind("Metadata/Monsters/", 0) == 0) kind = Kind::Monster, keep = others;
         else if (narrow.rfind("Metadata/Shrines/", 0) == 0) kind = Kind::Shrine, keep = others;
@@ -340,6 +357,7 @@ private:
             const auto cand = RadarData::CompileCandidate(narrow);
             for (const auto& p : m_pass.landmarks) keep |= p.minimapIcon.empty() && RadarData::MatchPattern(p, cand);
         }
+        keep |= target;
         if (!keep && (kind != Kind::Landmark || !others || !m_pass.wantIcons)) return;
 
         uint64_t lookup = 0;
@@ -375,10 +393,10 @@ private:
             if (f.chestComponent && Read(read, f.chestComponent + m_off.chestOpened, &opened, 1) && opened) return;
             // Plain barrels and urns would cover the map: strongboxes and magic or better chests only.
             f.rarity = rarityOf();
-            if (f.rarity < 1 && !IsStrongbox(narrow)) return;
+            if (f.rarity < 1 && !IsStrongbox(narrow) && !target) return;
         } else if (kind == Kind::Monster) {
             f.rarity = rarityOf();
-            if (f.rarity < 2) return;
+            if (f.rarity < 2 && !target) return;
         }
         if (a.minimap >= 0 && !f.minimapComponent) f.minimapComponent = component(a.minimap);
         if (kind == Kind::Wisp && a.animated >= 0) f.animatedComponent = component(a.animated);
@@ -401,6 +419,7 @@ private:
             case Kind::Landmark: ++m_pass.stats.landmarks; break;
             case Kind::Wisp: ++m_pass.stats.wisps; break;
         }
+        if (target) ++m_pass.stats.targets;
         m_pass.kept.push_back(std::move(f));
     }
 

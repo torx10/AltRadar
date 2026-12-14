@@ -397,6 +397,15 @@ class CuePage(html.parser.HTMLParser):
             self.buf.append(d)
 
 
+# Entity paths the route gives that match nothing in the game's tables (NPCs, MonsterVarieties,
+# Chests), so the guide never found them: the paths those tables have. The Riverbank's Large
+# Chests are its three tutorial chests ("*large*" matched 56 others and none of them).
+GLOB_FIXES = {
+    'act1.riverbank.speak-wounded-man': 'Metadata/Terrain/Gallows/Act1/1_1/Objects/TutorialNPCZombie',
+    'act1.riverbank.loot-large-chests': 'Metadata/Chests/GallowsTutorialChest*|Metadata/Chests/TutorialSupportGemChest',
+    'act1.ogham-farmlands.defeat-crop-circle-dogs': 'Metadata/Monsters/RabidFeralDogMonster/RabidDogLargeFarmlands',
+}
+
 # The QuestFlags row set when a step's permanent reward is taken (the book used, the trial's
 # points granted, the tattoo chosen). With the quest log readable, the Permanent rewards card counts
 # these instead of the steps passed. Only flags whose name and step match beyond doubt; the rest
@@ -903,7 +912,7 @@ def main(objdir, csvdir, dst, domistae):
             previous = area
             # A talk step with no entity of its own: the NPCs its text names.
             kind_name = KINDS.get(t.get('kind'), 'None')
-            globs = '|'.join(t.get('metadataGlobs') or [])
+            globs = GLOB_FIXES.get(o['id']) or '|'.join(t.get('metadataGlobs') or [])
             label = fix(t.get('label', ''))
             if not globs and kind_name in ('Npc', 'None', 'NonSpatial') and re.search(r'\b(talk|speak)', o['text'], re.I):
                 named = npcs_in(o['text'])

@@ -165,6 +165,13 @@ static void TestFarEntityScan() {
     assert(deposits.size() == 1 && deposits[0].id == 21 && wispsOnly.landmarks == 0);
     assert(RunFarScan(mem, 0x40000000, 1000000, othersOnly, {true, false}).size() == found.size() - 1);
     assert(othersOnly.wisps == 0);
+    // The campaign step's targets alone: kept whatever their rarity, opened chests still not.
+    RadarFar::PassStats targetsOnly;
+    std::set<uint32_t> targetIds;
+    for (const auto& f : RunFarScan(mem, 0x40000000, 1000000, targetsOnly,
+                                    {false, false, "Metadata/Monsters/Wolves/Wolf|Metadata/Chests/Barrels/Barrel*"}))
+        targetIds.insert(f.id);
+    assert((targetIds == std::set<uint32_t>{12, 13, 14, 20}) && targetsOnly.targets == 4 && targetsOnly.wisps == 0);
     // One node per frame: the same result, over as many frames as nodes.
     const auto slow = RunFarScan(mem, 0x40000000, 1, sliced);
     assert(slow.size() == found.size() && sliced.complete && sliced.frames >= 63);
@@ -205,6 +212,25 @@ static void TestFarEntityScan() {
         const auto kept = RunFarScan(junk, 0x40000000, 7, st);
         assert(!st.ended.empty() && kept.size() <= 13);
     }
+}
+
+// The Riverbank's first steps name the game's own paths (NPCs.csv, Chests.csv, MonsterVarieties.csv):
+// the route's paths matched nothing there, so the guide drew no path to them.
+static void TestRiverbankTargets() {
+    auto globsOf = [](std::string_view id) {
+        for (const auto& s : RadarCampaign::kSteps)
+            if (id == s.id) return std::string_view(s.globs);
+        return std::string_view{};
+    };
+    assert(RadarFar::MatchesAnyTerm("Metadata/Terrain/Gallows/Act1/1_1/Objects/TutorialNPCZombie",
+                                    globsOf("act1.riverbank.speak-wounded-man")));
+    const auto chests = globsOf("act1.riverbank.loot-large-chests");
+    for (const char* p : {"Metadata/Chests/GallowsTutorialChest1", "Metadata/Chests/GallowsTutorialChest2@3",
+                          "Metadata/Chests/TutorialSupportGemChest"})
+        assert(RadarFar::MatchesAnyTerm(p, chests));
+    assert(!RadarFar::MatchesAnyTerm("Metadata/Chests/StrongBoxes/LargeStrongbox", chests));
+    assert(RadarFar::MatchesAnyTerm("Metadata/Monsters/SwollenMiller/SwollenMillerBoss",
+                                    globsOf("act1.riverbank.defeat-bloated-miller")));
 }
 
 // A deposit that leaves the live list next to you was harvested; one far away fell asleep.
@@ -2987,6 +3013,7 @@ int main() {
     TestEntityLandmarkPatterns();
     TestFarEntityScan();
     TestSpentWisps();
+    TestRiverbankTargets();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");
