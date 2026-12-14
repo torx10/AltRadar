@@ -1,8 +1,10 @@
 # Third-party sources and their licences
 
 AltRadar is a private fork, not released. This list records where code, data and ideas came from
-and under what licence, so licensing can be sorted out before any release. "No licence file" means
-the repository has none: all rights reserved by default, so only ideas are taken, not code or data.
+and under what licence, or that it has none. The plugin is private and not for release, so the owner
+uses sources whatever their licence; "No licence file" means the repository has none (all rights
+reserved by default) and would need sorting out before any release. No licence or entitlement check
+in any source is copied, decoded or worked around.
 
 ## Used in AltRadar now
 
@@ -37,6 +39,9 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | [POEFixer/FixerWiki](https://github.com/POEFixer/FixerWiki) | No licence file | Feature reference for the official Radar | — |
 | [yokkenUA/RunecraftHelper](https://github.com/yokkenUA/RunecraftHelper) | No licence file | Facts only, no code: the Expedition explosive placement reach and blast radius (108/37 Grand, 90/30 normal), how the map's percentage mods scale them, the Grand test, and where the explosive controller sits in ServerData with the fields that identify it (charge total, placed list), and the measured blast of the explodable props (fill barrel 55, Faridun explosive 74, oil well 112). The chain planner is our own | `data/Expedition.h`, `render/ExpeditionOverlay.h` |
 | [bnc-anonymous/AutoExpedition](https://github.com/bnc-anonymous/AutoExpedition) (commit ff6b923) | MIT | Facts only, no code, and none of its automation: which marker model means which dug-up chest rarity or monster pack, that an empty model means the art has not streamed in yet, the props' explosion radii (barrel 60, Faridun explosive 80, oil well 110), that `ExplodingFill_StrongBox` is the mound over a buried strongbox, and its table of relative worths, used as our defaults | `data/Expedition.h`, `data/RadarConfig.h` |
+| [bnc-anonymous/AutoExpedition](https://github.com/bnc-anonymous/AutoExpedition) (commit ff6b923) remnant runes | MIT | Data and model, none of its automation: each rune's effect on monster quantity, rarity and "more" (`weight_reference_table_defaults.json`), Bond's, Oath's, Time's and Death's own effects, Power and Bait empowering the others; the wave model (packs per wave, rare and magic odds, pack sizes, from `Weighing.PacksOfEachWave` and `WavesOfRemnant`); that carried runes compound and count once (`Planner.Best`, `DiscountedForDuplicates`, `Multiplied`); that remnant order matters (`RemnantOrder`); its half-the-pool stand-in for a greedy rune pick | `data/ExpeditionRunes.h`, `data/ExpeditionPlan.h` |
+| PoE2 1.0.0.3.3 game tables (`Expedition2Runes`, `Expedition2Recipes`, `BaseItemTypes`), exported by `scripts/export_game_data.mjs` | Game data © Grinding Gear Games | The 34 remnant runes and 324 recipes (reward, count, rune slots, level range), so a monolith's reward option is matched to its rune slots | `data/RuneData.h`, `scripts/gen_rune_data.py` |
+| [distantguy-h/poe2-expedition-radar](https://github.com/distantguy-h/poe2-expedition-radar) | No licence file; it has its own paid licence check, which is not used or touched | Cross-check only: its rune row to name table (`recipes.json`) agreed with the game tables, and its MonolithReader (hole count, anchor slot and rune from the state machine) agreed with what the SDK's Runeshape gives | `data/RuneData.h`, `render/ExpeditionOverlay.h` |
 | [immo0815/immo-poe](https://github.com/immo0815/immo-poe) | MIT | The Expedition detonator's state machine: state 0 turns to 1 once it is pressed | `render/ExpeditionOverlay.h` |
 
 ## Other campaign and quest projects (not used)
@@ -58,3 +63,8 @@ the repository has none: all rights reserved by default, so only ideas are taken
 | Source | Licence | What it has |
 |---|---|---|
 | [FurkanCodes/POE2Radar](https://github.com/FurkanCodes/POE2Radar) Expedition planner | GPL-3.0 (a port of a RunecraftHelper fork) | A chain planner with tests; not copied, since its licence would carry over to AltRadar |
+| [arturino009/ExpeditionRunePreview](https://github.com/arturino009/ExpeditionRunePreview) (ExileCore2) | No licence file | Rune keys (`RemnantRune*`, `RemnantRareRune*`), a recipes table, and the rune count read from the Expedition2Encounter state machine; the SDK already gives these |
+| [iulicafarafrica/PathOfExpedition2](https://github.com/iulicafarafrica/PathOfExpedition2) | MIT | Rune tiers and hand-set "propagate" scores; AutoExpedition's measured effects are used instead |
+| [portlek/scalpel-expedition](https://github.com/portlek/scalpel-expedition) | MIT | Prices read by OCR from the combinations window; POE2Fixer already prices the rewards |
+| [SquirrelRat/InterestingLandmarks-PoE2](https://github.com/SquirrelRat/InterestingLandmarks-PoE2) (ExileCore2) | No licence file | Landmark and league-mechanic labels; nothing beyond what AltRadar has |
+| [exCore2/ExpeditionIcons](https://github.com/exCore2/ExpeditionIcons) (ExileCore2) | No licence file | Expedition icons by marker and remnant mod; AltRadar's markers already cover them |

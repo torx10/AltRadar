@@ -13,7 +13,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
 const TABLES = ['Quest', 'QuestStates', 'QuestFlags', 'WorldAreas', 'NPCs', 'MapPins',
-    'PassiveSkillQuestStaticRewards', 'PassiveSkills', 'Stats'];
+    'PassiveSkillQuestStaticRewards', 'PassiveSkills', 'Stats', 'Expedition2Runes', 'Expedition2Recipes', 'BaseItemTypes'];
 const [source, outDir] = process.argv.slice(2);
 if (!source || !outDir) {
     console.error('usage: node export_game_data.mjs <patch version | game folder> <out dir>');

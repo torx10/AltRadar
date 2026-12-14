@@ -50,6 +50,18 @@ public:
         std::string best;    // a monolith's best reward, "3x Divine Orb"
         float price = 0.f;   // that reward's price in chaos, 0 = unpriced
         int runeWeight = 0;
+        struct Option {      // a monolith's reward, as the host lists it
+            std::string label;    // "3x Divine Orb"
+            std::string carries;  // its propagating runes, "Cold, Time"
+            float price = 0.f;    // 0 = unpriced
+            int runeWeight = 0;   // the player's weights over its runes (POE2Fixer)
+            int size = 0;         // runes used: one wave each
+            RadarExpedition::RuneSet own = 0, carried = 0;
+        };
+        std::vector<Option> options;
+        std::vector<RadarExpedition::PlanChoice> choices;  // options as the planner weighs them
+        RadarExpedition::Monsters monsters;                 // a monster marker's pack
+        int pick = -1;  // the option the plan assumes
         bool completed = false;
         std::vector<std::string> mods;  // a remnant's mod ids
         bool modsRead = false;
@@ -143,7 +155,7 @@ public:
         in.radius = phys.radius;
         for (const auto& [id, t] : targets)
             if (t.inEncounter && (t.value > 0.f || t.avoid || t.blast.sure > 0.f))
-                in.targets.push_back({id, Cell(t.gx, t.gy), t.value, t.avoid, t.blast.sure, t.blast.most});
+                in.targets.push_back({id, Cell(t.gx, t.gy), t.value, t.avoid, t.blast.sure, t.blast.most, t.monsters, t.choices});
         const uint64_t hash = Fingerprint(in);
         plan = paths.LatestExpedition();
         planCurrent = plan && plan->inputHash == hash;
@@ -159,8 +171,14 @@ public:
             m_sentAt = now;
         }
         status = planCurrent ? Status::Ready : Status::Computing;
-        for (auto& [id, t] : targets) t.planned = false;
+        for (auto& [id, t] : targets) {
+            t.planned = false;
+            t.pick = -1;
+        }
         if (plan) {
+            for (const auto& [id, pick] : plan->plan.picks)
+                if (auto it = targets.find(id); it != targets.end() && pick < static_cast<int>(it->second.options.size()))
+                    it->second.pick = pick;
             for (const auto& s : plan->plan.steps)
                 for (uint32_t id : s.captures)
                     if (auto it = targets.find(id); it != targets.end()) it->second.planned = true;
@@ -299,11 +317,24 @@ private:
             t.runeWeight = r.comboWeight;
             t.best.clear();
             t.price = 0.f;
-            for (const auto& w : ctx->Runeshape.Rewards(r.entityId))
+            t.options.clear();
+            for (const auto& w : ctx->Runeshape.Rewards(r.entityId)) {
+                Target::Option o;
+                o.label = w.count > 1 ? std::to_string(w.count) + "x " + w.name : w.name;
+                o.carries = w.propagatingRunes;
+                o.price = w.priced ? w.totalChaos : 0.f;
+                o.runeWeight = w.comboWeight;
+                o.size = w.recipeSize > 0 ? w.recipeSize : r.holeCount;
+                o.carried = RadarExpedition::RuneSetOf(w.propagatingRunes);
+                o.own = RadarExpedition::SetOfSlots(RadarExpedition::OptionSlots(o.size, w.name, w.count, r.anchorRuneIdx,
+                                                                                r.anchorPos, r.propagatingSlots, o.carried))
+                        | o.carried;
                 if (w.priced && w.totalChaos > t.price) {
                     t.price = w.totalChaos;
-                    t.best = w.count > 1 ? std::to_string(w.count) + "x " + w.name : w.name;
+                    t.best = o.label;
                 }
+                t.options.push_back(std::move(o));
+            }
         }
     }
 
@@ -321,18 +352,43 @@ private:
             for (const auto& m : t.mods)
                 t.avoid |= std::find(cfg.ExpeditionAvoidMods.begin(), cfg.ExpeditionAvoidMods.end(), m)
                            != cfg.ExpeditionAvoidMods.end();
+            t.choices.clear();
+            t.monsters = {};
             switch (t.kind) {
-                case Kind::Marker: t.value = cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
+                case Kind::Marker:
+                    t.value = cfg.ExpeditionWorth[static_cast<size_t>(t.reward)];
+                    if (t.reward == RadarExpedition::kRareMonster || t.reward == RadarExpedition::kMonster)
+                        t.monsters = RadarExpedition::MarkerMonsters(t.reward == RadarExpedition::kRareMonster, t.value);
+                    break;
                 case Kind::Strongbox: t.value = t.completed ? 0.f : cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
                 case Kind::Monolith:
                     t.value = t.completed ? 0.f
                                           : t.price * cfg.ExpeditionPriceScale
                                                 + static_cast<float>(std::max(0, t.runeWeight)) * cfg.ExpeditionRuneWeightValue;
+                    // Each reward: its price, the player's rune weights, and its waves' monsters with its own runes.
+                    if (!t.completed && !t.options.empty()) {
+                        t.value = 0.f;
+                        for (const auto& o : t.options) {
+                            RadarExpedition::PlanChoice c;
+                            c.reward = o.price * cfg.ExpeditionPriceScale
+                                       + static_cast<float>(std::max(0, o.runeWeight)) * cfg.ExpeditionRuneWeightValue;
+                            const auto w = RadarExpedition::RemnantWaves(o.size);
+                            c.waves = {w.normal * cfg.ExpeditionWaveScale, w.magic * cfg.ExpeditionWaveScale, w.rare * cfg.ExpeditionWaveScale};
+                            c.own = o.own;
+                            c.carries = o.carried;
+                            t.value = std::max(t.value, c.reward + RadarExpedition::WorthWith(c.waves, c.own, c.own));
+                            t.choices.push_back(c);
+                        }
+                    }
                     break;
                 case Kind::Remnant: t.value = t.avoid ? 0.f : cfg.ExpeditionRemnantValue; break;
                 default: t.value = 0.f;
             }
-            if (t.value < cfg.ExpeditionMinValue) t.value = 0.f;
+            if (t.value < cfg.ExpeditionMinValue) {
+                t.value = 0.f;
+                t.choices.clear();
+                t.monsters = {};
+            }
         }
     }
 
@@ -348,6 +404,12 @@ private:
             mix(static_cast<uint64_t>(t.cell.x) << 32 | static_cast<uint32_t>(t.cell.y));
             mix(static_cast<uint64_t>(std::lround(t.value * 10.f)) << 1 | (t.avoid ? 1u : 0u));
             mix(static_cast<uint64_t>(std::lround(t.sets * 10.f)));
+            mix(static_cast<uint64_t>(std::lround(t.monsters.Worth() * 10.f)));
+            for (const auto& c : t.choices) {
+                mix(static_cast<uint64_t>(std::lround(c.reward * 10.f)) << 20 ^ static_cast<uint64_t>(std::lround(c.waves.Worth() * 10.f)));
+                mix(c.own);
+                mix(c.carries);
+            }
         }
         return h;
     }

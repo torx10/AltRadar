@@ -120,7 +120,12 @@ Seven tabs, grouped by what you are doing:
   and blast radius with the map's mods, and plans a chain of charges over the walkable grid to
   the chests, markers, buried strongboxes, monoliths and remnants worth most (a worth per reward
   chest type, per marker read from its model, per strongbox, a price scale and rune weights for the
-  monoliths, remnants with mods you pick to avoid are kept out of every blast). Explodable barrels,
+  monoliths, remnants with mods you pick to avoid are kept out of every blast). It also counts
+  the monsters: each monolith's waves and the packs a marker brings, with the remnant runes a
+  monolith carries forward applied to everything later charges uncover (the planner picks each
+  monolith's reward for the whole chain, so a cheaper reward that carries Opulent can win; the
+  rewards window shows the pick and what it carries, and **Monster waves** scales the waves).
+  The rune table comes from the game (`scripts/gen_rune_data.py` after a patch). Explodable barrels,
   Faridun explosives and oil wells a charge sets off are counted with their own blast, and never
   one that would reach an avoided remnant. The plan starts greedy, then spends up to a quarter of a
   second on the worker thread trying restarts and repairs, and keeps the best. The plan is drawn

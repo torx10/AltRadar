@@ -18,7 +18,16 @@
 // are tried as well, so placing a charge where the plan said never makes the plan worse.
 // shortcut: a few dozen rounds of randomised repair (at most 250 ms a plan), not an exact optimum;
 // raise PlanInput::iterations if plans are seen missing groups a player would take.
+//
+// Runes (ExpeditionRunes.h): a Runeshape offers several rewards, each putting its own runes on the
+// remnant, and the runes in its propagating slots go on to every monster the same charge or a later
+// one unearths. So a chain is scored as a whole: by which charge uncovers what, with the runes in
+// force on each monster group, and for each Runeshape the reward that scores best given the rest
+// (settled by trying each in turn until none changes). A greedy chain cannot see ahead, so while it
+// is built a carried rune is guessed worth its share of half the monsters not yet uncovered (the
+// stand-in AutoExpedition uses before a chain exists); the search keeps the chain that scores best.
 
+#include "ExpeditionRunes.h"
 #include "PathField.h"
 
 #include <algorithm>
@@ -34,13 +43,23 @@ namespace RadarExpedition {
 using RadarPath::Cell;
 using RadarPath::Grid;
 
+// One reward a Runeshape offers, as the planner weighs it.
+struct PlanChoice {
+    float reward = 0.f;   // the reward (and the player's own rune weights), in worth
+    Monsters waves;       // the monsters its waves send up
+    RuneSet own = 0;      // every rune it puts on the remnant
+    RuneSet carries = 0;  // those its propagating slots pass on
+};
+
 struct PlanTarget {
     uint32_t id = 0;
     Cell cell;
-    float value = 0.f;   // what uncovering it is worth; 0 = not a target
+    float value = 0.f;   // what uncovering it is worth; 0 = not a target. A Runeshape's best choice on its own
     bool avoid = false;  // no blast may reach it
     float sets = 0.f;      // an explodable prop: how far its own blast surely uncovers; 0 = not one
     float setsSafe = 0.f;  // and how far it may reach at most, for keeping avoided targets clear
+    Monsters monsters;     // a monster marker's pack, worth more with runes in force
+    std::vector<PlanChoice> choices;  // a Runeshape's rewards
 };
 
 struct PlanInput {
@@ -68,6 +87,7 @@ struct Plan {
     float value = 0.f;              // the plan's total gain
     int unused = 0;                 // charges left over (nothing worth them)
     int placedAtPlan = 0;           // charges already down when it was made
+    std::vector<std::pair<uint32_t, int>> picks;  // the reward assumed at each Runeshape uncovered, placed charges' too
 };
 
 inline bool Within(Cell a, Cell b, float r) {
@@ -242,6 +262,42 @@ public:
         m_start = in.placed.empty() ? in.detonator : in.placed.back();
         m_ok = RadarPath::NearestWalkable(g, m_start.x, m_start.y, 20, m_start);
         m_left = std::max(0, in.charges - static_cast<int>(in.placed.size()));
+
+        // Each Runeshape's best reward on its own, and the one greedy chains assume: on its own plus its
+        // carried runes over half the monsters still to uncover.
+        m_alonePick.assign(n, 0);
+        m_greedyPick.assign(n, 0);
+        m_carryHint.assign(n, 0.f);
+        Monsters pool;
+        for (size_t i = 0; i < n; ++i) {
+            const auto& t = in.targets[i];
+            m_alonePick[i] = BestAlone(t);
+            if (m_base[i] || t.avoid) continue;
+            const Monsters m = t.choices.empty() ? t.monsters : t.choices[static_cast<size_t>(m_alonePick[i])].waves;
+            pool.normal += m.normal * 0.5f;
+            pool.magic += m.magic * 0.5f;
+            pool.rare += m.rare * 0.5f;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            const auto& t = in.targets[i];
+            float most = -1.f;
+            for (size_t c = 0; c < t.choices.size(); ++c) {
+                const auto& ch = t.choices[c];
+                const float hint = ch.carries ? WorthWith(pool, ch.carries, 0) - pool.Worth() : 0.f;
+                const float v = ch.reward + WorthWith(ch.waves, ch.own, ch.own) + hint;
+                if (v > most + 1e-4f) {
+                    most = v;
+                    m_greedyPick[i] = static_cast<int>(c);
+                    m_carryHint[i] = m_base[i] ? 0.f : hint;
+                }
+            }
+            for (const auto& ch : t.choices)
+                if (ch.carries && !t.avoid) {
+                    m_carriers.push_back(i);
+                    break;
+                }
+        }
+        m_baseline = Evaluate({}).value;
     }
 
     Plan Run() {
@@ -285,20 +341,27 @@ public:
             }
         }
 
+        std::vector<float> gains;
+        plan.value = Evaluate(best, &gains).value;
+        for (size_t i = 0; i < m_in.targets.size(); ++i)
+            if (m_stepOf[i] >= 0 && !m_in.targets[i].choices.empty() && !m_in.targets[i].avoid)
+                plan.picks.emplace_back(m_in.targets[i].id, m_pick[i]);
         std::vector<char> taken = m_base;
         Cell head = m_start;
-        for (const Link& l : best) {
+        for (size_t k = 0; k < best.size(); ++k) {
+            const Cell at = best[k].at;
             PlanStep step;
-            step.at = l.at;
-            std::vector<size_t> ids;
-            step.gain = Gain(l.at, taken, &ids, nullptr);
-            for (size_t k : ids) step.captures.push_back(m_in.targets[k].id);
+            step.at = at;
+            Collect(at, taken, nullptr);
+            for (size_t j : m_new) {
+                step.captures.push_back(m_in.targets[j].id);
+                taken[j] = 1;
+            }
+            step.gain = gains[k];
             step.bridge = step.gain <= 0.f;
-            step.walk = NodeAt(head).field.Trace(l.at);
-            Apply(l.at, taken);
-            plan.value += step.gain;
+            step.walk = NodeAt(head).field.Trace(at);
             plan.steps.push_back(std::move(step));
-            head = l.at;
+            head = at;
         }
         plan.unused = m_left - static_cast<int>(best.size());
         return plan;
@@ -351,16 +414,15 @@ private:
         return true;
     }
 
-    // What a charge at c newly uncovers, given what is taken: its value, and (ids) which targets.
+    // What a charge at c newly uncovers, given what is taken, into m_new (marked with m_stamp).
     // local, when given, is the only targets worth looking at from here.
-    float Gain(Cell c, const std::vector<char>& taken, std::vector<size_t>* ids, const std::vector<size_t>* local) {
+    void Collect(Cell c, const std::vector<char>& taken, const std::vector<size_t>* local) {
         ++m_stamp;
-        float sum = 0.f;
+        m_new.clear();
         auto take = [&](size_t j) {
             if (taken[j] || m_mark[j] == m_stamp) return false;
             m_mark[j] = m_stamp;
-            if (!m_in.targets[j].avoid) sum += m_in.targets[j].value;
-            if (ids) ids->push_back(j);
+            m_new.push_back(j);
             return true;
         };
         auto visit = [&](size_t j) {
@@ -371,13 +433,48 @@ private:
             for (size_t j : *local) visit(j);
         else
             for (size_t j = 0; j < m_in.targets.size(); ++j) visit(j);
+    }
+
+    // A target's worth with these runes in force on it; a Runeshape's with the given reward.
+    float Worth(size_t j, int pick, RuneSet inForce) const {
+        const auto& t = m_in.targets[j];
+        if (t.avoid) return 0.f;
+        if (!t.choices.empty()) {
+            const auto& c = t.choices[static_cast<size_t>(pick)];
+            return c.reward + WorthWith(c.waves, c.own | inForce, c.own);
+        }
+        if (inForce && t.monsters.Any()) return t.value + WorthWith(t.monsters, inForce, 0) - t.monsters.Worth();
+        return t.value;
+    }
+
+    static int BestAlone(const PlanTarget& t) {
+        int best = 0;
+        float most = -1.f;
+        for (size_t c = 0; c < t.choices.size(); ++c) {
+            const auto& ch = t.choices[c];
+            if (const float v = ch.reward + WorthWith(ch.waves, ch.own, ch.own); v > most + 1e-4f) {
+                most = v;
+                best = static_cast<int>(c);
+            }
+        }
+        return best;
+    }
+
+    // What a charge at c newly uncovers, as greedy chains weigh it, and (ids) which targets.
+    float Gain(Cell c, const std::vector<char>& taken, std::vector<size_t>* ids, const std::vector<size_t>* local) {
+        Collect(c, taken, local);
+        if (ids) ids->insert(ids->end(), m_new.begin(), m_new.end());
+        RuneSet inForce = 0;
+        for (size_t k : m_carriers)
+            if (taken[k] || m_mark[k] == m_stamp) inForce |= m_in.targets[k].choices[static_cast<size_t>(m_greedyPick[k])].carries;
+        float sum = 0.f;
+        for (size_t j : m_new) sum += Worth(j, m_greedyPick[j], inForce) + m_carryHint[j];
         return sum;
     }
 
     void Apply(Cell c, std::vector<char>& taken) {
-        std::vector<size_t> ids;
-        Gain(c, taken, &ids, nullptr);
-        for (size_t k : ids) taken[k] = 1;
+        Collect(c, taken, nullptr);
+        for (size_t k : m_new) taken[k] = 1;
     }
 
     const Node& NodeAt(Cell head) {
@@ -411,17 +508,83 @@ private:
         return out;
     }
 
-    Score Evaluate(const std::vector<Link>& chain) {
+    // A chain's score, exactly: which charge uncovers what (the placed charges' targets at step 0),
+    // the runes in force on each target at its step, and each Runeshape's reward chosen to score best
+    // given the others. gains, when given, gets what each charge adds. Leaves m_stepOf and m_pick set.
+    Score Evaluate(const std::vector<Link>& chain, std::vector<float>* gains = nullptr) {
         Score s;
+        const size_t n = m_in.targets.size();
+        m_stepOf.assign(n, -1);
+        for (size_t i = 0; i < n; ++i)
+            if (m_base[i]) m_stepOf[i] = 0;
         std::vector<char> taken = m_base;
         Cell head = m_start;
-        for (const Link& l : chain) {
-            s.value += Gain(l.at, taken, nullptr, nullptr);
-            Apply(l.at, taken);
-            s.walk += NodeAt(head).field.At(l.at.x, l.at.y);
-            head = l.at;
+        for (size_t k = 0; k < chain.size(); ++k) {
+            Collect(chain[k].at, taken, nullptr);
+            for (size_t j : m_new) {
+                taken[j] = 1;
+                m_stepOf[j] = static_cast<int>(k) + 1;
+            }
+            s.walk += NodeAt(head).field.At(chain[k].at.x, chain[k].at.y);
+            head = chain[k].at;
         }
         s.charges = static_cast<int>(chain.size());
+
+        // Targets runes change, scored together; the rest are worth their value at the step that takes them.
+        float plain = 0.f;
+        m_relevant.clear();
+        m_pick = m_alonePick;
+        if (gains) gains->assign(chain.size(), 0.f);
+        for (size_t j = 0; j < n; ++j) {
+            const auto& t = m_in.targets[j];
+            if (m_stepOf[j] < 0 || t.avoid) continue;
+            if (!t.choices.empty() || (!m_carriers.empty() && t.monsters.Any())) {
+                m_relevant.push_back(j);
+            } else if (m_stepOf[j] > 0) {
+                plain += t.value;
+                if (gains) (*gains)[static_cast<size_t>(m_stepOf[j] - 1)] += t.value;
+            }
+        }
+        std::vector<RuneSet> inForce(chain.size() + 1, 0);
+        auto score = [&] {
+            std::fill(inForce.begin(), inForce.end(), 0);
+            for (size_t k : m_carriers)
+                if (m_stepOf[k] >= 0)
+                    inForce[static_cast<size_t>(m_stepOf[k])] |= m_in.targets[k].choices[static_cast<size_t>(m_pick[k])].carries;
+            for (size_t i = 1; i < inForce.size(); ++i) inForce[i] |= inForce[i - 1];
+            float sum = 0.f;
+            for (size_t j : m_relevant) sum += Worth(j, m_pick[j], inForce[static_cast<size_t>(m_stepOf[j])]);
+            return sum;
+        };
+        float best = score();
+        // Each Runeshape's reward in turn, keeping a change only when the chain scores more, until none changes.
+        for (int pass = 0; pass < 4 && !m_carriers.empty(); ++pass) {
+            bool changed = false;
+            for (size_t j : m_relevant) {
+                const int was = m_pick[j];
+                for (int c = 0; c < static_cast<int>(m_in.targets[j].choices.size()); ++c) {
+                    if (c == m_pick[j]) continue;
+                    const int keep = m_pick[j];
+                    m_pick[j] = c;
+                    if (const float v = score(); v > best + 1e-4f) best = v;
+                    else m_pick[j] = keep;
+                }
+                changed |= m_pick[j] != was;
+            }
+            if (!changed) break;
+        }
+        if (gains) {
+            score();
+            for (size_t j : m_relevant)
+                if (m_stepOf[j] > 0)
+                    (*gains)[static_cast<size_t>(m_stepOf[j] - 1)] += Worth(j, m_pick[j], inForce[static_cast<size_t>(m_stepOf[j])]);
+            // What the chain adds to the placed charges' own targets (their carried runes or choices) goes to the first charge.
+            float before = 0.f;
+            for (size_t j : m_relevant)
+                if (m_stepOf[j] == 0) before += Worth(j, m_pick[j], inForce[0]);
+            if (!gains->empty()) (*gains)[0] += before - m_baseline;
+        }
+        s.value = plain + best - m_baseline;
         return s;
     }
 
@@ -577,6 +740,15 @@ private:
     std::vector<uint64_t> m_order;
     std::unordered_map<uint64_t, std::vector<std::pair<Cell, uint32_t>>> m_bridges;
     ReachField m_toGoal;
+    std::vector<size_t> m_new;          // what the last Collect uncovered
+    std::vector<size_t> m_carriers;     // Runeshapes with a reward that passes runes on
+    std::vector<int> m_alonePick;       // per Runeshape: its best reward on its own
+    std::vector<int> m_greedyPick;      // and the one greedy chains assume
+    std::vector<float> m_carryHint;     // what that reward's carried runes are guessed to add
+    float m_baseline = 0.f;             // what the placed charges' targets score with no chain
+    std::vector<int> m_stepOf;          // Evaluate's: the step that takes each target (0 placed, -1 none)
+    std::vector<int> m_pick;            // and each Runeshape's reward
+    std::vector<size_t> m_relevant;
 };
 
 } // namespace detail

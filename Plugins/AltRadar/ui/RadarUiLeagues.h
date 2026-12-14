@@ -55,8 +55,10 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
     using namespace PluginUi;
     Card("##mExpPlan", ICON_FA_BOMB, "Expedition planner",
          "Where to put the explosives: a numbered chain from the detonator, each charge within reach of the one\n"
-         "before it, laid where the blasts uncover the most value (markers by chest type, Runeshape monoliths by\n"
-         "their best reward's price and rune weight). It is planned again whenever a charge goes down, and stops\n"
+         "before it, laid where the blasts uncover the most value (markers by type, Runeshape monoliths by each\n"
+         "reward's price, rune weight and monster waves). A rune in a monolith's propagating slot goes on to every\n"
+         "monster the same charge or a later one uncovers, so the plan takes such a monolith early and picks the\n"
+         "reward that pays most over the whole chain. It is planned again whenever a charge goes down, and stops\n"
          "once the detonator is pressed. Reach and blast radius follow the map's Expedition modifiers.", [&] {
         Check("Plan the explosives", "expPlanner", &cfg.ExpeditionPlanner);
         ImGui::BeginDisabled(!cfg.ExpeditionPlanner);
@@ -65,8 +67,8 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
         Check("Locked", "expInfoLocked", &cfg.ExpeditionInfoLocked,
               "Unlocked: drag the window by its title bar.\nLocked: no title bar, and clicks go through it to the game.");
         Check("Rewards window", "expRewards", &cfg.ExpeditionRewards,
-              "Every reward of the dig: the monoliths' best rewards with prices, the buried chests by type, the\n"
-              "remnants' mods, and which of them the plan uncovers.");
+              "Every reward of the dig: the reward the plan picks at each monolith and the runes it carries on,\n"
+              "the buried chests by type, the remnants' mods, and which of them the plan uncovers.");
         ImGui::SameLine();
         Check("Locked", "expRewardsLocked", &cfg.ExpeditionRewardsLocked);
         Check("All seen in the area", "expRewardsAll", &cfg.ExpeditionRewardsAll,
@@ -74,7 +76,7 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
         Check("Next charges on the ground", "expGround", &cfg.ExpeditionOnGround,
               "The next planned charges (up to 3, within 150 cells) numbered on the ground, with their blast.");
         const LabelColumn col({"Plan colour", "Blast colour", "Rune weight point", "Remnant", "Leave out below",
-                               "Monolith price scale", RadarExpedition::kRewardNames[RadarExpedition::kResearchStrongbox],
+                               "Monolith price scale", "Monster waves", RadarExpedition::kRewardNames[RadarExpedition::kResearchStrongbox],
                                RadarExpedition::kRewardNames[RadarExpedition::kGear]});
         col.RowNoWidth("Plan colour");
         Swatch("##expPlanColour", cfg.ExpeditionPlanColor);
@@ -106,11 +108,13 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
         }
         ImGui::TextDisabled("Monoliths");
         SliderFloatRow(col, "Monolith price scale", "##expPriceScale", &cfg.ExpeditionPriceScale, 0.f, 5.f, "%.2f",
-                       "A monolith is worth its best reward's price (POE2Fixer, in chaos) times this, plus its rune weight\n"
-                       "times the rune weight point. 1 when the worths above are chaos.");
+                       "A monolith reward's price (POE2Fixer, in chaos) counts this much. 1 when the worths above are chaos.");
         SliderFloatRow(col, "Rune weight point", "##expRune", &cfg.ExpeditionRuneWeightValue, 0.f, 20.f, "%.1f",
-                       "A monolith is worth its best priced reward plus its rune weight (POE2Fixer, Radar > RuneShape)\n"
-                       "times this.");
+                       "A monolith reward's rune weight (POE2Fixer, Radar > RuneShape) counts this much.");
+        SliderFloatRow(col, "Monster waves", "##expWaves", &cfg.ExpeditionWaveScale, 0.f, 5.f, "%.2f",
+                       "What a monolith's monster waves count for: one wave per rune its reward uses, with the runes'\n"
+                       "effects, and the runes it carries on to later monsters. 1 is AutoExpedition's table (a normal\n"
+                       "monster 0.5, magic 6.45, rare 20, as the marker worths above); 0 leaves the waves out.");
         SliderFloatRow(col, "Remnant", "##expRemnant", &cfg.ExpeditionRemnantValue, 0.f, 100.f, "%.0f",
                        "A remnant without an avoided mod; its mods apply when a blast reaches it.");
         SliderFloatRow(col, "Leave out below", "##expMin", &cfg.ExpeditionMinValue, 0.f, 100.f, "%.0f",
@@ -207,37 +211,45 @@ inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfi
                 else if (t.value <= 0.f) ImGui::TextDisabled("no value set");
                 else ImGui::TextDisabled("left out");
             };
-            float planned = 0.f, uncovered = 0.f;
-            for (const auto& [id, t] : exp.targets) {
-                if (!t.inEncounter) continue;
-                if (t.covered) uncovered += t.value;
-                else if (t.planned) planned += t.value;
-            }
-            ImGui::Text("Planned %.0fc  |  uncovered %.0fc", planned, uncovered);
-            PluginUi::Tip("Monoliths count their best priced reward (one choice each, not all added up); an unpriced reward\n"
-                "counts 0 here, not as worthless. Chests count the worth set per type in the Leagues tab.");
+            float uncovered = 0.f;
+            for (const auto& [id, t] : exp.targets)
+                if (t.inEncounter && t.covered) uncovered += t.value;
+            ImGui::Text("Planned %.0fc  |  uncovered %.0fc", exp.PlannedValue(), uncovered);
+            PluginUi::Tip("Planned is what the remaining charges add, runes carried on included. A monolith counts the one\n"
+                "reward the plan picks (its price, rune weight and monster waves); an unpriced reward counts 0 here, not\n"
+                "as worthless. Chests count the worth set per type in the Leagues tab.");
 
-            if (ImGui::BeginTable("##expMonoliths", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            if (ImGui::BeginTable("##expMonoliths", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
                 bool any = false;
                 for (const auto& [id, t] : exp.targets) {
                     if (t.kind != Kind::Monolith || !shown(t)) continue;
                     if (!any) {
                         ImGui::TableSetupColumn("Monolith");
-                        ImGui::TableSetupColumn("Best reward");
+                        ImGui::TableSetupColumn("Reward");
                         ImGui::TableSetupColumn("Price");
+                        ImGui::TableSetupColumn("Carries");
                         ImGui::TableSetupColumn("");
                         ImGui::TableHeadersRow();
                         any = true;
                     }
+                    // The plan's pick where it has one, else the best priced.
+                    const RadarRender::ExpeditionOverlay::Target::Option* o = nullptr;
+                    if (t.pick >= 0) o = &t.options[static_cast<size_t>(t.pick)];
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn();
                     ImGui::TextUnformatted(t.name.empty() ? "Runeshape" : t.name.c_str());
                     ImGui::TableNextColumn();
-                    if (t.best.empty()) ImGui::TextDisabled("-");
-                    else ImGui::TextUnformatted(t.best.c_str());
+                    const std::string& label = o ? o->label : t.best;
+                    if (label.empty()) ImGui::TextDisabled("-");
+                    else ImGui::TextUnformatted(label.c_str());
+                    if (o && o->label != t.best && !t.best.empty())
+                        PluginUi::Tip(("The plan picks this over " + t.best + " for the runes it carries on or its waves.").c_str());
                     ImGui::TableNextColumn();
-                    if (t.price > 0.f) ImGui::Text("%.0fc", t.price);
+                    if (const float price = o ? o->price : t.price; price > 0.f) ImGui::Text("%.0fc", price);
                     else ImGui::TextDisabled("?");
+                    ImGui::TableNextColumn();
+                    if (o && !o->carries.empty()) ImGui::TextUnformatted(o->carries.c_str());
+                    else ImGui::TextDisabled("-");
                     ImGui::TableNextColumn();
                     state(t);
                 }

@@ -111,6 +111,8 @@
     <ClInclude Include="data\PathService.h" />
     <ClInclude Include="data\Presets.h" />
     <ClInclude Include="data\QuestData.h" />
+    <ClInclude Include="data\RuneData.h" />
+    <ClInclude Include="data\ExpeditionRunes.h" />
     <ClInclude Include="data\QuestLog.h" />
     <ClInclude Include="data\FarEntityScan.h" />
     <ClInclude Include="data\Expedition.h" />

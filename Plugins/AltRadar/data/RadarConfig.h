@@ -139,6 +139,7 @@ struct RadarConfig {
     std::array<float, 16> ExpeditionWorth{90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f,
                                           24.f, 7.4f, 5.f, 40.f, 1.f};
     float ExpeditionPriceScale = 1.f;       // what a chaos of a monolith's price counts for beside those worths
+    float ExpeditionWaveScale = 1.f;        // what a monolith's monster waves count for (1 = AutoExpedition's table)
     float ExpeditionRuneWeightValue = 1.f;  // a Runeshape's rune weight point, in chaos
     float ExpeditionRemnantValue = 0.f;     // a remnant without an avoided mod
     float ExpeditionMinValue = 0.f;         // targets worth less are left out
@@ -293,6 +294,7 @@ struct RadarConfig {
                     ExpeditionWorth[i] = std::clamp(j["ExpeditionWorth"][i].get<float>(), 0.f, 10000.f);
         ExpeditionRuneWeightValue = std::clamp(j.value("ExpeditionRuneWeightValue", ExpeditionRuneWeightValue), 0.f, 1000.f);
         ExpeditionPriceScale = std::clamp(j.value("ExpeditionPriceScale", ExpeditionPriceScale), 0.f, 100.f);
+        ExpeditionWaveScale = std::clamp(j.value("ExpeditionWaveScale", ExpeditionWaveScale), 0.f, 10.f);
         ExpeditionRemnantValue = std::clamp(j.value("ExpeditionRemnantValue", ExpeditionRemnantValue), 0.f, 10000.f);
         ExpeditionMinValue = std::clamp(j.value("ExpeditionMinValue", ExpeditionMinValue), 0.f, 10000.f);
         if (j.contains("ExpeditionAvoidMods") && j["ExpeditionAvoidMods"].is_array()) {
@@ -426,6 +428,7 @@ struct RadarConfig {
         j["ExpeditionOnGround"] = ExpeditionOnGround;
         j["ExpeditionWorth"] = ExpeditionWorth;
         j["ExpeditionPriceScale"] = ExpeditionPriceScale;
+        j["ExpeditionWaveScale"] = ExpeditionWaveScale;
         j["ExpeditionRuneWeightValue"] = ExpeditionRuneWeightValue;
         j["ExpeditionRemnantValue"] = ExpeditionRemnantValue;
         j["ExpeditionMinValue"] = ExpeditionMinValue;

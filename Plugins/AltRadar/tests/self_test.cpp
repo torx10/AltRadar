@@ -504,6 +504,64 @@ static void TestExpeditionPlan() {
     p = PlanCharges(g, props);
     checkChain(props, p);
     assert(!captured(p, 50) && !captured(p, 51) && !captured(p, 1));
+
+    // Runes. A rune counts once however many bring it; Power doubles the others.
+    const int opulent = RuneIndex("Opulent");
+    assert(opulent == 20 && RuneIndex("Power Rune") == 32 && RuneIndex(" bait ") == 33 && RuneIndex("Nonsense") == kAnyRune);
+    assert(RuneSetOf("Cold, Time") == (Bit(1) | Bit(31)) && RuneSetOf("") == 0);
+    const Monsters pack{10.f, 2.f, 1.f};
+    assert(std::fabs(WorthWith(pack, Bit(opulent), 0) - pack.Worth() * 1.75f * 1.036f) < 0.01f);
+    assert(WorthWith(pack, Bit(opulent) | Bit(32), 0) > WorthWith(pack, Bit(opulent), 0) * 1.4f);
+    // Bond carried raises rares; on its own waves it also trades magic and rare packs for normal ones.
+    assert(WorthWith(pack, Bit(RuneIndex("Bond")), 0) > WorthWith(pack, Bit(RuneIndex("Bond")), Bit(RuneIndex("Bond"))));
+    assert(RemnantWaves(4).Worth() > RemnantWaves(3).Worth() && RemnantWaves(3).Worth() > RemnantWaves(2).Worth());
+    assert(std::fabs(MarkerMonsters(true, 24.f).Worth() - 24.f) < 0.01f && MarkerMonsters(false, 0.f).Worth() == 0.f);
+    // An option's runes from the game's recipes: Orb of Augmentation is Tempest then Lightning.
+    auto slots = OptionSlots(2, "Orb of Augmentation", 1, 3, 0, {1}, Bit(2));
+    assert(slots.size() == 2 && slots[0] == 3 && slots[1] == 2);
+    slots = OptionSlots(2, "Not a reward", 1, 3, 0, {1}, Bit(2));  // matched by its runes alone
+    assert(slots[0] == 3 && slots[1] == 2 && SetOfSlots(slots) == (Bit(3) | Bit(2)));
+    slots = OptionSlots(2, "Not a reward", 1, 3, 0, {1}, Bit(31));  // no recipe has these: anchor only
+    assert(slots[0] == 3 && slots[1] == RadarRuneData::kNoRune);
+
+    // A Runeshape whose propagating slot carries Opulent is worth taking before a rich monster pack,
+    // even though the pack alone is worth more and greedy takes it first; and its lesser reward is
+    // the one to choose, for the rune.
+    PlanInput carry;
+    carry.detonator = {200, 30};
+    carry.charges = 3;
+    PlanTarget shape{7, {140, 30}, 30.f};
+    shape.choices = {{30.f, {}, Bit(1), 0}, {25.f, {}, Bit(opulent) | Bit(2), Bit(opulent)}};
+    PlanTarget elite{8, {260, 30}, 100.f};
+    elite.monsters = MarkerMonsters(true, 100.f);
+    carry.targets = {shape, elite};
+    const float withRune = 25.f + WorthWith(elite.monsters, Bit(opulent), 0);
+    p = PlanCharges(g, carry);
+    checkChain(carry, p);
+    assert(!p.steps.empty() && std::find(p.steps[0].captures.begin(), p.steps[0].captures.end(), 7u) != p.steps[0].captures.end());
+    assert(std::fabs(p.value - withRune) < 0.05f && captured(p, 8));
+    assert(p.picks.size() == 1 && p.picks[0] == std::make_pair(7u, 1));
+    float sum = 0.f;
+    for (const auto& s : p.steps) sum += s.gain;
+    assert(std::fabs(sum - p.value) < 0.05f);
+    carry.iterations = 0;
+    assert(PlanCharges(g, carry).value < p.value - 50.f);
+    // Uncovered after the pack (two charges cannot reach it first), the rune reaches nothing: the
+    // better reward on its own.
+    carry.iterations = 30;
+    carry.charges = 2;
+    carry.targets[0].cell = {330, 30};
+    carry.targets[1].cell = {230, 30};
+    p = PlanCharges(g, carry);
+    assert(std::fabs(p.value - 130.f) < 0.05f && p.picks.size() == 1 && p.picks[0].second == 0);
+    // A charge already down on the Runeshape: its rune reaches everything the plan uncovers.
+    carry.charges = 3;
+    carry.targets[0].cell = {140, 30};
+    carry.targets[1].cell = {260, 30};
+    carry.placed = {{140, 30}};
+    p = PlanCharges(g, carry);
+    assert(std::fabs(p.value - (WorthWith(elite.monsters, Bit(opulent), 0) - 5.f)) < 0.05f);
+    assert(p.picks.size() == 1 && p.picks[0].second == 1);
 }
 
 static void TestFarChestKeeping() {
