@@ -819,10 +819,14 @@ public:
             return found;
         };
         // An opened chest, or quest object that opens like one (an Obelisk of Rust), is done with:
-        // the next one.
+        // the next one. Its Chest component is read here as well: the entity list may say opened only
+        // for chests, and a far copy holds the state of its pass.
+        auto opened = [&](const PluginSDK::Entity& e) {
+            return e.IsChestOpened || (ctx && e.Components.HasChest() && ctx->Components.IsChestOpened(e.Components.Chest));
+        };
         auto entity = [&](std::string_view globs) {
             return nearest([&](const PluginSDK::Entity& e) {
-                return !e.IsChestOpened && MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs);
+                return MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs) && !opened(e);
             });
         };
         auto exitTo = [&](std::string_view code) {  // the exit of this area that leads to `code`
