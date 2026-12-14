@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace RadarRender {
@@ -80,6 +81,7 @@ public:
     void Release() {
         service.reset();  // joins the worker
         gate.Reset();
+        expeditionAsked = {};
         gridData = nullptr;
         targets.clear();
         dismissals.Reset();
@@ -109,7 +111,14 @@ public:
                            RadarExpedition::PlanInput input, uint64_t inputHash) {
         if (!EnsureGrid(grid, snap)) return false;
         service->RequestExpedition(std::move(input), inputHash);
+        expeditionAsked = {inputHash, gridId};
         return true;
+    }
+    // Whether this worker, on this grid, was already asked for the plan with this input: false
+    // again once the worker is restarted (Release) or the grid is sent anew, so the plan is asked
+    // for again instead of waited on for ever.
+    bool ExpeditionAsked(uint64_t inputHash) const {
+        return service && expeditionAsked.first == inputHash && expeditionAsked.second == gridId;
     }
     std::shared_ptr<const RadarPath::ExpeditionResult> LatestExpedition() const {
         auto r = service ? service->LatestExpedition() : nullptr;
@@ -436,6 +445,7 @@ private:
     RadarPath::RequestGate gate;
     const uint8_t* gridData = nullptr;
     uint64_t gridId = 0;
+    std::pair<uint64_t, uint64_t> expeditionAsked{};  // input hash, grid id
     int gridWidth = 0, gridHeight = 0;
     std::vector<PathTargetSpec> targets;
     RadarPath::PathDismissals dismissals;

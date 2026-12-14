@@ -183,11 +183,9 @@ public:
             const size_t done = in.placed.size() - std::min(in.placed.size(), static_cast<size_t>(plan->plan.placedAtPlan));
             for (size_t i = done; i < plan->plan.steps.size(); ++i) in.hint.push_back(plan->plan.steps[i].at);
         }
-        if (!planCurrent && hash != m_sentHash && now - m_sentAt >= std::chrono::milliseconds(300)
-            && paths.RequestExpedition(grid, snap, std::move(in), hash)) {
-            m_sentHash = hash;
+        if (!planCurrent && !paths.ExpeditionAsked(hash) && now - m_sentAt >= std::chrono::milliseconds(300)
+            && paths.RequestExpedition(grid, snap, std::move(in), hash))
             m_sentAt = now;
-        }
         status = planCurrent ? Status::Ready : Status::Computing;
         for (auto& [id, t] : targets) {
             t.planned = false;
@@ -627,7 +625,6 @@ private:
     std::vector<bool> m_seen;  // after detonation: each placed charge seen standing since
     bool m_placedFromCharges = false;  // placed is the game's list, not the live explosives
     uint32_t m_slot = 0;
-    uint64_t m_sentHash = 0;
     bool m_inMap = false;  // the planner is on in a map: the far scan looks for a detonator
     std::string m_areaKey;
     std::optional<Remembered> m_recall;  // this area's memory, until its detonator is seen
