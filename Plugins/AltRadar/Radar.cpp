@@ -119,7 +119,7 @@ public:
         LoadSetup(pluginDir);
         m_overlay.walkable = ctx()->Terrain.GetWalkableGrid();
 
-        RadarData::RadarLog::Instance().Info("Alt Radar plugin enabled");
+        RadarData::RadarLog::Instance().Info(std::string("Alt Radar plugin enabled, ") + AltRadar::kVersionLabel);
         ctx()->Log.Info("Alt Radar plugin enabled — see logs/altradar.log in plugin folder");
     }
 
@@ -161,7 +161,7 @@ public:
             RadarData::DisplayRulesStore::EnsureStableIds(m_overlay.icons.displayRules);
             std::string note;
             if (RadarData::DisplayRulesStore::Save(pluginDir, m_overlay.icons.displayRules, note)) {
-                RadarData::RadarLog::Instance().Info(note);
+                if (!note.empty()) RadarData::RadarLog::Instance().Info(note);
                 m_ui.displayRulesDirty = false;
             } else {
                 RadarData::RadarLog::Instance().Warn(note);
@@ -309,7 +309,7 @@ public:
         RadarData::DisplayRulesStore::EnsureStableIds(m_overlay.icons.displayRules);
         std::string displayRulesNote;
         if (RadarData::DisplayRulesStore::Save(dir, m_overlay.icons.displayRules, displayRulesNote)) {
-            RadarData::RadarLog::Instance().Info(displayRulesNote);
+            if (!displayRulesNote.empty()) RadarData::RadarLog::Instance().Info(displayRulesNote);
             m_ui.displayRulesDirty = false;
         } else {
             RadarData::RadarLog::Instance().Warn(displayRulesNote);

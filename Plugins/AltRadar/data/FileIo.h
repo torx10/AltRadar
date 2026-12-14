@@ -6,12 +6,29 @@
 
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <string_view>
 
 namespace RadarData {
 
+// Whether path already holds exactly text. The host saves every plugin's settings once a minute,
+// and rewriting unchanged files each time is disk work on the game's thread for nothing.
+inline bool FileHolds(const std::filesystem::path& path, std::string_view text) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size != text.size()) return false;
+    std::ifstream in(path, std::ios::binary);
+    std::string held(text.size(), '\0');
+    in.read(held.data(), static_cast<std::streamsize>(held.size()));
+    return in && held == text;
+}
+
 // Writes <path>.tmp and renames it over path, so a crash mid-save never leaves a half-written file.
-inline bool WriteFileAtomic(const std::filesystem::path& path, std::string_view text) {
+// A file that already holds text is left alone; written says which happened.
+inline bool WriteFileAtomic(const std::filesystem::path& path, std::string_view text, bool* written = nullptr) {
+    if (written) *written = false;
+    if (FileHolds(path, text)) return true;
+    if (written) *written = true;
     auto tmp = path;
     tmp += ".tmp";
     {

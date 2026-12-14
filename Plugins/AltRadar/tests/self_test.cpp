@@ -764,6 +764,11 @@ static void TestWriteFileAtomic(const fs::path& dir) {
     assert(ReadAll(p) == "second");
     assert(!fs::exists(dir / "atomic.json.tmp"));
     assert(!WriteFileAtomic(dir / "missing-dir" / "x.json", "x"));  // fails cleanly
+    // The host's once-a-minute save leaves a file that already holds the text alone.
+    bool written = true;
+    assert(WriteFileAtomic(p, "second", &written) && !written);
+    assert(WriteFileAtomic(p, "secong", &written) && written && ReadAll(p) == "secong");  // same size, new text
+    assert(WriteFileAtomic(p, "longer text", &written) && written && ReadAll(p) == "longer text");
 }
 
 // A broken user.json used to be replaced by an empty list on the next save.

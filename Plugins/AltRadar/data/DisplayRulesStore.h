@@ -407,9 +407,14 @@ public:
             note = "create config directory failed for " + path.parent_path().string() + ": " + ec.message();
             return false;
         }
-        if (!WriteFileAtomic(path, j.dump(4))) {
+        bool written = false;
+        if (!WriteFileAtomic(path, j.dump(4), &written)) {
             note = "write display_rules.json failed: " + path.string();
             return false;
+        }
+        if (!written) {  // unchanged: nothing to log
+            note.clear();
+            return true;
         }
         size_t user = 0, defaults = 0, stateHides = 0;
         CountSections(savedRules, user, defaults, stateHides);
