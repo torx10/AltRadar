@@ -28,8 +28,10 @@
 namespace RadarExpedition {
 
 using RuneSet = uint64_t;  // a bit per Expedition2Runes row, kAnyRune for one not in the table
-static_assert(RadarRuneData::kRuneCount < 63, "a rune set holds a bit per rune and one for any other");
+static_assert(RadarRuneData::kRuneCount < 59, "a rune set holds a bit per rune, four for relics and one for any other");
 inline constexpr int kAnyRune = 63;
+// A special relic's effect, carried like a rune to what is uncovered after it (Expedition.h kSpecialRelics).
+inline constexpr int kGoblinTotemBit = 59, kSulphiteBit = 60, kBeastSkinBit = 61, kRunicHengeBit = 62;
 
 inline constexpr float kNormalWorth = 0.5f, kMagicWorth = 6.45f, kRareWorth = 20.f;
 
@@ -52,6 +54,10 @@ struct RuneEffect {
     float mergeNormal = 0.f, mergeMagic = 0.f;             // Death: runemarked rares per normal, per magic
     float spawnerBoost = 0.f;                              // Oath: % stronger spawning runes (Time)
     float mergeCut = 0.f;                                  // Time: % weaker merging runes (Death)
+    // A relic's: not on any remnant, so Power and Bait do not lift it; and the runic henge's lift
+    // to each Runeshape's own reward after it (AutoExpedition: x2, then +100).
+    bool relic = false;
+    float rewardMore = 0.f, rewardFlat = 0.f;
 };
 
 // AutoExpedition's table, in percent. A rune it does not know (kAnyRune) is the common 2%.
@@ -70,6 +76,12 @@ inline constexpr RuneEffect kRuneEffects[] = {
     {.name = "Bait", .quantity = 3.59f, .empowers = true},
 };
 inline constexpr RuneEffect kAnyRuneEffect{"", 2.f};
+// The special relics' effects (AutoExpedition's table; the game's stats agree: item rarity +15% and
+// +20% for the goblin totem and the sulphite, beyond-portal chance +30 valued at 10% for the beast skin).
+inline constexpr RuneEffect kGoblinTotemEffect{.name = "Goblin totem", .quantity = 15.f, .relic = true};
+inline constexpr RuneEffect kSulphiteEffect{.name = "Sulphite stalagmite", .quantity = 20.f, .relic = true};
+inline constexpr RuneEffect kBeastSkinEffect{.name = "Crystalline beast skin", .quantity = 10.f, .relic = true};
+inline constexpr RuneEffect kRunicHengeEffect{.name = "Runic henge", .relic = true, .rewardMore = 100.f, .rewardFlat = 100.f};
 
 inline bool SameNoCase(std::string_view a, std::string_view b) {
     if (a.size() != b.size()) return false;
@@ -85,6 +97,10 @@ inline const RuneEffect& EffectOf(int rune) {
         for (int i = 0; i < RadarRuneData::kRuneCount; ++i)
             for (const auto& e : kRuneEffects)
                 if (SameNoCase(e.name, RadarRuneData::kRuneNames[i])) t[static_cast<size_t>(i)] = &e;
+        t[kGoblinTotemBit] = &kGoblinTotemEffect;
+        t[kSulphiteBit] = &kSulphiteEffect;
+        t[kBeastSkinBit] = &kBeastSkinEffect;
+        t[kRunicHengeBit] = &kRunicHengeEffect;
         return t;
     }();
     return *table[static_cast<size_t>(rune & 63)];
@@ -121,7 +137,7 @@ inline float WorthWith(Monsters m, RuneSet runes, RuneSet own) {
     if (!runes) return m.Worth();
     bool lift = false;
     for (RuneSet r = runes; r; r &= r - 1) lift |= EffectOf(std::countr_zero(r)).empowers;
-    auto lifted = [&](const RuneEffect& e) { return lift && !e.empowers ? 2.f : 1.f; };
+    auto lifted = [&](const RuneEffect& e) { return lift && !e.empowers && !e.relic ? 2.f : 1.f; };
 
     float spawnerBoost = 0.f, mergeCut = 0.f;
     for (RuneSet r = own; r; r &= r - 1) {
@@ -157,6 +173,15 @@ inline float WorthWith(Monsters m, RuneSet runes, RuneSet own) {
     }
     const float rareWorth = m.rare * kRareWorth;
     return (m.Worth() - rareWorth) * all + rareWorth * all * rare + runemarked * kRareWorth;
+}
+
+// A Runeshape's own reward with these runes in force: the runic henge's lift.
+inline float RewardWith(float reward, RuneSet runes) {
+    for (RuneSet r = runes; r; r &= r - 1) {
+        const RuneEffect& e = EffectOf(std::countr_zero(r));
+        reward = reward * (1.f + e.rewardMore / 100.f) + e.rewardFlat;
+    }
+    return reward;
 }
 
 // A remnant's waves with nothing done before it and no map mods: AutoExpedition's packs per wave

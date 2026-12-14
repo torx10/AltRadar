@@ -12,6 +12,7 @@
 // Every memory read goes through the host's guarded Memory.Read and is checked before it is
 // believed; a wrong offset reads as "not known", never as a number.
 
+#include "ExpeditionRunes.h"  // the relic effect bits
 #include "QuestLog.h"  // RadarQuest::ReadFn, PlausiblePtr
 
 #include <algorithm>
@@ -98,7 +99,8 @@ enum Reward : int {
     kChestRare, kChestMagic, kChestNormal, kRareMonster, kMonster, kStrongbox, kResearchStrongbox, kUnknown,
     // After kUnknown: worths are saved by position, so a new one goes on the end.
     kFrozenBoss, kSentry, kVaalStrongbox, kClam, kSirenEgg, kEntrance, kWispTrap, kFrozenMonster, kCagedRares,
-    kBossEgg, kGoblinHut, kArenaGate, kAntHill, kFrozenChest, kGate, kCaveWall, kScenery,
+    kBossEgg, kGoblinHut, kArenaGate, kAntHill, kFrozenChest, kGate, kCaveWall, kScenery, kKaruiTotem, kRunicHenge,
+    kGoblinTotem, kSulphite, kBeastSkin,
     kRewardCount
 };
 inline constexpr const char* kRewardNames[kRewardCount] = {
@@ -107,7 +109,8 @@ inline constexpr const char* kRewardNames[kRewardCount] = {
     "Researcher's strongbox", "Marker not yet seen", "Frozen boss", "Verisium Sentry", "Vaal strongbox", "Clam (gold)",
     "Siren egg", "Way into a sub-area", "Imprisoned wisp", "Frozen zealot", "Caged rares", "Devourer egg (boss)",
     "Goblin hut", "Arena gate", "Ant hill", "Frozen chest", "Gate (chests behind)", "Cave wall (Wastes)",
-    "Other blast scenery"};
+    "Other blast scenery", "Karui totem", "Runic henge", "Goblin totem", "Sulphite stalagmite",
+    "Crystalline beast skin"};
 
 // Defaults from AutoExpedition's own table: its relative worths, here read as chaos. The monster
 // markers are its pack figures summed (a rare marker 1.05 rares, 0.41 magic, 0.77 normal at 20 /
@@ -116,7 +119,8 @@ inline constexpr const char* kRewardNames[kRewardCount] = {
 // Verisium Sentry is its 22.3. The rest are its table's too: three caged rares at 20 each.
 inline constexpr float kDefaultWorth[kRewardCount] = {
     90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f, 24.f, 7.4f, 5.f, 40.f, 1.f, 60.f, 22.3f,
-    20.f, 10.5f, 3.f, 5.f, 10.f, 2.f, 60.f, 60.f, 10.f, 120.f, 5.f, 10.f, 10.f, 60.f, 1.f};
+    20.f, 10.5f, 3.f, 5.f, 10.f, 2.f, 60.f, 60.f, 10.f, 120.f, 5.f, 10.f, 10.f, 60.f, 1.f,
+    10.f, 1.f, 1.f, 1.f, 1.f};
 
 inline Reward RewardOf(std::string_view icon) {
     constexpr std::string_view prefix = "RewardChest";
@@ -214,6 +218,34 @@ inline const OtherTarget* OtherTargetOf(std::string_view path, std::string_view 
         if (path.find(o.fragment) != std::string_view::npos) return &o;
     return nullptr;
 }
+// A special relic: an ordinary remnant (ExpeditionRelic) told by its modifier, or by its model where
+// the modifiers have not streamed in. Each is worth its own weight instead of a remnant's, and all but
+// the Karui totem carry an effect to what is uncovered after them (bnc-anonymous/AutoExpedition, MIT;
+// the goblin totem has no model there).
+struct SpecialRelic {
+    std::string_view mod;    // its Upside modifier, matched whole
+    std::string_view mod2;   // the Modifier form AutoExpedition also lists
+    std::string_view model;  // a fragment of its Animated path; empty = by modifier only
+    Reward reward;
+    int effectBit;  // ExpeditionRunes.h, or -1 for none
+};
+inline constexpr SpecialRelic kSpecialRelics[] = {
+    {"ExpeditionRelicUpsideSpecialKaruiTotem", "ExpeditionRelicModifierSpecialKaruiTotem", "wasteskaruitotem", kKaruiTotem, -1},
+    {"ExpeditionRelicUpsideSpecialRunicHenge", "ExpeditionRelicModifierSpecialRunicHenge", "heathhenge", kRunicHenge, kRunicHengeBit},
+    {"ExpeditionRelicUpsideSpecialGoblinTotem", "ExpeditionRelicModifierSpecialGoblinTotem", "", kGoblinTotem, kGoblinTotemBit},
+    {"ExpeditionRelicUpsideSpecialSulphite", "ExpeditionRelicModifierSpecialSulphite", "wastessulphitepillar", kSulphite, kSulphiteBit},
+    {"ExpeditionRelicModifierBeastSkin", "ExpeditionRelicModifierBeastSkin", "crystallinebeastskincluster", kBeastSkin, kBeastSkinBit},
+};
+
+inline const SpecialRelic* SpecialRelicOf(const std::vector<std::string>& mods, std::string_view model) {
+    for (const auto& s : kSpecialRelics)
+        for (const auto& m : mods)
+            if (m == s.mod || m == s.mod2) return &s;
+    for (const auto& s : kSpecialRelics)
+        if (!s.model.empty() && ContainsNoCase(model, s.model)) return &s;
+    return nullptr;
+}
+
 inline bool NeedsModel(std::string_view path) { return path.find("ShatterDoodadNoLoot") != std::string_view::npos; }
 
 // A remnant's mod id, readable: "ExpeditionRelicDownsideMonsterLife2" -> "Downside: Monster Life".

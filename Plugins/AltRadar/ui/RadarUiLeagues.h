@@ -95,13 +95,15 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
                                                      kChestRare, kChestMagic, kChestNormal, kRareMonster, kMonster, kUnknown,
                                                      kStrongbox, kResearchStrongbox, kVaalStrongbox, kFrozenBoss, kSentry,
                                                      kCagedRares, kFrozenMonster, kClam, kSirenEgg, kEntrance, kGate, kWispTrap,
-                                                     kFrozenChest, kGoblinHut, kAntHill, kBossEgg, kCaveWall, kArenaGate, kScenery};
+                                                     kFrozenChest, kGoblinHut, kAntHill, kBossEgg, kCaveWall, kArenaGate, kScenery,
+                                                     kKaruiTotem, kRunicHenge, kGoblinTotem, kSulphite, kBeastSkin};
         for (int i : kOrder) {
             if (i == kCurrencyRare) ImGui::TextDisabled("Reward chests (Grand digs, by map icon)");
             else if (i == kChestRare) ImGui::TextDisabled("Markers (by their model)");
             else if (i == kStrongbox) ImGui::TextDisabled("Buried strongboxes");
             else if (i == kFrozenBoss) ImGui::TextDisabled("Bosses, sentries and monsters");
             else if (i == kClam) ImGui::TextDisabled("Other blast targets (mostly logbook sites)");
+            else if (i == kKaruiTotem) ImGui::TextDisabled("Special relics (their effects carry to what comes after)");
             char id[32];
             std::snprintf(id, sizeof(id), "##expWorth%d", i);
             // %.3g shows the defaults exactly (3.25, 90) and rounds a dragged value to 3 digits.
@@ -270,7 +272,7 @@ inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfi
                     propsSet += t.planned || t.covered;
                 }
                 if ((t.kind != Kind::Marker && t.kind != Kind::Strongbox && t.kind != Kind::Boss && t.kind != Kind::Sentry
-                     && t.kind != Kind::Other) || !shown(t)) continue;
+                     && t.kind != Kind::Other && !(t.kind == Kind::Remnant && t.reward != RadarExpedition::kUnknown)) || !shown(t)) continue;
                 auto& r = rows[t.reward];
                 ++r.count;
                 r.planned += t.planned && !t.covered;

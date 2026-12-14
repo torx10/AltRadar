@@ -49,6 +49,7 @@ struct PlanChoice {
     Monsters waves;       // the monsters its waves send up
     RuneSet own = 0;      // every rune it puts on the remnant
     RuneSet carries = 0;  // those its propagating slots pass on
+    bool relic = false;   // a special relic's one option: its worth and the effect it carries, no reward to lift
 };
 
 struct PlanTarget {
@@ -443,7 +444,7 @@ private:
         if (t.avoid) return 0.f;
         if (!t.choices.empty()) {
             const auto& c = t.choices[static_cast<size_t>(pick)];
-            return c.reward + WorthWith(c.waves, c.own | inForce, c.own);
+            return (c.relic ? c.reward : RewardWith(c.reward, inForce)) + WorthWith(c.waves, c.own | inForce, c.own);
         }
         if (inForce && t.monsters.Any()) return t.value + WorthWith(t.monsters, inForce, 0) - t.monsters.Worth();
         return t.value;

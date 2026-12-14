@@ -309,7 +309,7 @@ static void TestExpeditionData() {
     assert(KindOf("Metadata/Monsters/Quadrilla/QuadrillaBossSTANDALONEExpedition@71") == Kind::Boss);
     assert(KindOf("Metadata/Monsters/ReaperBoss/EzomyteReaperBossSTANDALONE") == Kind::None);
     assert(std::string_view(kFarTerms).find("STANDALONEExpedition") != std::string_view::npos);
-    assert(kDefaultWorth[kFrozenBoss] == 60.f && kSentry == kFrozenBoss + 1 && kScenery == kRewardCount - 1);
+    assert(kDefaultWorth[kFrozenBoss] == 60.f && kSentry == kFrozenBoss + 1 && kBeastSkin == kRewardCount - 1);
     assert(KindOf("Metadata/MiscellaneousObjects/Sentinel/SentinelRandomEncounterObject@68") == Kind::Sentry);
     assert(KindOf("Metadata/Monsters/LeagueExpeditionNew/Sentinels/KalguurDrone") == Kind::None);  // already woken
     assert(std::string_view(kFarTerms).find("Sentinel/SentinelRandomEncounterObject") != std::string_view::npos);
@@ -603,6 +603,36 @@ static void TestExpeditionPlan() {
     slots = OptionSlots(2, "Not a reward", 1, 3, 0, {1}, Bit(31));  // no recipe has these: anchor only
     assert(slots[0] == 3 && slots[1] == RadarRuneData::kNoRune);
 
+    // Special relics: told by modifier or model; their effects carry like runes, Power does not lift
+    // them, and the runic henge lifts a later Runeshape's reward (x2, +100).
+    assert(SpecialRelicOf({"ExpeditionRelicUpsideSpecialGoblinTotem"}, "")->reward == kGoblinTotem);
+    assert(SpecialRelicOf({"ExpeditionRelicDownsideMonsterLife2", "ExpeditionRelicModifierBeastSkin"}, "")->reward == kBeastSkin);
+    assert(SpecialRelicOf({}, "Art/Models/Terrain/Heath/HeathHenge03.ao")->reward == kRunicHenge);
+    assert(SpecialRelicOf({}, "Art/x/wasteskaruitotem.ao")->effectBit == -1);
+    assert(SpecialRelicOf({"ExpeditionRelicUpsideItemQuantityChest"}, "Art/x/tundravaalremnant.ao") == nullptr);
+    const Monsters relicPack = MarkerMonsters(true, 100.f);
+    assert(std::fabs(WorthWith(relicPack, Bit(kGoblinTotemBit), 0) - relicPack.Worth() * 1.15f) < 0.01f);
+    const int powerRune = RuneIndex("Power");
+    assert(std::fabs(WorthWith(relicPack, Bit(kSulphiteBit) | Bit(powerRune), 0) - relicPack.Worth() * 1.2f * 1.0359f) < 0.05f);
+    assert(RewardWith(50.f, Bit(kRunicHengeBit)) == 200.f && RewardWith(50.f, Bit(kGoblinTotemBit)) == 50.f);
+    PlanInput relics;
+    relics.detonator = {200, 30};
+    relics.charges = 3;
+    PlanTarget totem{20, {140, 30}, 1.f};
+    totem.choices = {{1.f, {}, 0, Bit(kGoblinTotemBit), true}};
+    PlanTarget pen{21, {260, 30}, 100.f};
+    pen.monsters = relicPack;
+    relics.targets = {totem, pen};
+    p = PlanCharges(g, relics);
+    assert(captured(p, 20) && captured(p, 21) && std::fabs(p.value - (1.f + 115.f)) < 0.05f);
+    PlanTarget henge{22, {140, 30}, 1.f};
+    henge.choices = {{1.f, {}, 0, Bit(kRunicHengeBit), true}};
+    PlanTarget later{23, {260, 30}, 50.f};
+    later.choices = {{50.f, {}, 0, 0}};
+    relics.targets = {henge, later};
+    p = PlanCharges(g, relics);
+    assert(std::fabs(p.value - (1.f + 200.f)) < 0.05f);
+
     // A Runeshape whose propagating slot carries Opulent is worth taking before a rich monster pack,
     // even though the pack alone is worth more and greedy takes it first; and its lesser reward is
     // the one to choose, for the rune.
@@ -787,7 +817,8 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     RadarConfig oldWorth;
     oldWorth.Load(pluginDir);
     assert(oldWorth.ExpeditionWorth[15] == 16.f && oldWorth.ExpeditionWorth[16] == 60.f && oldWorth.ExpeditionWorth[17] == 22.3f
-           && oldWorth.ExpeditionWorth[29] == 10.f && oldWorth.ExpeditionWorth[32] == 1.f);
+           && oldWorth.ExpeditionWorth[29] == 10.f && oldWorth.ExpeditionWorth[32] == 1.f
+           && oldWorth.ExpeditionWorth[33] == 10.f && oldWorth.ExpeditionWorth[37] == 1.f);
 
     // the old guessed panel list moves to the captured name; a list of the user's own stays
     WriteRaw(pluginDir / "config" / "settings.json", R"({"PathHidePanels": "world,waypoint,atlas"})");

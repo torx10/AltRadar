@@ -329,6 +329,8 @@ private:
                 t.extent = o->extent;
                 t.completed = e.MaxHP > 0 && e.CurrentHP <= 0;  // a frozen zealot already slain
             }
+            if (kind == Kind::Remnant && t.model.empty() && e.Components.HasAnimated())
+                t.model = ctx->Components.ReadAnimated(e.Components.Animated).Path;
             if (kind == Kind::Remnant && !t.modsRead && e.Components.HasOMP()) {
                 for (const auto& m : ctx->Components.EnumerateMonsterMods(e.Components.OMP))
                     if (m.Id.rfind("ExpeditionRelic", 0) == 0) t.mods.push_back(m.Id);
@@ -422,7 +424,19 @@ private:
                         }
                     }
                     break;
-                case Kind::Remnant: t.value = t.avoid ? 0.f : cfg.ExpeditionRemnantValue; break;
+                case Kind::Remnant: {
+                    const auto* special = RadarExpedition::SpecialRelicOf(t.mods, t.model);
+                    t.reward = special ? special->reward : RadarExpedition::kUnknown;
+                    t.value = t.avoid ? 0.f : special ? cfg.ExpeditionWorth[static_cast<size_t>(special->reward)] : cfg.ExpeditionRemnantValue;
+                    if (special && special->effectBit >= 0 && t.value > 0.f) {
+                        RadarExpedition::PlanChoice c;
+                        c.reward = t.value;
+                        c.carries = RadarExpedition::Bit(special->effectBit);
+                        c.relic = true;
+                        t.choices.push_back(c);
+                    }
+                    break;
+                }
                 default: t.value = 0.f;
             }
             if (t.value < cfg.ExpeditionMinValue) {
