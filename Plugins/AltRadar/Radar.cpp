@@ -743,6 +743,6 @@ extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* p) { delete p; }
 POEFIXER_PLUGIN_INFO(
     "AltRadar",
     "Alt Radar",
-    "0.7.7",
+    "0.7.8",
     "torx10",
     "Radar overlay for the in-game large map: monsters, NPCs, chests, POI landmarks and the walkable map.")
