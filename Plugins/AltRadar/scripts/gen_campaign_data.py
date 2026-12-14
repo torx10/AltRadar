@@ -7,7 +7,8 @@ domistae/poe2-leveling (MIT) at its patch-0.5 commit 90739c2: act1..act4.json an
 in route order. PATCH_055 brings those up to domistae's 0.5.5 route.
 <PoE2 csv dir>: the game's tables as CSV, from scripts/export_game_data.mjs or repoe-fork/dat-export
 (current/poe2/heuristics/csv). From 1.0 the Interludes are left out and Acts 5-6 are built from
-the quest objectives.
+the quest objectives. Tables used: WorldAreas, QuestFlags, Quest, QuestStates, NPCs,
+MonsterVarieties, PassiveSkills, PassiveSkillQuestStaticRewards.
 <domistae dir>: a checkout of domistae/poe2-leveling; its act pages give each zone's visual cue.
 """
 import csv
@@ -404,7 +405,34 @@ GLOB_FIXES = {
     'act1.riverbank.speak-wounded-man': 'Metadata/Terrain/Gallows/Act1/1_1/Objects/TutorialNPCZombie',
     'act1.riverbank.loot-large-chests': 'Metadata/Chests/GallowsTutorialChest*|Metadata/Chests/TutorialSupportGemChest',
     'act1.ogham-farmlands.defeat-crop-circle-dogs': 'Metadata/Monsters/RabidFeralDogMonster/RabidDogLargeFarmlands',
+    # The route names other bosses here: Anundr, the Sandworm; Jamanra; Ekbab. A leading '*' makes
+    # the glob the whole path, so a minion of the boss (MudBurrowerHeadBossMinion1) neither leads
+    # the path nor ticks the step when it dies.
+    'act1.mud-burrow.defeat-devourer': '*Metadata/Monsters/MudBurrower/MudBurrowerHeadBoss'
+                                       '|*Metadata/Monsters/MudBurrower/MudBurrowerHeadBossCampaignSTANDALONE',
+    'act1.freythorn.defeat-king-in-mists': '*Metadata/Monsters/VoodooKing/VoodooKingBoss2'
+                                           '|*Metadata/Monsters/VoodooKing/VoodooKingBoss3',
+    'act3.jungle-ruins.kill-mighty-silverfist-2-skill-points': '*Metadata/Monsters/Quadrilla/QuadrillaBoss'
+                                                               '|*Metadata/Monsters/Quadrilla/QuadrillaBossCampaignSTANDALONE',
 }
+
+# Words of a boss step's label that say nothing about which boss it is.
+BOSS_LABEL_NOISE = {'the', 'of', 'and', 'an', 'in', 'to', 'first', 'encounter', 'act', 'boss', 'skill', 'gem',
+                    'points', 'talk', 'him', 'loot', 'kill', 'defeat', 'uncut', 'rare', 'final'}
+
+
+def area_boss_globs(area, label, area_bosses, monsters):
+    """A boss step the route gives no entity for: the area's own boss (WorldAreas.Bosses) whose
+    name shares the most words with the step's label, as whole-path globs (without the trailing
+    '_' that tell MonsterVarieties rows apart, which the match drops from the path too). None for a step like
+    "Kill hyenas until the Sun Clan Relic drops", which is about the monsters, not the boss."""
+    if re.search(r'\buntil\b', label, re.I):
+        return ''
+    words = lambda s: {w for w in re.findall(r'[a-z]+', s.lower().replace("'s", '')) if len(w) > 2} - BOSS_LABEL_NOISE
+    want = words(label)
+    scored = [(len(want & words(monsters[k]['Name'])), monsters[k]['Id']) for k in area_bosses.get(area, [])]
+    best = max((n for n, _ in scored), default=0)
+    return '|'.join(f'*{i.rstrip("_")}' for n, i in scored if best and n == best)
 
 # The QuestFlags row set when a step's permanent reward is taken (the book used, the trial's
 # points granted, the tattoo chosen). With the quest log readable, the Permanent rewards card counts
@@ -833,6 +861,8 @@ def main(objdir, csvdir, dst, domistae):
     nums = lambda s: [int(x) for x in re.findall(r'\d+', s or '')]
     code_of = {int(a['rownum']): a['Id'] for a in areas}
     by_code = {a['Id']: a for a in areas}
+    monsters = list(csv.DictReader(open(f'{csvdir}/MonsterVarieties.csv', encoding='utf-8')))
+    area_bosses = {a['Id']: nums(a['Bosses_MonsterVarietiesKeys']) for a in areas}
     by_name = {}
     for a in areas:  # campaign areas only, so "Clearfell" is not a map of the same name
         if a['Act'] in ('1', '2', '3', '4', '6') and not a['Id'].startswith(('Map', 'Hideout')):
@@ -914,6 +944,8 @@ def main(objdir, csvdir, dst, domistae):
             kind_name = KINDS.get(t.get('kind'), 'None')
             globs = GLOB_FIXES.get(o['id']) or '|'.join(t.get('metadataGlobs') or [])
             label = fix(t.get('label', ''))
+            if not globs and kind_name == 'Boss':
+                globs = area_boss_globs(area, label, area_bosses, monsters)
             if not globs and kind_name in ('Npc', 'None', 'NonSpatial') and re.search(r'\b(talk|speak)', o['text'], re.I):
                 named = npcs_in(o['text'])
                 if named:

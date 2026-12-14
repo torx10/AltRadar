@@ -231,6 +231,26 @@ static void TestRiverbankTargets() {
     assert(!RadarFar::MatchesAnyTerm("Metadata/Chests/StrongBoxes/LargeStrongbox", chests));
     assert(RadarFar::MatchesAnyTerm("Metadata/Monsters/SwollenMiller/SwollenMillerBoss",
                                     globsOf("act1.riverbank.defeat-bloated-miller")));
+
+    // The route named Anundr, the Sandworm, here; a dead minion must not tick the Devourer step.
+    const auto devourer = globsOf("act1.mud-burrow.defeat-devourer");
+    for (const char* p : {"Metadata/Monsters/MudBurrower/MudBurrowerHeadBoss",
+                          "Metadata/Monsters/MudBurrower/MudBurrowerHeadBoss@12",
+                          "Metadata/Monsters/MudBurrower/MudBurrowerHeadBossCampaignSTANDALONE_"})
+        assert(RadarFar::MatchesAnyTerm(p, devourer));
+    for (const char* p : {"Metadata/Monsters/MudBurrower/MudBurrowerHeadBossMinion1",
+                          "Metadata/Monsters/MudBurrower/DevourerDuo/DevourerBossDuoHead"})
+        assert(!RadarFar::MatchesAnyTerm(p, devourer));
+    assert(RadarFar::MatchesAnyTerm("Metadata/Monsters/Quadrilla/QuadrillaBoss",
+                                    globsOf("act3.jungle-ruins.kill-mighty-silverfist-2-skill-points")));
+    assert(RadarFar::MatchesAnyTerm("Metadata/Monsters/VoodooKing/VoodooKingBoss2",
+                                    globsOf("act1.freythorn.defeat-king-in-mists")));
+    assert(!RadarFar::MatchesAnyTerm("Metadata/Monsters/VoodooKing/VoodooKingBoss2RitualPillar",
+                                     globsOf("act1.freythorn.defeat-king-in-mists")));
+    // Boss steps the route gave no entity get the area's boss (WorldAreas), its row's '_' dropped.
+    assert(RadarFar::MatchesAnyTerm("Metadata/Monsters/QueenOfFilth/QueenofFilfthBoss_",
+                                    globsOf("act3.apex-of-filth.kill-queen-of-filth")));
+    assert(globsOf("act2.the-bone-pits.kill-hyenas-until-sun-clan-relic-drops").empty());
 }
 
 // A deposit that leaves the live list next to you was harvested; one far away fell asleep.

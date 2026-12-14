@@ -765,13 +765,9 @@ public:
         return "Exit";
     }
 
+    // The far scan's matcher, so a step's target is the same entity near and far.
     static bool MatchesAnyGlob(std::string_view path, std::string_view globs) {
-        while (!globs.empty()) {
-            const size_t bar = globs.find('|');
-            if (RadarData::MatchesRuleTerm(path, globs.substr(0, bar))) return true;
-            globs = bar == std::string_view::npos ? std::string_view{} : globs.substr(bar + 1);
-        }
-        return false;
+        return RadarFar::MatchesAnyTerm(path, globs);
     }
 
     // Where the path to the current step goes. Elsewhere: this area's waypoint when one further

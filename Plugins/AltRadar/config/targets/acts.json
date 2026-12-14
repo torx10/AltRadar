@@ -567,8 +567,8 @@
     ],
     "G1_3": [
         {
-            "Name": "To the Devourer",
-            "Path": "Metadata/Terrain/Woods/Mudburrow/Path/path_St_Spawner_v02_01.tdtx:1-y:0",
+            "Name": "The Devourer",
+            "Path": "entity:Metadata/Monsters/MudBurrower/MudBurrowerHeadBoss|Metadata/Monsters/MudBurrower/MudBurrowerHeadBossCampaignSTANDALONE",
             "Icon": false,
             "IconName": "",
             "IconSize": 30.0,

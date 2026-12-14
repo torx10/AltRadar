@@ -179,6 +179,7 @@ public:
         0x8a39c09ee0685127ull,  // 2026-12-12: Acts 5 and 6
         0x8a87a7ae04601629ull,  // 2026-12-13: GameHelper2's landmarks merged in
         0x2d7b6cb8c7269fadull,  // 2026-12-13: and its entity: / minimap: landmarks
+        0xab17f95316a9ba1bull,  // 2026-12-14: Mud Burrow's "To the Devourer" corridor tile is the Devourer
     };
 
     static uint64_t ActsTextHash(std::string_view text) {

@@ -67,7 +67,13 @@ struct Kinds {
     bool Any() const { return others || wisps || !targets.empty(); }
 };
 
+// Whether an entity path matches any of the '|'-separated MatchesRuleTerm globs. The path's
+// variant suffix ("...Boss@45") and the trailing '_' that tell MonsterVarieties rows apart
+// ("...Boss_") are dropped first, so "*Metadata/.../MudBurrowerHeadBoss" names that monster alone
+// and not MudBurrowerHeadBossMinion1.
 inline bool MatchesAnyTerm(std::string_view path, std::string_view globs) {
+    path = path.substr(0, path.find('@'));
+    while (!path.empty() && path.back() == '_') path.remove_suffix(1);
     while (!globs.empty()) {
         const size_t bar = globs.find('|');
         const auto term = globs.substr(0, bar);
