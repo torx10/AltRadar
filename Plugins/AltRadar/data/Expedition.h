@@ -27,7 +27,7 @@ namespace RadarExpedition {
 
 using ReadFn = RadarQuest::ReadFn;
 
-enum class Kind { None, Detonator, Explosive, Marker, Remnant, Monolith, Strongbox, Prop, Boss };
+enum class Kind { None, Detonator, Explosive, Marker, Remnant, Monolith, Strongbox, Prop, Boss, Sentry };
 
 inline constexpr std::string_view kObjects = "Metadata/MiscellaneousObjects/Expedition/";
 inline constexpr std::string_view kMonolith = "Expedition2/Expedition2Encounter";
@@ -35,7 +35,7 @@ inline constexpr std::string_view kStrongboxes = "Metadata/Chests/StrongBoxes/";
 // For the far-entity scan: a substring each (RadarFar::MatchesAnyTerm, no wildcard).
 inline constexpr const char* kFarTerms =
     "Metadata/MiscellaneousObjects/Expedition/|Expedition2/Expedition2Encounter|StrongboxExpedition|"
-    "ExplodingFill_BoomBarrel|Objects/FaridunExplosive|Objects/OilWell|STANDALONEExpedition";
+    "ExplodingFill_BoomBarrel|Objects/FaridunExplosive|Objects/OilWell|STANDALONEExpedition|Sentinel/SentinelRandomEncounterObject";
 
 // An explodable prop: how far its own blast surely uncovers, and how far it may reach. The game
 // states each prop's radius (inherent_explosion_radius, read by bnc-anonymous/AutoExpedition, MIT);
@@ -67,6 +67,9 @@ inline Kind KindOf(std::string_view path) {
     // five of them in 1.0 MonsterVarieties (Zekoa, Oloton, Tetzcatl, Yaota, Xilozoma).
     if (path.rfind("Metadata/Monsters/", 0) == 0 && path.size() > 20 && path.substr(path.size() - 20) == "STANDALONEExpedition")
         return Kind::Boss;
+    // A dormant Verisium Sentry: a blast wakes it into an allied drone that empowers monsters. It is
+    // filed with the scenery and its path never says Expedition (bnc-anonymous/AutoExpedition, MIT).
+    if (path == "Metadata/MiscellaneousObjects/Sentinel/SentinelRandomEncounterObject") return Kind::Sentry;
     if (path.rfind(kObjects, 0) != 0) return Kind::None;
     const std::string_view name = path.substr(kObjects.size());
     if (name == "ExpeditionDetonator") return Kind::Detonator;
@@ -82,20 +85,21 @@ inline Kind KindOf(std::string_view path) {
 enum Reward : int {
     kCurrencyRare, kCurrency, kUnique, kRunes, kGems, kGear, kMaps, kGrandOther,
     kChestRare, kChestMagic, kChestNormal, kRareMonster, kMonster, kStrongbox, kResearchStrongbox, kUnknown,
-    kFrozenBoss,  // after kUnknown: worths are saved by position, so a new one goes on the end
+    kFrozenBoss, kSentry,  // after kUnknown: worths are saved by position, so a new one goes on the end
     kRewardCount
 };
 inline constexpr const char* kRewardNames[kRewardCount] = {
     "Rare currency", "Currency", "Uniques", "Runes", "Gems", "Armour and weapons", "Maps", "Other reward chest",
     "Rare chest", "Magic chest", "Chest", "Rare monster marker", "Monster marker", "Strongbox",
-    "Researcher's strongbox", "Marker not yet seen", "Frozen boss"};
+    "Researcher's strongbox", "Marker not yet seen", "Frozen boss", "Verisium Sentry"};
 
 // Defaults from AutoExpedition's own table: its relative worths, here read as chaos. The monster
 // markers are its pack figures summed (a rare marker 1.05 rares, 0.41 magic, 0.77 normal at 20 /
 // 6.45 / 0.5; a monster marker 1.39 normal, 0.74 magic, 0.095 rare); a type it does not price is 1.
-// A frozen boss is 60, as each of the five is in its table (the same as a monolith's boss).
+// A frozen boss is 60, as each of the five is in its table (the same as a monolith's boss); a
+// Verisium Sentry is its 22.3.
 inline constexpr float kDefaultWorth[kRewardCount] = {
-    90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f, 24.f, 7.4f, 5.f, 40.f, 1.f, 60.f};
+    90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f, 24.f, 7.4f, 5.f, 40.f, 1.f, 60.f, 22.3f};
 
 inline Reward RewardOf(std::string_view icon) {
     constexpr std::string_view prefix = "RewardChest";

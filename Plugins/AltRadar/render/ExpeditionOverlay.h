@@ -315,6 +315,11 @@ private:
             } else if (kind == Kind::Boss) {
                 t.reward = RadarExpedition::kFrozenBoss;
                 t.completed = e.MaxHP > 0 && e.CurrentHP <= 0;  // slain: freed earlier
+            } else if (kind == Kind::Sentry) {
+                // shortcut: always counted as dormant. Only a blast wakes one and plans are made before
+                // the detonator is pressed; its "activated" state (AutoExpedition) would be needed if a
+                // sentry ever outlives an encounter.
+                t.reward = RadarExpedition::kSentry;
             }
             if (kind == Kind::Remnant && !t.modsRead && e.Components.HasOMP()) {
                 for (const auto& m : ctx->Components.EnumerateMonsterMods(e.Components.OMP))
@@ -386,7 +391,8 @@ private:
                         t.monsters = RadarExpedition::MarkerMonsters(t.reward == RadarExpedition::kRareMonster, t.value);
                     break;
                 case Kind::Strongbox:
-                case Kind::Boss: t.value = t.completed ? 0.f : cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
+                case Kind::Boss:
+                case Kind::Sentry: t.value = t.completed ? 0.f : cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
                 case Kind::Monolith:
                     t.value = t.completed ? 0.f
                                           : t.price * cfg.ExpeditionPriceScale

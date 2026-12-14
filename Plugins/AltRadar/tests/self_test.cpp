@@ -309,7 +309,11 @@ static void TestExpeditionData() {
     assert(KindOf("Metadata/Monsters/Quadrilla/QuadrillaBossSTANDALONEExpedition@71") == Kind::Boss);
     assert(KindOf("Metadata/Monsters/ReaperBoss/EzomyteReaperBossSTANDALONE") == Kind::None);
     assert(std::string_view(kFarTerms).find("STANDALONEExpedition") != std::string_view::npos);
-    assert(kDefaultWorth[kFrozenBoss] == 60.f && kFrozenBoss == kRewardCount - 1);
+    assert(kDefaultWorth[kFrozenBoss] == 60.f && kSentry == kFrozenBoss + 1 && kSentry == kRewardCount - 1);
+    assert(KindOf("Metadata/MiscellaneousObjects/Sentinel/SentinelRandomEncounterObject@68") == Kind::Sentry);
+    assert(KindOf("Metadata/Monsters/LeagueExpeditionNew/Sentinels/KalguurDrone") == Kind::None);  // already woken
+    assert(std::string_view(kFarTerms).find("Sentinel/SentinelRandomEncounterObject") != std::string_view::npos);
+    assert(kDefaultWorth[kSentry] == 22.3f);
     // Gone off: a charge seen and gone, and every one before it; a charge never seen waits for a later one.
     assert(ChargesGoneOff({true, true, true}, {true, true, true}) == 0);
     assert(ChargesGoneOff({true, true, true}, {false, true, true}) == 1);
@@ -745,7 +749,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
              R"({"ExpeditionWorth": [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]})");
     RadarConfig oldWorth;
     oldWorth.Load(pluginDir);
-    assert(oldWorth.ExpeditionWorth[15] == 16.f && oldWorth.ExpeditionWorth[16] == 60.f);
+    assert(oldWorth.ExpeditionWorth[15] == 16.f && oldWorth.ExpeditionWorth[16] == 60.f && oldWorth.ExpeditionWorth[17] == 22.3f);
 
     // the old guessed panel list moves to the captured name; a list of the user's own stays
     WriteRaw(pluginDir / "config" / "settings.json", R"({"PathHidePanels": "world,waypoint,atlas"})");

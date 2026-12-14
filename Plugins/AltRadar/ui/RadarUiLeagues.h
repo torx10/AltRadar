@@ -93,12 +93,12 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
         // The unseen-marker row sits with the markers, not after the strongboxes.
         static constexpr int kOrder[kRewardCount] = {kCurrencyRare, kCurrency, kUnique, kRunes, kGems, kGear, kMaps, kGrandOther,
                                                      kChestRare, kChestMagic, kChestNormal, kRareMonster, kMonster, kUnknown,
-                                                     kStrongbox, kResearchStrongbox, kFrozenBoss};
+                                                     kStrongbox, kResearchStrongbox, kFrozenBoss, kSentry};
         for (int i : kOrder) {
             if (i == kCurrencyRare) ImGui::TextDisabled("Reward chests (Grand digs, by map icon)");
             else if (i == kChestRare) ImGui::TextDisabled("Markers (by their model)");
             else if (i == kStrongbox) ImGui::TextDisabled("Buried strongboxes");
-            else if (i == kFrozenBoss) ImGui::TextDisabled("Bosses (a tablet's frozen boss)");
+            else if (i == kFrozenBoss) ImGui::TextDisabled("Bosses and sentries");
             char id[32];
             std::snprintf(id, sizeof(id), "##expWorth%d", i);
             // %.3g shows the defaults exactly (3.25, 90) and rounds a dragged value to 3 digits.
@@ -266,7 +266,7 @@ inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfi
                     ++props;
                     propsSet += t.planned || t.covered;
                 }
-                if ((t.kind != Kind::Marker && t.kind != Kind::Strongbox && t.kind != Kind::Boss) || !shown(t)) continue;
+                if ((t.kind != Kind::Marker && t.kind != Kind::Strongbox && t.kind != Kind::Boss && t.kind != Kind::Sentry) || !shown(t)) continue;
                 auto& r = rows[t.reward];
                 ++r.count;
                 r.planned += t.planned && !t.covered;

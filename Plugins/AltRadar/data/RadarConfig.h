@@ -143,8 +143,8 @@ struct RadarConfig {
     bool  ExpeditionRewardsAll = false;     // every reward seen in the area, not only this encounter's
     bool  ExpeditionOnGround = true;        // the next planned charges on the ground
     // By RadarExpedition::Reward, defaults RadarExpedition::kDefaultWorth (the self-test checks they match).
-    std::array<float, 17> ExpeditionWorth{90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f,
-                                          24.f, 7.4f, 5.f, 40.f, 1.f, 60.f};
+    std::array<float, 18> ExpeditionWorth{90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f,
+                                          24.f, 7.4f, 5.f, 40.f, 1.f, 60.f, 22.3f};
     float ExpeditionPriceScale = 1.f;       // what a chaos of a monolith's price counts for beside those worths
     float ExpeditionWaveScale = 1.f;        // what a monolith's monster waves count for (1 = AutoExpedition's table)
     float ExpeditionRuneWeightValue = 1.f;  // a Runeshape's rune weight point, in chaos
