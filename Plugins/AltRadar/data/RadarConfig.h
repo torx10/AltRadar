@@ -143,12 +143,14 @@ struct RadarConfig {
     bool  ExpeditionRewardsAll = false;     // every reward seen in the area, not only this encounter's
     bool  ExpeditionOnGround = true;        // the next planned charges on the ground
     // By RadarExpedition::Reward, defaults RadarExpedition::kDefaultWorth (the self-test checks they match).
-    std::array<float, 18> ExpeditionWorth{90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f,
-                                          24.f, 7.4f, 5.f, 40.f, 1.f, 60.f, 22.3f};
+    std::array<float, 33> ExpeditionWorth{90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f,
+                                          24.f, 7.4f, 5.f, 40.f, 1.f, 60.f, 22.3f,
+                                          20.f, 10.5f, 3.f, 5.f, 10.f, 2.f, 60.f, 60.f, 10.f, 120.f, 5.f, 10.f,
+                                          10.f, 60.f, 1.f};
     float ExpeditionPriceScale = 1.f;       // what a chaos of a monolith's price counts for beside those worths
     float ExpeditionWaveScale = 1.f;        // what a monolith's monster waves count for (1 = AutoExpedition's table)
     float ExpeditionRuneWeightValue = 1.f;  // a Runeshape's rune weight point, in chaos
-    float ExpeditionRemnantValue = 0.f;     // a remnant without an avoided mod
+    float ExpeditionRemnantValue = 1.f;     // a remnant without an avoided mod (AutoExpedition's relic worth)
     float ExpeditionMinValue = 0.f;         // targets worth less are left out
     std::vector<std::string> ExpeditionAvoidMods;  // remnant mod ids no blast may set off
     ImVec4 ExpeditionPlanColor{1.f, 150.f / 255.f, 40.f / 255.f, 1.f};

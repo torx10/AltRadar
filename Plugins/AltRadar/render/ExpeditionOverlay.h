@@ -320,6 +320,14 @@ private:
                 // the detonator is pressed; its "activated" state (AutoExpedition) would be needed if a
                 // sentry ever outlives an encounter.
                 t.reward = RadarExpedition::kSentry;
+            } else if (kind == Kind::Other) {
+                const std::string path = RadarData::NarrowPath(e.Path);
+                if (RadarExpedition::NeedsModel(path) && t.model.empty() && e.Components.HasAnimated())
+                    t.model = ctx->Components.ReadAnimated(e.Components.Animated).Path;
+                const auto* o = RadarExpedition::OtherTargetOf(path, t.model);
+                t.reward = o->reward;
+                t.extent = o->extent;
+                t.completed = e.MaxHP > 0 && e.CurrentHP <= 0;  // a frozen zealot already slain
             }
             if (kind == Kind::Remnant && !t.modsRead && e.Components.HasOMP()) {
                 for (const auto& m : ctx->Components.EnumerateMonsterMods(e.Components.OMP))
@@ -392,7 +400,8 @@ private:
                     break;
                 case Kind::Strongbox:
                 case Kind::Boss:
-                case Kind::Sentry: t.value = t.completed ? 0.f : cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
+                case Kind::Sentry:
+                case Kind::Other: t.value = t.completed ? 0.f : cfg.ExpeditionWorth[static_cast<size_t>(t.reward)]; break;
                 case Kind::Monolith:
                     t.value = t.completed ? 0.f
                                           : t.price * cfg.ExpeditionPriceScale

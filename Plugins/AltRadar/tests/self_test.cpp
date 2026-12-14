@@ -309,11 +309,48 @@ static void TestExpeditionData() {
     assert(KindOf("Metadata/Monsters/Quadrilla/QuadrillaBossSTANDALONEExpedition@71") == Kind::Boss);
     assert(KindOf("Metadata/Monsters/ReaperBoss/EzomyteReaperBossSTANDALONE") == Kind::None);
     assert(std::string_view(kFarTerms).find("STANDALONEExpedition") != std::string_view::npos);
-    assert(kDefaultWorth[kFrozenBoss] == 60.f && kSentry == kFrozenBoss + 1 && kSentry == kRewardCount - 1);
+    assert(kDefaultWorth[kFrozenBoss] == 60.f && kSentry == kFrozenBoss + 1 && kScenery == kRewardCount - 1);
     assert(KindOf("Metadata/MiscellaneousObjects/Sentinel/SentinelRandomEncounterObject@68") == Kind::Sentry);
     assert(KindOf("Metadata/Monsters/LeagueExpeditionNew/Sentinels/KalguurDrone") == Kind::None);  // already woken
     assert(std::string_view(kFarTerms).find("Sentinel/SentinelRandomEncounterObject") != std::string_view::npos);
     assert(kDefaultWorth[kSentry] == 22.3f);
+    // The other blast targets (AutoExpedition's classifier): each kind, its worth and its extent.
+    assert(KindOf("Metadata/Chests/StrongBoxes/Unique/UniqueVaalStrongboxInteractionObject") == Kind::Strongbox);
+    assert(StrongboxReward("Metadata/Chests/StrongBoxes/Unique/UniqueVaalStrongboxInteractionObject@70") == kVaalStrongbox);
+    assert(StrongboxReward("Metadata/Chests/StrongBoxes/ResearchStrongboxExpedition") == kResearchStrongbox);
+    const auto other = [](std::string_view p) { const auto* o = OtherTargetOf(p); return o ? o->reward : kUnknown; };
+    assert(other("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Reef/Objects/ClamChest") == kClam);
+    assert(other("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Wastes/Objects/WastesSirenEgg") == kSirenEgg);
+    assert(OtherTargetOf("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Wastes/Objects/SirenEggBossSpawner") == nullptr);
+    assert(other("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Basin/Objects/AntSpawnerProxxy") == kAntHill);
+    assert(other("Metadata/Terrain/Gallows/Leagues/Expedition/Objects/ExpeditionSubareaEntrance") == kEntrance);
+    assert(other("Metadata/MiscellaneousObjects/Expedition2/Expedition2BlackKnightEntrance") == kGate);
+    assert(other("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Prairie/Objects/WispTrap_Vivid") == kWispTrap);
+    assert(other("Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearColdExpedition@65") == kFrozenMonster);
+    assert(OtherTargetOf("Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearCold") == nullptr);  // an ordinary zealot
+    assert(other("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Peninsula/Objects/ArenaGate") == kArenaGate);
+    assert(KindOf("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Gully/Objects/BossEgg") == Kind::Other);
+    assert(KindOf("Metadata/Monsters/LeagueExpeditionNew/Expedition2/AntFaction/HoneyAntExpedition") == Kind::None);  // a wave monster
+    assert(ExtentOf(Kind::Other, "Metadata/Terrain/Gallows/Leagues/Expedition/Objects/ExpeditionSubareaEntrance") == 17.3f);
+    assert(ExtentOf(Kind::Other, "Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Prairie/Objects/GateBlocker") == 4.28f);
+    for (const auto& o : kOtherTargets) {
+        // The far scan finds a path holding any term, so some term must sit inside each fragment.
+        bool termInside = false;
+        for (std::string_view terms = kFarTerms; !terms.empty();) {
+            const size_t bar = terms.find('|');
+            termInside |= o.fragment.find(terms.substr(0, bar)) != std::string_view::npos;
+            terms = bar == std::string_view::npos ? std::string_view{} : terms.substr(bar + 1);
+        }
+        assert(termInside);
+        assert(KindOf(std::string("Metadata/Terrain/X/") + std::string(o.fragment)) == Kind::Other);
+    }
+    const std::string_view doodad = "Metadata/Terrain/Leagues/Expedition/Objects/ExpeditionShatterDoodadNoLoot";
+    assert(NeedsModel(doodad) && OtherTargetOf(doodad)->reward == kScenery);
+    assert(OtherTargetOf(doodad, "Art/Models/Terrain/Wastes/WastesCaveWall01.ao")->reward == kCaveWall);
+    assert(OtherTargetOf(doodad, "Art/x/karui_fence_gate_01.ao")->reward == kEntrance);
+    assert(other("Metadata/Terrain/Gallows/Leagues/Expedition/Logbook_Prairie/Objects/GateBlocker") == kGate);
+    assert(kDefaultWorth[kGate] == 10.f && kDefaultWorth[kCaveWall] == 60.f && kDefaultWorth[kScenery] == 1.f);
+    assert(kDefaultWorth[kArenaGate] == 120.f && kDefaultWorth[kCagedRares] == 60.f && kDefaultWorth[kClam] == 10.5f);
     // Gone off: a charge seen and gone, and every one before it; a charge never seen waits for a later one.
     assert(ChargesGoneOff({true, true, true}, {true, true, true}) == 0);
     assert(ChargesGoneOff({true, true, true}, {false, true, true}) == 1);
@@ -749,7 +786,8 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
              R"({"ExpeditionWorth": [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]})");
     RadarConfig oldWorth;
     oldWorth.Load(pluginDir);
-    assert(oldWorth.ExpeditionWorth[15] == 16.f && oldWorth.ExpeditionWorth[16] == 60.f && oldWorth.ExpeditionWorth[17] == 22.3f);
+    assert(oldWorth.ExpeditionWorth[15] == 16.f && oldWorth.ExpeditionWorth[16] == 60.f && oldWorth.ExpeditionWorth[17] == 22.3f
+           && oldWorth.ExpeditionWorth[29] == 10.f && oldWorth.ExpeditionWorth[32] == 1.f);
 
     // the old guessed panel list moves to the captured name; a list of the user's own stays
     WriteRaw(pluginDir / "config" / "settings.json", R"({"PathHidePanels": "world,waypoint,atlas"})");

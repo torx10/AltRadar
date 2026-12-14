@@ -27,7 +27,7 @@ namespace RadarExpedition {
 
 using ReadFn = RadarQuest::ReadFn;
 
-enum class Kind { None, Detonator, Explosive, Marker, Remnant, Monolith, Strongbox, Prop, Boss, Sentry };
+enum class Kind { None, Detonator, Explosive, Marker, Remnant, Monolith, Strongbox, Prop, Boss, Sentry, Other };
 
 inline constexpr std::string_view kObjects = "Metadata/MiscellaneousObjects/Expedition/";
 inline constexpr std::string_view kMonolith = "Expedition2/Expedition2Encounter";
@@ -35,7 +35,12 @@ inline constexpr std::string_view kStrongboxes = "Metadata/Chests/StrongBoxes/";
 // For the far-entity scan: a substring each (RadarFar::MatchesAnyTerm, no wildcard).
 inline constexpr const char* kFarTerms =
     "Metadata/MiscellaneousObjects/Expedition/|Expedition2/Expedition2Encounter|StrongboxExpedition|"
-    "ExplodingFill_BoomBarrel|Objects/FaridunExplosive|Objects/OilWell|STANDALONEExpedition|Sentinel/SentinelRandomEncounterObject";
+    "ExplodingFill_BoomBarrel|Objects/FaridunExplosive|Objects/OilWell|STANDALONEExpedition|Sentinel/SentinelRandomEncounterObject|"
+    "UniqueVaalStrongbox|ClamChest|SirenEgg|SubareaEntrance|GateBlocker|KaruiGateExplodable|BossCave|"
+    "BlackKnightEntrance|WispTrap_|RhoaEncounterGate|Objects/BossEgg|GoblinSwapDoodad|Objects/ArenaGate|"
+    "AntSpawnerProxxy|ExpeditionMapChest|Zealots/VaalZealot|ExplodingFill_BoxxesofGold|DigsiteDestructable|"
+    "EncasedShrine|Lighthouse_Destructable|DevourerSegment|Objects/RootBlocker|ExpeditionUltimatiumRelic|"
+    "ShatterDoodadNoLoot";
 
 // An explodable prop: how far its own blast surely uncovers, and how far it may reach. The game
 // states each prop's radius (inherent_explosion_radius, read by bnc-anonymous/AutoExpedition, MIT);
@@ -55,12 +60,17 @@ inline PropBlast PropBlastOf(std::string_view path) {
     return {};
 }
 
+struct OtherTarget;
+inline const OtherTarget* OtherTargetOf(std::string_view path, std::string_view model = {});
+inline constexpr std::string_view kVaalStrongboxPath = "Metadata/Chests/StrongBoxes/Unique/UniqueVaalStrongboxInteractionObject";
+
 inline Kind KindOf(std::string_view path) {
     path = path.substr(0, path.find('@'));
     if (path.find(kMonolith) != std::string_view::npos) return Kind::Monolith;
     // A strongbox the dig buries: Metadata/Chests/StrongBoxes/<Type>StrongboxExpedition.
     if (path.rfind(kStrongboxes, 0) == 0 && path.size() > 10 && path.substr(path.size() - 10) == "Expedition")
         return Kind::Strongbox;
+    if (path == kVaalStrongboxPath) return Kind::Strongbox;
     if (PropBlastOf(path).sure > 0.f) return Kind::Prop;
     // A boss frozen in the dig, freed by a blast (a tablet's "additional frozen boss",
     // map_expedition_num_frozen_bosses_+): Metadata/Monsters/<Family>/<Boss>STANDALONEExpedition,
@@ -70,6 +80,7 @@ inline Kind KindOf(std::string_view path) {
     // A dormant Verisium Sentry: a blast wakes it into an allied drone that empowers monsters. It is
     // filed with the scenery and its path never says Expedition (bnc-anonymous/AutoExpedition, MIT).
     if (path == "Metadata/MiscellaneousObjects/Sentinel/SentinelRandomEncounterObject") return Kind::Sentry;
+    if (OtherTargetOf(path)) return Kind::Other;
     if (path.rfind(kObjects, 0) != 0) return Kind::None;
     const std::string_view name = path.substr(kObjects.size());
     if (name == "ExpeditionDetonator") return Kind::Detonator;
@@ -85,21 +96,27 @@ inline Kind KindOf(std::string_view path) {
 enum Reward : int {
     kCurrencyRare, kCurrency, kUnique, kRunes, kGems, kGear, kMaps, kGrandOther,
     kChestRare, kChestMagic, kChestNormal, kRareMonster, kMonster, kStrongbox, kResearchStrongbox, kUnknown,
-    kFrozenBoss, kSentry,  // after kUnknown: worths are saved by position, so a new one goes on the end
+    // After kUnknown: worths are saved by position, so a new one goes on the end.
+    kFrozenBoss, kSentry, kVaalStrongbox, kClam, kSirenEgg, kEntrance, kWispTrap, kFrozenMonster, kCagedRares,
+    kBossEgg, kGoblinHut, kArenaGate, kAntHill, kFrozenChest, kGate, kCaveWall, kScenery,
     kRewardCount
 };
 inline constexpr const char* kRewardNames[kRewardCount] = {
     "Rare currency", "Currency", "Uniques", "Runes", "Gems", "Armour and weapons", "Maps", "Other reward chest",
     "Rare chest", "Magic chest", "Chest", "Rare monster marker", "Monster marker", "Strongbox",
-    "Researcher's strongbox", "Marker not yet seen", "Frozen boss", "Verisium Sentry"};
+    "Researcher's strongbox", "Marker not yet seen", "Frozen boss", "Verisium Sentry", "Vaal strongbox", "Clam (gold)",
+    "Siren egg", "Way into a sub-area", "Imprisoned wisp", "Frozen zealot", "Caged rares", "Devourer egg (boss)",
+    "Goblin hut", "Arena gate", "Ant hill", "Frozen chest", "Gate (chests behind)", "Cave wall (Wastes)",
+    "Other blast scenery"};
 
 // Defaults from AutoExpedition's own table: its relative worths, here read as chaos. The monster
 // markers are its pack figures summed (a rare marker 1.05 rares, 0.41 magic, 0.77 normal at 20 /
 // 6.45 / 0.5; a monster marker 1.39 normal, 0.74 magic, 0.095 rare); a type it does not price is 1.
 // A frozen boss is 60, as each of the five is in its table (the same as a monolith's boss); a
-// Verisium Sentry is its 22.3.
+// Verisium Sentry is its 22.3. The rest are its table's too: three caged rares at 20 each.
 inline constexpr float kDefaultWorth[kRewardCount] = {
-    90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f, 24.f, 7.4f, 5.f, 40.f, 1.f, 60.f, 22.3f};
+    90.f, 10.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 6.55f, 3.25f, 1.62f, 24.f, 7.4f, 5.f, 40.f, 1.f, 60.f, 22.3f,
+    20.f, 10.5f, 3.f, 5.f, 10.f, 2.f, 60.f, 60.f, 10.f, 120.f, 5.f, 10.f, 10.f, 60.f, 1.f};
 
 inline Reward RewardOf(std::string_view icon) {
     constexpr std::string_view prefix = "RewardChest";
@@ -137,8 +154,67 @@ inline Reward MarkerReward(std::string_view icon, std::string_view model) {
 }
 
 inline Reward StrongboxReward(std::string_view path) {
+    if (path.substr(0, path.find('@')) == kVaalStrongboxPath) return kVaalStrongbox;
     return path.find("ResearchStrongbox") != std::string_view::npos ? kResearchStrongbox : kStrongbox;
 }
+
+// Blast targets that are not markers, remnants or monoliths, by a fragment of their path, with how far
+// past the blast radius one is caught in grid cells (bnc-anonymous/AutoExpedition's classifier, worths
+// and measured extents, MIT). Mostly logbook sites; each is valued until the detonator is pressed.
+// shortcut: named objects only. AutoExpedition also takes anything carrying the game's glow_epk state
+// (what a blast acts on), which needs state names; add that if the SDK ever reads them by name.
+struct OtherTarget {
+    std::string_view fragment;
+    Reward reward;
+    float extent;
+};
+inline constexpr OtherTarget kOtherTargets[] = {
+    {"ClamChest", kClam, 2.3f},
+    {"SirenEgg", kSirenEgg, 17.3f},
+    {"SubareaEntrance", kEntrance, 17.3f},
+    {"GateBlocker", kGate, 4.28f},
+    {"KaruiGateExplodable", kEntrance, 17.3f},
+    {"BossCave", kEntrance, 17.3f},
+    {"Expedition2BlackKnightEntrance", kGate, 2.25f},
+    {"Objects/WispTrap_", kWispTrap, 3.25f},
+    {"RhoaEncounterGate", kCagedRares, 2.25f},
+    {"Logbook_Gully/Objects/BossEgg", kBossEgg, 17.3f},
+    {"Objects/GoblinSwapDoodad", kGoblinHut, 15.f},
+    {"Objects/ArenaGate", kArenaGate, 2.25f},
+    {"Objects/AntSpawnerProxxy", kAntHill, 2.25f},
+    {"Objects/ExpeditionMapChest", kFrozenChest, 2.25f},
+    {"ExplodingFill_BoxxesofGold", kScenery, 2.25f},
+    {"DigsiteDestructable", kScenery, 2.25f},
+    {"EncasedShrine", kScenery, 2.25f},
+    {"Lighthouse_Destructable", kScenery, 2.25f},
+    {"DevourerSegment", kScenery, 2.25f},
+    {"Objects/RootBlocker", kScenery, 2.25f},
+    {"ExpeditionUltimatiumRelic", kScenery, 2.25f},
+    {"ShatterDoodadNoLoot", kScenery, 2.25f},  // by its model, see OtherTargetOf
+};
+// A zealot frozen in the dig: Metadata/Monsters/VaalMonsters/Zealots/VaalZealot<Type>Expedition.
+inline constexpr OtherTarget kFrozenZealot{"Zealots/VaalZealot", kFrozenMonster, 2.25f};
+// A no-loot shatter doodad is worth what its model hides: the Wastes cave wall, or a Karui fence gate.
+inline constexpr OtherTarget kWastesCaveWall{"wastescavewall", kCaveWall, 17.3f};
+inline constexpr OtherTarget kKaruiFenceGate{"karui_fence_gate", kEntrance, 2.25f};
+
+// model: the Animated path, needed only for a ShatterDoodadNoLoot (NeedsModel).
+inline const OtherTarget* OtherTargetOf(std::string_view path, std::string_view model) {
+    path = path.substr(0, path.find('@'));
+    if (path.find("ShatterDoodadNoLoot") != std::string_view::npos) {
+        if (ContainsNoCase(model, kWastesCaveWall.fragment)) return &kWastesCaveWall;
+        if (ContainsNoCase(model, kKaruiFenceGate.fragment)) return &kKaruiFenceGate;
+    }
+    if (path.rfind("Metadata/Monsters/VaalMonsters/Zealots/", 0) == 0 && path.size() > 10
+        && path.substr(path.size() - 10) == "Expedition")
+        return &kFrozenZealot;
+    // Each siren nest also has SirenEgg*Spawner pins, which nothing sets off.
+    if (path.find("SirenEgg") != std::string_view::npos && path.find("Spawner") != std::string_view::npos) return nullptr;
+    for (const auto& o : kOtherTargets)
+        if (path.find(o.fragment) != std::string_view::npos) return &o;
+    return nullptr;
+}
+inline bool NeedsModel(std::string_view path) { return path.find("ShatterDoodadNoLoot") != std::string_view::npos; }
 
 // A remnant's mod id, readable: "ExpeditionRelicDownsideMonsterLife2" -> "Downside: Monster Life".
 inline std::string ModLabel(std::string_view id) {
@@ -225,6 +301,7 @@ inline Physics PhysicsFor(bool grand, const AreaMods& m) {
 // misses one by a few cells.
 inline float ExtentOf(Kind kind, std::string_view path) {
     if (kind == Kind::Strongbox) return 4.25f;
+    if (kind == Kind::Other) return OtherTargetOf(path) ? OtherTargetOf(path)->extent : 2.25f;
     if (kind == Kind::Prop && path.find("ExplodingFill_BoomBarrel") != std::string_view::npos) return 5.2f;
     return 2.25f;
 }
