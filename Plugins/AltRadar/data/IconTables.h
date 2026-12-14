@@ -132,6 +132,8 @@ struct IconTables {
         if (rule.matchTerms.empty()) rule.matchTerms = ReadStringList(j, "Match");
         rule.mods = ReadStringList(j, "Mods");
         rule.models = ReadStringList(j, "Models");
+        rule.buffs = ReadStringList(j, "Buffs");
+        rule.stackBuff = j.value("StackBuff", std::string{});
         rule.rarity = j.value("Rarity", std::string{});
         rule.reaction = j.value("Reaction", std::string{});
         rule.life = j.value("Life", std::string{});
@@ -167,6 +169,8 @@ struct IconTables {
                 {"MatchTerms", rule.matchTerms},
                 {"Mods", rule.mods},
                 {"Models", rule.models},
+                {"Buffs", rule.buffs},
+                {"StackBuff", rule.stackBuff},
                 {"Rarity", rule.rarity},
                 {"Reaction", rule.reaction},
                 {"Life", rule.life},

@@ -51,7 +51,7 @@ inline constexpr Entry kStock[] = {
     {"stock.free_wisp_vivid", Group::Encounters}, {"stock.free_wisp_primal", Group::Encounters},
     {"stock.free_wisp_wild", Group::Encounters}, {"stock.free_wisp_sacred", Group::Encounters},
     {"stock.possessed_abyss", Group::Encounters}, {"stock.free_wisp_abyss", Group::Encounters},
-    {"stock.amanamu_rare", Group::Encounters}, {"stock.expedition_bond", Group::Encounters},
+    {"stock.amanamu_in_void", Group::Encounters}, {"stock.amanamu_rare", Group::Encounters}, {"stock.expedition_bond", Group::Encounters},
 
     {"stock.vaal_strongbox", Group::Chests}, {"stock.ezomyte_strongbox", Group::Chests},
     {"stock.ventors_strongbox", Group::Chests}, {"stock.etched_beetle_strongbox", Group::Chests},

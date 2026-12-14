@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 11;
+    static constexpr int kSchemaVersion = 12;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -110,6 +110,12 @@ public:
         // monster (immune inside its Void, AbyssAmanamu's find) and an Expedition rare with the Bond
         // rune, which may pass a modifier to another rare when it dies (AutoExpedition's find).
         {11, {"stock.possessed_abyss", "stock.free_wisp_abyss", "stock.amanamu_rare", "stock.expedition_bond"}, {}, {}},
+        // Buffs (AbyssAmanamu, AbyssHelper, WhatsAnAzmeriWisp): Amanamu's monster inside its Void, and
+        // a possessed monster's power, one stack per touched monster slain before the possession.
+        {12, {"stock.amanamu_in_void"},
+            {"stock.possessed_vivid", "stock.possessed_primal", "stock.possessed_wild", "stock.possessed_sacred",
+             "stock.possessed_abyss"},
+            {}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
@@ -119,6 +125,8 @@ public:
         to.matchTerms = from.matchTerms;
         to.models = from.models;
         to.mods = from.mods;
+        to.buffs = from.buffs;
+        to.stackBuff = from.stackBuff;
         to.rarity = from.rarity;
         to.reaction = from.reaction;
         to.life = from.life;

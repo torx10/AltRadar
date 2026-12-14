@@ -171,15 +171,31 @@ inline bool MatchesDisplayRule(const RadarData::DisplayRule& rule, const PluginS
 
 // Returns an entity's monster mods; lets a caller reuse them across refreshes (each read is a host call).
 using MonsterModsLookup = std::function<const std::vector<PluginSDK::MonsterMod>&(const PluginSDK::Entity&)>;
+// Returns an entity's buff names, one per instance; the same reuse as MonsterModsLookup.
+using BuffNamesLookup = std::function<const std::vector<std::string>&(const PluginSDK::Entity&)>;
+
+inline std::vector<std::string> ReadBuffNames(PluginSDK::Context* ctx, const PluginSDK::Entity& e) {
+    std::vector<std::string> out;
+    if (!ctx || e.Components.Buffs == 0) return out;
+    for (auto& b : ctx->Components.EnumerateBuffs(e.Components.Buffs)) out.push_back(std::move(b.Name));
+    return out;
+}
 
 inline EntityClassification ClassifyByRules(const PluginSDK::Entity& e, PluginSDK::Context* ctx,
                                             std::string_view path,
                                             const RadarData::IconTables& icons,
                                             const RadarData::RadarConfig& cfg,
-                                            const MonsterModsLookup* modsLookup = nullptr) {
+                                            const MonsterModsLookup* modsLookup = nullptr,
+                                            const BuffNamesLookup* buffsLookup = nullptr) {
     // Read on first use and shared by every rule that needs them (each read is a host call).
     std::vector<PluginSDK::MonsterMod> ownMods;
     const std::vector<PluginSDK::MonsterMod>* mods = nullptr;
+    std::vector<std::string> ownBuffs;
+    const std::vector<std::string>* buffs = nullptr;
+    auto readBuffs = [&]() -> const std::vector<std::string>& {
+        if (!buffs) buffs = buffsLookup ? &(*buffsLookup)(e) : &(ownBuffs = ReadBuffNames(ctx, e));
+        return *buffs;
+    };
     std::optional<bool> friendly;
     for (size_t ruleIndex = 0; ruleIndex < icons.displayRules.size(); ++ruleIndex) {
         const auto& rule = icons.displayRules[ruleIndex];
@@ -246,6 +262,12 @@ inline EntityClassification ClassifyByRules(const PluginSDK::Entity& e, PluginSD
                 }
             if (!anyModel) continue;
         }
+        // Buffs come last: they change from moment to moment, so they are read most often, and only
+        // for what every other condition already let through.
+        if (!rule.buffs.empty()) {
+            if (!ctx || e.Components.Buffs == 0) continue;
+            if (!RadarData::AnyBuffMatches(readBuffs(), rule.buffs)) continue;
+        }
         EntityClassification out;
         out.matched = true;
         out.hidden = rule.hide || rule.size <= 0.f;
@@ -255,6 +277,8 @@ inline EntityClassification ClassifyByRules(const PluginSDK::Entity& e, PluginSD
         out.matchedRuleIndex = ruleIndex;
         out.style = EntityMarkerStyle{rule.markerShape, rule.markerColor.ToImU32(),
                                       std::clamp(rule.size, 1.5f, 22.f), rule.label};
+        if (!rule.stackBuff.empty() && ctx && e.Components.Buffs != 0)
+            out.style.label = RadarData::LabelWithStacks(rule.label, RadarData::BuffStacks(readBuffs(), rule.stackBuff));
         return out;
     }
     return {};
@@ -402,9 +426,10 @@ inline EntityClassification ClassifyEntity(PluginSDK::Context* ctx, const Plugin
                                            std::string_view path,
                                            const RadarData::IconTables& icons,
                                            const RadarData::RadarConfig& cfg,
-                                           const MonsterModsLookup* modsLookup = nullptr) {
+                                           const MonsterModsLookup* modsLookup = nullptr,
+                                           const BuffNamesLookup* buffsLookup = nullptr) {
     return cfg.UseLegacyClassifier ? ClassifyByLegacy(e, path, icons)
-                                   : ClassifyByRules(e, ctx, path, icons, cfg, modsLookup);
+                                   : ClassifyByRules(e, ctx, path, icons, cfg, modsLookup, buffsLookup);
 }
 
 inline std::optional<EntityMarkerStyle> ClassifySelf(const RadarData::IconTables& icons,

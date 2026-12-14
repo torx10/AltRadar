@@ -203,6 +203,8 @@ struct DisplayRule {
     std::vector<std::string> matchTerms;
     std::vector<std::string> mods;
     std::vector<std::string> models;  // terms matched against the entity's model (.ao) path
+    std::vector<std::string> buffs;   // terms matched against the entity's buff names (any one)
+    std::string              stackBuff;  // a buff whose stack count is shown after the label
     std::string              rarity;
     std::string              reaction;
     std::string              life;
@@ -275,6 +277,31 @@ inline bool MatchesRuleTerm(std::string_view text, std::string_view term) {
     if (term.empty()) return true;
     return HasGlobWildcard(term) ? MatchGlobCaseInsensitive(text, term)
                                  : ContainsCaseInsensitiveRuleText(text, term);
+}
+
+// Whether any buff name matches any term (a rule's Buffs).
+inline bool AnyBuffMatches(const std::vector<std::string>& buffNames, const std::vector<std::string>& terms) {
+    for (const auto& term : terms)
+        for (const auto& name : buffNames)
+            if (MatchesRuleTerm(name, term)) return true;
+    return false;
+}
+
+// A rule's StackBuff: how many of the entity's buffs are that buff. The game keeps one instance per
+// stack (a possessed monster's tormented_spirit_power, one per touched monster slain before the
+// possession; ParogDev/WhatsAnAzmeriWisp counts it the same way), so instances are counted.
+inline int BuffStacks(const std::vector<std::string>& buffNames, std::string_view buff) {
+    int n = 0;
+    for (const auto& name : buffNames)
+        if (name.size() == buff.size() && ContainsCaseInsensitiveRuleText(name, buff)) ++n;
+    return n;
+}
+
+// The label with a stack count after it: "Possessed Vivid (12)". No stacks, no count.
+inline std::string LabelWithStacks(std::string label, int stacks) {
+    if (stacks <= 0) return label;
+    if (!label.empty()) label += ' ';
+    return label + '(' + std::to_string(stacks) + ')';
 }
 
 // Kind of an Azmeri wisp deposit from its model token (same tokens as the stock wisp rules).

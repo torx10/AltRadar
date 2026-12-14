@@ -63,6 +63,13 @@ struct EntityDrawCache {
         std::vector<PluginSDK::MonsterMod> mods;
     };
     std::unordered_map<uintptr_t, CachedMods> modCache;
+    // Buff names the same way, re-read four times a second: a monster walks into and out of
+    // Amanamu's Void, and a possession's stacks grow as touched monsters die.
+    struct CachedBuffs {
+        std::chrono::steady_clock::time_point readAt;
+        std::vector<std::string> names;
+    };
+    std::unordered_map<uintptr_t, CachedBuffs> buffCache;
     std::unordered_map<std::string, RememberedMarker> remembered;
     std::unordered_set<std::string>                  liveRememberedKeys;
     uint64_t                              lastSnapshotTime = 0;
@@ -73,6 +80,7 @@ struct EntityDrawCache {
         wispDeposits.clear();
         pathHits.clear();
         modCache.clear();
+        buffCache.clear();
         remembered.clear();
         liveRememberedKeys.clear();
         lastSnapshotTime = 0;
@@ -199,6 +207,14 @@ struct EntityDrawCache {
             }
             return cached.mods;
         };
+        const BuffNamesLookup buffsLookup = [&](const PluginSDK::Entity& e) -> const std::vector<std::string>& {
+            auto& cached = buffCache[e.Address];
+            if (cached.readAt == std::chrono::steady_clock::time_point{} || now - cached.readAt >= std::chrono::milliseconds(250)) {
+                cached.names = ReadBuffNames(ctx, e);
+                cached.readAt = now;
+            }
+            return cached.names;
+        };
         if (!ctx) return;
         std::unordered_map<uint32_t, ImU32> runeshapeColors;
         if (AnyRuleUsesRuneshapeColor(icons)) {
@@ -236,7 +252,7 @@ struct EntityDrawCache {
             cmd.gridY = e.GridPositionY;
             cmd.terrainZ = e.TerrainHeight;
 
-            const auto marker = ClassifyEntity(ctx, e, path, icons, cfg, &modsLookup);
+            const auto marker = ClassifyEntity(ctx, e, path, icons, cfg, &modsLookup, &buffsLookup);
             if (!marker.matched || marker.hidden) continue;
             cmd.markerShape = marker.style.shape;
             cmd.markerSize = marker.style.size;

@@ -514,6 +514,27 @@ inline void DrawDisplayRuleMatcherFields(RadarData::DisplayRule& rule, bool edit
     ImGui::EndDisabled();
     DrawRuleEditorRowGap();
 
+    std::string buffsCsv = JoinCsv(rule.buffs);
+    char buffsBuf[512]{};
+    strncpy_s(buffsBuf, buffsCsv.c_str(), sizeof(buffsBuf) - 1);
+    ImGui::BeginDisabled(!editable);
+    DrawRuleEditorTextLabel("Buffs", kMatchWidth);
+    if (ImGui::InputTextWithHint((std::string(idPrefix) + "##buffs").c_str(),
+                                 "buff names it has now, comma-separated (blank = any)", buffsBuf, sizeof(buffsBuf)))
+        SplitCsv(buffsBuf, rule.buffs);
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    char stackBuf[128]{};
+    strncpy_s(stackBuf, rule.stackBuff.c_str(), sizeof(stackBuf) - 1);
+    ImGui::BeginDisabled(!editable);
+    DrawRuleEditorTextLabel("Count", kMatchWidth);
+    if (ImGui::InputTextWithHint((std::string(idPrefix) + "##stackbuff").c_str(),
+                                 "a buff name: its stacks shown after the label", stackBuf, sizeof(stackBuf)))
+        rule.stackBuff = stackBuf;
+    ImGui::EndDisabled();
+    DrawRuleEditorRowGap();
+
     if (!rule.subtypes.empty()) {
         const std::string subtypeCsv = JoinCsv(rule.subtypes);
         char subtypeBuf[256]{};
@@ -1303,7 +1324,7 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
     RadarData::DisplayRulesStore::EnsureStableIds(icons.displayRules);
     Card("##mkTop", ICON_FA_TAGS, "Markers",
          "How each monster, chest and object is drawn. Your rules are checked first, then the built-in\n"
-         "ones; the first rule that matches decides. A rule can match category, path, monster mods,\n"
+         "ones; the first rule that matches decides. A rule can match category, path, monster mods, buffs,\n"
          "rarity, reaction, life, chest state, subtype, state and minimap icon.", [&] {
         Flow buttons;
         buttons.Next(ButtonWidth(ICON_FA_MAGNIFYING_GLASS "  Add from game data"));

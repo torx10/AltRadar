@@ -2016,7 +2016,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "StackBuff": "tormented_spirit_power"
         },
         {
             "Categories": [
@@ -2050,7 +2051,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "StackBuff": "tormented_spirit_power"
         },
         {
             "Categories": [
@@ -2084,7 +2086,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "StackBuff": "tormented_spirit_power"
         },
         {
             "Categories": [
@@ -2118,7 +2121,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "StackBuff": "tormented_spirit_power"
         },
         {
             "Categories": [
@@ -2152,7 +2156,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "StackBuff": "tormented_spirit_power"
         },
         {
             "Categories": [
@@ -2357,6 +2362,43 @@
             "States": [],
             "Subtypes": [],
             "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Monster"
+            ],
+            "Chest": "",
+            "Color": [
+                120,
+                110,
+                140,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.amanamu_in_void",
+            "Label": "In Void",
+            "Life": "Alive",
+            "MatchTerms": [],
+            "Mods": [
+                "MonsterAbyssLightlessFaction1"
+            ],
+            "Name": "Amanamu's monster inside its Void (cannot be hurt)",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "Hostile",
+            "RememberUntilZone": false,
+            "Shape": "Skull",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false,
+            "Buffs": [
+                "abyss_lightless_well_immune"
+            ]
         },
         {
             "Categories": [
@@ -3177,5 +3219,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 11
+    "SchemaVersion": 12
 }

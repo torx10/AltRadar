@@ -1057,6 +1057,25 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     }
     assert(fromV6[IndexOf(fromV6, "stock.monster_rare")].markerColor.r == 8);
     assert(StockIds(fromV6) == StockIds(defaults));
+
+    // A schema-11 file gets the in-Void rule just ahead of the Amanamu rule, and the possessed rules
+    // their stack count while keeping the user's colour.
+    auto v11 = defaults;
+    v11.erase(v11.begin() + static_cast<std::ptrdiff_t>(IndexOf(v11, "stock.amanamu_in_void")));
+    auto& vivid = v11[IndexOf(v11, "stock.possessed_vivid")];
+    vivid.stackBuff.clear();
+    vivid.markerColor = {7, 7, 7, 255};
+    WriteRulesFile(pluginDir, v11, 11);
+    std::vector<DisplayRule> fromV11;
+    DisplayRulesStore::Load(pluginDir, fromV11);
+    assert(IndexOf(fromV11, "stock.amanamu_in_void") + 1 == IndexOf(fromV11, "stock.amanamu_rare"));
+    const auto& vividNow = fromV11[IndexOf(fromV11, "stock.possessed_vivid")];
+    assert(vividNow.stackBuff == "tormented_spirit_power" && vividNow.markerColor.r == 7);
+    assert(fromV11[IndexOf(fromV11, "stock.amanamu_in_void")].buffs
+           == std::vector<std::string>{"abyss_lightless_well_immune"});
+    assert(StockIds(fromV11) == StockIds(defaults));
+    const auto back = IconTables::ParseDisplayRule(IconTables::WriteDisplayRule(vividNow));
+    assert(back.stackBuff == vividNow.stackBuff && back.buffs == vividNow.buffs);
 }
 
 // Stand-in for PluginSDK::AreaRoom (the SDK header needs Windows).
@@ -1313,7 +1332,8 @@ static void TestAzmeriSpirits() {
     auto firstMonsterRule = [&](const std::string& path, const std::string& modId) -> std::string {
         for (const auto& r : rules) {
             if (!r.enabled || std::find(r.categories.begin(), r.categories.end(), "Monster") == r.categories.end()) continue;
-            if (!r.subtypes.empty() || !r.states.empty() || !r.rarity.empty() || r.life == "Dead") continue;
+            // No buffs here: a rule that needs one never matches.
+            if (!r.subtypes.empty() || !r.states.empty() || !r.rarity.empty() || r.life == "Dead" || !r.buffs.empty()) continue;
             bool ok = r.matchTerms.empty();
             for (const auto& t : r.matchTerms) ok |= MatchesRuleTerm(path, t);
             if (!r.mods.empty()) {
@@ -1361,6 +1381,14 @@ static void TestAzmeriSpirits() {
     for (const char* harmless : {"MonsterFireResistance1", "MonsterIncreasedSpeed1", "MonsterAdditionalProjectiles1"})
         assert(firstMonsterRule("Metadata/Monsters/Wolves/Wolf", harmless).rfind("stock.danger_", 0) != 0);
     assert(WispKindIndex(".../wisp_doodads/wisp_vodoo_big.ao") == 2 && WispKindIndex("") == 4);
+
+    // Buffs: a rule matches on any buff name; a stack count is the instances of one buff.
+    const std::vector<std::string> buffNames = {"abyss_lightless_well_immune", "tormented_spirit_power",
+                                                "tormented_spirit_power", "Tormented_Spirit_Power"};
+    assert(AnyBuffMatches(buffNames, {"abyss_lightless_well_immune"}) && !AnyBuffMatches(buffNames, {"chilled"}));
+    assert(BuffStacks(buffNames, "tormented_spirit_power") == 3 && BuffStacks(buffNames, "tormented_spirit") == 0);
+    assert(LabelWithStacks("Possessed Vivid", 3) == "Possessed Vivid (3)" && LabelWithStacks("Possessed Vivid", 0) == "Possessed Vivid");
+    assert(LabelWithStacks("", 2) == "(2)");
 }
 
 // A grid from text: '#' wall, digits = cell value (walkable), '.' = 5 (open ground).
