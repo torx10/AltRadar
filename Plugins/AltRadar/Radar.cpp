@@ -80,6 +80,22 @@ public:
             ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
 #if defined(_WIN32)
         RadarData::Hotkeys::KeyStateSource() = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+        auto& identify = RadarData::IdentifyShortcut::InputSource();
+        identify.gameInFront = [this] {
+            const HWND game = ctx()->Game.GetGameWindow();
+            return game != nullptr && GetForegroundWindow() == game;
+        };
+        // The cursor moves to the option and stays there: put back at once, the game could read
+        // the click where the cursor was before.
+        identify.click = [this](RadarData::IdentifyShortcut::Point p) {
+            POINT pt{static_cast<LONG>(p.x + 0.5f), static_cast<LONG>(p.y + 0.5f)};
+            if (!ClientToScreen(ctx()->Game.GetGameWindow(), &pt) || !SetCursorPos(pt.x, pt.y)) return;
+            INPUT clicks[2] = {};
+            clicks[0].type = clicks[1].type = INPUT_MOUSE;
+            clicks[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+            clicks[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+            SendInput(2, clicks, sizeof(INPUT));
+        };
         wchar_t documents[MAX_PATH] = {};
         if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, 0, documents)))
             m_ui.gameKeys.path = RadarData::Hotkeys::GameConfigIn(documents);
@@ -139,6 +155,7 @@ public:
     }
 
     void OnDisable() override {
+        RadarData::IdentifyShortcut::InputSource() = {};  // its calls reach this plugin's context
         const auto pluginDir = DirectoryPath();
         if (m_ui.displayRulesDirty) {
             RadarData::DisplayRulesStore::EnsureStableIds(m_overlay.icons.displayRules);
@@ -232,7 +249,8 @@ public:
         }
         if (ctx()->ImGuiContext)
             ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
-        RadarUi::RunHotkeys(const_cast<PluginSDK::Context*>(ctx()), m_overlay, m_ui, DirectoryPath());
+        RadarUi::RunHotkeys(const_cast<PluginSDK::Context*>(ctx()), m_overlay, m_ui, DirectoryPath(),
+                            [this]() -> const PluginSDK::Snapshot& { return FrameSnapshot(false); });
         if (m_ui.radarHidden) {
             SetSleepingScan(false);
             return;

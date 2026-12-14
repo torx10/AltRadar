@@ -70,6 +70,12 @@ struct EntityDrawCache {
         std::vector<std::string> names;
     };
     std::unordered_map<uintptr_t, CachedBuffs> buffCache;
+    // Stats as often, only for rules that show one: a free wisp's empowerment grows as it touches.
+    struct CachedStats {
+        std::chrono::steady_clock::time_point readAt;
+        std::vector<std::pair<int, int>> values;
+    };
+    std::unordered_map<uintptr_t, CachedStats> statCache;
     std::unordered_map<std::string, RememberedMarker> remembered;
     std::unordered_set<std::string>                  liveRememberedKeys;
     uint64_t                              lastSnapshotTime = 0;
@@ -81,6 +87,7 @@ struct EntityDrawCache {
         pathHits.clear();
         modCache.clear();
         buffCache.clear();
+        statCache.clear();
         remembered.clear();
         liveRememberedKeys.clear();
         lastSnapshotTime = 0;
@@ -215,6 +222,14 @@ struct EntityDrawCache {
             }
             return cached.names;
         };
+        const StatValuesLookup statsLookup = [&](const PluginSDK::Entity& e) -> const std::vector<std::pair<int, int>>& {
+            auto& cached = statCache[e.Address];
+            if (cached.readAt == std::chrono::steady_clock::time_point{} || now - cached.readAt >= std::chrono::milliseconds(250)) {
+                cached.values = ReadStatValues(ctx, e);
+                cached.readAt = now;
+            }
+            return cached.values;
+        };
         if (!ctx) return;
         std::unordered_map<uint32_t, ImU32> runeshapeColors;
         if (AnyRuleUsesRuneshapeColor(icons)) {
@@ -252,7 +267,7 @@ struct EntityDrawCache {
             cmd.gridY = e.GridPositionY;
             cmd.terrainZ = e.TerrainHeight;
 
-            const auto marker = ClassifyEntity(ctx, e, path, icons, cfg, &modsLookup, &buffsLookup);
+            const auto marker = ClassifyEntity(ctx, e, path, icons, cfg, &modsLookup, &buffsLookup, &statsLookup);
             if (!marker.matched || marker.hidden) continue;
             cmd.markerShape = marker.style.shape;
             cmd.markerSize = marker.style.size;

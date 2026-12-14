@@ -2225,7 +2225,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "Stat": "azmeri_spirit_boost"
         },
         {
             "Categories": [
@@ -2259,7 +2260,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "Stat": "azmeri_spirit_boost"
         },
         {
             "Categories": [
@@ -2293,7 +2295,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "Stat": "azmeri_spirit_boost"
         },
         {
             "Categories": [
@@ -2327,7 +2330,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "Stat": "azmeri_spirit_boost"
         },
         {
             "Categories": [
@@ -2361,7 +2365,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "Stat": "azmeri_spirit_boost"
         },
         {
             "Categories": [
@@ -3219,5 +3224,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 12
+    "SchemaVersion": 13
 }

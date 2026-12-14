@@ -174,6 +174,16 @@ using MonsterModsLookup = std::function<const std::vector<PluginSDK::MonsterMod>
 // Returns an entity's buff names, one per instance; the same reuse as MonsterModsLookup.
 using BuffNamesLookup = std::function<const std::vector<std::string>&(const PluginSDK::Entity&)>;
 
+// Returns an entity's stats as (key, value) pairs; the same reuse as MonsterModsLookup.
+using StatValuesLookup = std::function<const std::vector<std::pair<int, int>>&(const PluginSDK::Entity&)>;
+
+inline std::vector<std::pair<int, int>> ReadStatValues(PluginSDK::Context* ctx, const PluginSDK::Entity& e) {
+    std::vector<std::pair<int, int>> out;
+    if (!ctx || e.Components.Stats == 0) return out;
+    for (const auto& st : ctx->Components.EnumerateStats(e.Components.Stats)) out.emplace_back(st.Key, st.Value);
+    return out;
+}
+
 inline std::vector<std::string> ReadBuffNames(PluginSDK::Context* ctx, const PluginSDK::Entity& e) {
     std::vector<std::string> out;
     if (!ctx || e.Components.Buffs == 0) return out;
@@ -186,7 +196,8 @@ inline EntityClassification ClassifyByRules(const PluginSDK::Entity& e, PluginSD
                                             const RadarData::IconTables& icons,
                                             const RadarData::RadarConfig& cfg,
                                             const MonsterModsLookup* modsLookup = nullptr,
-                                            const BuffNamesLookup* buffsLookup = nullptr) {
+                                            const BuffNamesLookup* buffsLookup = nullptr,
+                                            const StatValuesLookup* statsLookup = nullptr) {
     // Read on first use and shared by every rule that needs them (each read is a host call).
     std::vector<PluginSDK::MonsterMod> ownMods;
     const std::vector<PluginSDK::MonsterMod>* mods = nullptr;
@@ -279,6 +290,11 @@ inline EntityClassification ClassifyByRules(const PluginSDK::Entity& e, PluginSD
                                       std::clamp(rule.size, 1.5f, 22.f), rule.label};
         if (!rule.stackBuff.empty() && ctx && e.Components.Buffs != 0)
             out.style.label = RadarData::LabelWithStacks(rule.label, RadarData::BuffStacks(readBuffs(), rule.stackBuff));
+        if (const int key = RadarData::StatKeyOf(rule.stat); key != 0 && ctx && e.Components.Stats != 0) {
+            std::vector<std::pair<int, int>> ownStats;
+            const auto& stats = statsLookup ? (*statsLookup)(e) : (ownStats = ReadStatValues(ctx, e));
+            out.style.label = RadarData::LabelWithValue(std::move(out.style.label), RadarData::StatValue(stats, key));
+        }
         return out;
     }
     return {};
@@ -427,9 +443,10 @@ inline EntityClassification ClassifyEntity(PluginSDK::Context* ctx, const Plugin
                                            const RadarData::IconTables& icons,
                                            const RadarData::RadarConfig& cfg,
                                            const MonsterModsLookup* modsLookup = nullptr,
-                                           const BuffNamesLookup* buffsLookup = nullptr) {
+                                           const BuffNamesLookup* buffsLookup = nullptr,
+                                           const StatValuesLookup* statsLookup = nullptr) {
     return cfg.UseLegacyClassifier ? ClassifyByLegacy(e, path, icons)
-                                   : ClassifyByRules(e, ctx, path, icons, cfg, modsLookup, buffsLookup);
+                                   : ClassifyByRules(e, ctx, path, icons, cfg, modsLookup, buffsLookup, statsLookup);
 }
 
 inline std::optional<EntityMarkerStyle> ClassifySelf(const RadarData::IconTables& icons,

@@ -77,17 +77,52 @@ inline void RunHotkeyAction(int action, RadarRender::RadarOverlay& overlay, UiSt
     }
 }
 
+/// Whether an NPC (the one whose dialogue may be open) stands next to the player.
+inline bool NpcNear(const PluginSDK::Snapshot& snap) {
+    const float range2 = RadarData::IdentifyShortcut::kNpcRange * RadarData::IdentifyShortcut::kNpcRange;
+    for (const auto& e : snap.Entities) {
+        if (e.Components.Npc == 0) continue;
+        const float dx = e.GridPositionX - snap.Player.GridPositionX, dy = e.GridPositionY - snap.Player.GridPositionY;
+        if (dx * dx + dy * dy <= range2) return true;
+    }
+    return false;
+}
+
+/// Shift picks "Identify Items" in an open NPC dialogue (data/IdentifyShortcut.h).
+inline void RunIdentifyShortcut(PluginSDK::Context* ctx, UiState& ui, bool chatOpen, std::chrono::steady_clock::time_point now,
+                                const std::function<const PluginSDK::Snapshot&()>& snapshot) {
+    namespace Id = RadarData::IdentifyShortcut;
+    const auto& input = Id::InputSource();
+    if (!ctx || !input.gameInFront || !input.click || !ctx->Ui.HasFindElements()) return;
+    const bool shift = RadarData::Hotkeys::KeyStateSource()(0x10);  // VK_SHIFT
+    const bool ready = !chatOpen && !ctx->Game.IsHostAutomationActive() && !PluginUi::IsCapturingHotkey();
+    const auto at = ui.identify.Update(shift, ready && input.gameInFront(), now, [&] { return NpcNear(snapshot()); },
+                                       [&]() -> std::optional<Id::Rect> {
+        for (const uintptr_t hit : ctx->Ui.FindElements(0, Id::kOptionText, PluginSDK::UiMatchKind::StringId, 24, true, 4)) {
+            Id::Rect r;
+            if (ctx->Ui.ComputeScreenRect(hit, r.x, r.y, r.w, r.h) && r.w > 0.f && r.h > 0.f) return r;
+        }
+        return std::nullopt;
+    });
+    if (at) input.click(*at);
+}
+
 /// Once a frame in game: fires the actions whose chord went down. Never while the game is not
 /// in front, chat is open, a key is being bound or POE2Fixer automation drives the game.
 inline void RunHotkeys(PluginSDK::Context* ctx, RadarRender::RadarOverlay& overlay, UiState& ui,
-                       const std::filesystem::path& pluginDir) {
+                       const std::filesystem::path& pluginDir,
+                       const std::function<const PluginSDK::Snapshot&()>& snapshot) {
     using namespace RadarData::Hotkeys;
     const auto now = std::chrono::steady_clock::now();
     const auto& chords = overlay.cfg.HotkeyChords;
-    if (std::any_of(chords.begin(), chords.end(), [](const RadarData::Hotkeys::Chord& c) { return c.Bound(); })) {
+    const bool anyBound = std::any_of(chords.begin(), chords.end(), [](const RadarData::Hotkeys::Chord& c) { return c.Bound(); });
+    if (anyBound || overlay.cfg.ShiftIdentifies) {
         ui.gameKeys.Refresh(now);
+        ui.chat.Update(ui.gameKeys.ChatKey(), KeyStateSource());
+    }
+    if (overlay.cfg.ShiftIdentifies) RunIdentifyShortcut(ctx, ui, ui.chat.open, now, snapshot);
+    if (anyBound) {
         const auto& down = KeyStateSource();
-        ui.chat.Update(ui.gameKeys.ChatKey(), down);
         const bool allowed = ctx && ctx->Game.IsForeground() && !ctx->Game.IsHostAutomationActive()
                              && !PluginUi::IsCapturingHotkey() && !ui.chat.open;
         for (int a = 0; a < kActionCount; ++a) {
@@ -151,6 +186,13 @@ inline void DrawHotkeysCard(RadarData::RadarConfig& cfg, UiState& ui) {
             }
             ImGui::PopID();
         }
+        ImGui::Spacing();
+        Check("Shift picks Identify Items", "shiftIdentifies", &cfg.ShiftIdentifies,
+              "With an NPC's dialogue open (the Hooded One, Doryani, Balbala...), holding Shift clicks its\n"
+              "\"Identify Items\" option once; let go of Shift before it clicks again. This sends a mouse click\n"
+              "to the game, so it is off unless you turn it on. Only with the game's window in front and chat\n"
+              "closed, never while POE2Fixer automation drives the game. English client only; needs a\n"
+              "POE2Fixer that can search the game's UI (desktop 365 or newer).");
     });
 }
 

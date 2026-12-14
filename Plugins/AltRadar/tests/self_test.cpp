@@ -16,6 +16,7 @@
 #include "data/AltRadarVersion.h"
 #include "data/DisplayRulesStore.h"
 #include "data/IconTables.h"
+#include "data/IdentifyShortcut.h"
 #include "data/PathField.h"
 #include "data/PathArrows.h"
 #include "data/PathDismissals.h"
@@ -1076,6 +1077,20 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     assert(StockIds(fromV11) == StockIds(defaults));
     const auto back = IconTables::ParseDisplayRule(IconTables::WriteDisplayRule(vividNow));
     assert(back.stackBuff == vividNow.stackBuff && back.buffs == vividNow.buffs);
+
+    // A schema-12 file gets the free wisps' empowerment stat, keeping the user's colour.
+    auto v12 = defaults;
+    auto& freeVivid = v12[IndexOf(v12, "stock.free_wisp_vivid")];
+    freeVivid.stat.clear();
+    freeVivid.markerColor = {9, 9, 9, 255};
+    WriteRulesFile(pluginDir, v12, 12);
+    std::vector<DisplayRule> fromV12;
+    DisplayRulesStore::Load(pluginDir, fromV12);
+    const auto& freeVividNow = fromV12[IndexOf(fromV12, "stock.free_wisp_vivid")];
+    assert(freeVividNow.stat == "azmeri_spirit_boost" && freeVividNow.markerColor.r == 9);
+    assert(fromV12[IndexOf(fromV12, "stock.free_wisp_abyss")].stat == "azmeri_spirit_boost");
+    assert(StockIds(fromV12) == StockIds(defaults));
+    assert(IconTables::ParseDisplayRule(IconTables::WriteDisplayRule(freeVividNow)).stat == "azmeri_spirit_boost");
 }
 
 // Stand-in for PluginSDK::AreaRoom (the SDK header needs Windows).
@@ -1389,6 +1404,15 @@ static void TestAzmeriSpirits() {
     assert(BuffStacks(buffNames, "tormented_spirit_power") == 3 && BuffStacks(buffNames, "tormented_spirit") == 0);
     assert(LabelWithStacks("Possessed Vivid", 3) == "Possessed Vivid (3)" && LabelWithStacks("Possessed Vivid", 0) == "Possessed Vivid");
     assert(LabelWithStacks("", 2) == "(2)");
+
+    // Stats: keys are Stats.dat row + 1 (the SDK's own examples: 690 attacks per second, 694 casts).
+    assert(StatKeyOf("hundred_times_attacks_per_second") == 690 && StatKeyOf("hundred_times_casts_per_second") == 694);
+    assert(StatKeyOf("Azmeri_Spirit_Boost") == 25764 && StatKeyOf("level") == 1);
+    assert(StatKeyOf("not_a_stat_at_all") == 0 && StatKeyOf("") == 0);
+    const std::vector<std::pair<int, int>> stats = {{1, 70}, {25764, 30}, {25764, 5}};
+    assert(StatValue(stats, 25764) == 35 && StatValue(stats, 2) == 0 && StatValue(stats, 0) == 0);
+    assert(LabelWithValue("Vivid Wisp", 35) == "Vivid Wisp +35" && LabelWithValue("Vivid Wisp", 0) == "Vivid Wisp");
+    assert(LabelWithValue("Wisp", -4) == "Wisp -4" && LabelWithValue("", 7) == "+7");
 }
 
 // A grid from text: '#' wall, digits = cell value (walkable), '.' = 5 (open ground).
@@ -2096,6 +2120,39 @@ static void TestVersionAgrees() {
     assert(std::string(AltRadar::kVersionLabel) == "AltRadar v" + version);
     assert(read(root / "Radar.cpp").find("    \"" + version + "\",\n    \"torx10\"") != std::string::npos);
     assert(read(root / "README.md").find("Current version: **AltRadar v" + version + "**") != std::string::npos);
+}
+
+// Shift clicks the Identify Items option once per press, only when ready, near an NPC and found.
+static void TestIdentifyShortcut() {
+    namespace Id = RadarData::IdentifyShortcut;
+    using namespace std::chrono_literals;
+    Id::Trigger t;
+    auto now = std::chrono::steady_clock::time_point{} + 10s;
+    int searches = 0;
+    std::optional<Id::Rect> option = Id::Rect{100, 200, 80, 20};
+    const auto find = [&] { ++searches; return option; };
+    const auto near = [] { return true; };
+    const auto far = [] { return false; };
+    assert(!t.Update(false, true, now, near, find) && searches == 0);           // no Shift: nothing
+    assert(!t.Update(true, false, now, near, find) && searches == 0);           // not ready
+    assert(!t.Update(true, true, now, far, find) && searches == 0);             // no NPC close
+    assert(!t.Update(true, true, now + 50ms, near, find) && searches == 0);     // a search just ran
+    now += 1s;
+    const auto at = t.Update(true, true, now, near, find);
+    assert(at && at->x == 140.f && at->y == 210.f && searches == 1);
+    now += 1s;
+    assert(!t.Update(true, true, now, near, find) && searches == 1);            // held: clicked once
+    assert(!t.Update(false, true, now, near, find));                            // let go: armed again
+    option.reset();
+    now += 1s;
+    assert(!t.Update(true, true, now, near, find) && searches == 2);            // no option: keeps looking
+    option = Id::Rect{0, 0, 0, 20};
+    now += 1s;
+    assert(!t.Update(true, true, now, near, find) && searches == 3);            // an empty rect is no option
+    option = Id::Rect{10, 10, 20, 20};
+    now += 1s;
+    assert(t.Update(true, true, now, near, find) && searches == 4);             // opened while Shift was held
+    assert(!Id::InputSource().click);                                           // nothing to click with here
 }
 
 static void TestHotkeys(const fs::path& dir) {
@@ -3454,6 +3511,7 @@ int main() {
     TestLogRotation(dir);
     TestVersionAgrees();
     TestHotkeys(dir / "plugin16");
+    TestIdentifyShortcut();
     TestValuableDrops(dir / "plugin17");
     TestOffsetFinder(dir / "plugin18");
     TestOffsetLibrary();

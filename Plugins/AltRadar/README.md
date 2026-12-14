@@ -98,7 +98,9 @@ Seven tabs, grouped by what you are doing:
   their own markers, and a possessed monster's label counts its power (one stack per touched
   monster slain before the possession). A rule can also match the buffs a monster has now, and show
   a buff's stack count after its label (read four times a second, only for monsters every other
-  condition of the rule already matched). **Never drawn** at the bottom lists entities
+  condition of the rule already matched). A free wisp's label shows its empowerment ("Vivid Wisp
+  +35"), which grows as it touches monsters; a rule can show any stat this way by its game Id,
+  looked up in a table made from the patch's own stat list (`data/StatData.h`). **Never drawn** at the bottom lists entities
   that are never drawn (`config/targets/ignore.json`): add by pattern or pick from the map
 - **Landmarks** — one view at a time: **Here** (the area you are in, the landmarks for every area,
   and its room targets), **Acts** (by act, areas in the order the campaign visits them, with how many
@@ -174,7 +176,11 @@ Seven tabs, grouped by what you are doing:
   Ctrl/Shift/Alt. They are checked against the game's own bindings (both click-to-move and WASD,
   read from `Documents\My Games\Path of Exile 2\poe2_production_Config.ini`): a key the game uses is
   refused, and the keys the game leaves free are listed. They never fire while chat is open, a key
-  is being bound, the game is not in front, or POE2Fixer automation drives the game. A preset (`presets/<name>.json`) is your whole set-up
+  is being bound, the game is not in front, or POE2Fixer automation drives the game. **Shift picks
+  Identify Items** (off unless turned on): with an NPC's dialogue open (the Hooded One, Doryani,
+  Balbala...), holding Shift clicks its "Identify Items" option once; it sends a mouse click to the
+  game, only with the game's own window in front, chat closed and no POE2Fixer automation running,
+  and only on the English client. A preset (`presets/<name>.json`) is your whole set-up
   in one file: settings, marker rules and icons, your landmarks and changes to the built-in ones,
   room targets and the never-drawn list (not campaign progress). Loading one first keeps the
   current set-up as "Before the last load", so a load can be undone; share a preset by sending its

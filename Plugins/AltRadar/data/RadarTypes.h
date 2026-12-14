@@ -5,6 +5,9 @@
 
 #include <imgui.h>
 
+#include "StatData.h"
+
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <string>
@@ -205,6 +208,7 @@ struct DisplayRule {
     std::vector<std::string> models;  // terms matched against the entity's model (.ao) path
     std::vector<std::string> buffs;   // terms matched against the entity's buff names (any one)
     std::string              stackBuff;  // a buff whose stack count is shown after the label
+    std::string              stat;       // a Stats.dat Id whose value is shown after the label
     std::string              rarity;
     std::string              reaction;
     std::string              life;
@@ -302,6 +306,34 @@ inline std::string LabelWithStacks(std::string label, int stacks) {
     if (stacks <= 0) return label;
     if (!label.empty()) label += ' ';
     return label + '(' + std::to_string(stacks) + ')';
+}
+
+// The host's key for a stat Id in the patch StatData.h was made from (0: no such stat). A typed Id
+// that is not a stat could share a hash with one: about one chance in 140,000.
+inline int StatKeyOf(std::string_view id) {
+    if (id.empty()) return 0;
+    uint32_t h = 0x811C9DC5u;
+    for (const char c : id) h = (h ^ static_cast<uint8_t>(std::tolower(static_cast<unsigned char>(c)))) * 0x01000193u;
+    const auto* begin = RadarStatData::kStatKeys;
+    const auto* end = begin + RadarStatData::kStatCount;
+    const auto* it = std::lower_bound(begin, end, h, [](const RadarStatData::StatKey& k, uint32_t v) { return k.hash < v; });
+    return it != end && it->hash == h ? it->key : 0;
+}
+
+// A stat's value from (key, value) pairs: the item and buff parts summed, as the game totals them.
+inline int StatValue(const std::vector<std::pair<int, int>>& stats, int key) {
+    int sum = 0;
+    if (key != 0)
+        for (const auto& [k, v] : stats)
+            if (k == key) sum += v;
+    return sum;
+}
+
+// "Label +N" (or -N); unchanged when the stat is 0 or missing.
+inline std::string LabelWithValue(std::string label, int value) {
+    if (value == 0) return label;
+    if (!label.empty()) label += ' ';
+    return label + (value > 0 ? "+" : "") + std::to_string(value);
 }
 
 // Kind of an Azmeri wisp deposit from its model token (same tokens as the stock wisp rules).

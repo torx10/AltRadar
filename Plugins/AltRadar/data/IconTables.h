@@ -134,6 +134,7 @@ struct IconTables {
         rule.models = ReadStringList(j, "Models");
         rule.buffs = ReadStringList(j, "Buffs");
         rule.stackBuff = j.value("StackBuff", std::string{});
+        rule.stat = j.value("Stat", std::string{});
         rule.rarity = j.value("Rarity", std::string{});
         rule.reaction = j.value("Reaction", std::string{});
         rule.life = j.value("Life", std::string{});
@@ -171,6 +172,7 @@ struct IconTables {
                 {"Models", rule.models},
                 {"Buffs", rule.buffs},
                 {"StackBuff", rule.stackBuff},
+                {"Stat", rule.stat},
                 {"Rarity", rule.rarity},
                 {"Reaction", rule.reaction},
                 {"Life", rule.life},

@@ -12,6 +12,7 @@
 #include "data/TextUtil.h"
 #include "data/Debounce.h"
 #include "data/MemoryDiff.h"
+#include "data/IdentifyShortcut.h"
 #include "data/Presets.h"
 #include "data/RadarDefaults.h"
 #include "render/EntityMarkers.h"
@@ -92,6 +93,7 @@ struct UiState {
     RadarData::Hotkeys::GameKeys gameKeys;
     std::array<RadarData::Hotkeys::Trigger, RadarData::Hotkeys::kActionCount> hotkeyTriggers{};
     RadarData::Hotkeys::ChatGuard chat;
+    RadarData::IdentifyShortcut::Trigger identify;
     bool        radarHidden = false;
     std::string toast;
     std::chrono::steady_clock::time_point toastAt{};

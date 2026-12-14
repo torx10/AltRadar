@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 12;
+    static constexpr int kSchemaVersion = 13;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -116,6 +116,12 @@ public:
             {"stock.possessed_vivid", "stock.possessed_primal", "stock.possessed_wild", "stock.possessed_sacred",
              "stock.possessed_abyss"},
             {}},
+        // Stats (generated data/StatData.h): a free wisp's empowerment, azmeri_spirit_boost. The stat
+        // WhatsAnAzmeriWisp reads as LightningDamagePctFromRage is that row under an older numbering.
+        {13, {},
+            {"stock.free_wisp_vivid", "stock.free_wisp_primal", "stock.free_wisp_wild", "stock.free_wisp_sacred",
+             "stock.free_wisp_abyss"},
+            {}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
@@ -127,6 +133,7 @@ public:
         to.mods = from.mods;
         to.buffs = from.buffs;
         to.stackBuff = from.stackBuff;
+        to.stat = from.stat;
         to.rarity = from.rarity;
         to.reaction = from.reaction;
         to.life = from.life;

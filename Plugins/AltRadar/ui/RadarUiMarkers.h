@@ -535,6 +535,20 @@ inline void DrawDisplayRuleMatcherFields(RadarData::DisplayRule& rule, bool edit
     ImGui::EndDisabled();
     DrawRuleEditorRowGap();
 
+    char statBuf[160]{};
+    strncpy_s(statBuf, rule.stat.c_str(), sizeof(statBuf) - 1);
+    ImGui::BeginDisabled(!editable);
+    DrawRuleEditorTextLabel("Stat", kMatchWidth);
+    if (ImGui::InputTextWithHint((std::string(idPrefix) + "##stat").c_str(),
+                                 "a stat id: its value shown after the label", statBuf, sizeof(statBuf)))
+        rule.stat = statBuf;
+    ImGui::EndDisabled();
+    if (!rule.stat.empty() && RadarData::StatKeyOf(rule.stat) == 0) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("not a stat in patch %s", RadarStatData::kPatch);
+    }
+    DrawRuleEditorRowGap();
+
     if (!rule.subtypes.empty()) {
         const std::string subtypeCsv = JoinCsv(rule.subtypes);
         char subtypeBuf[256]{};

@@ -115,6 +115,7 @@ struct RadarConfig {
     ImVec4 CampaignRewardColor{220.f / 255.f, 130.f / 255.f, 190.f / 255.f, 1.f};
     ImVec4 CampaignSkippableColor{155.f / 255.f, 155.f / 255.f, 155.f / 255.f, 1.f};
     Hotkeys::Chords HotkeyChords{};
+    bool  ShiftIdentifies = false;  // Shift clicks "Identify Items" in an NPC's dialogue (data/IdentifyShortcut.h)
     // Valuable drops (render/DropMarkers.h): worth at least DropMinValue of DropUnit.
     bool  ValuableDrops = true;
     float DropMinValue = 1.f;
@@ -272,6 +273,7 @@ struct RadarConfig {
                                                            : Hotkeys::Chord{};
             }
         }
+        ShiftIdentifies = j.value("ShiftIdentifies", ShiftIdentifies);
         WispRoute = j.value("WispRoute", WispRoute);
         WispRouteStops = std::clamp(j.value("WispRouteStops", WispRouteStops), 2, 48);
         if (j.contains("WispRouteWeights") && j["WispRouteWeights"].is_array() && j["WispRouteWeights"].size() == 4)
@@ -415,6 +417,7 @@ struct RadarConfig {
             const auto& c = HotkeyChords[static_cast<size_t>(a)];
             j["Hotkeys"][Hotkeys::kActionIds[a]] = {c.vk, c.mods};
         }
+        j["ShiftIdentifies"] = ShiftIdentifies;
         j["WispRoute"] = WispRoute;
         j["WispRouteStops"] = WispRouteStops;
         j["WispRouteWeights"] = WispRouteWeights;
