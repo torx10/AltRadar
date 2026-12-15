@@ -480,26 +480,26 @@ static void TestSnipeTiming() {
     shot.attackMs = 1000.f;
 
     Tracker tr;
-    assert(!tr.Update(0.0, true, shot, Placement::StartsAtCharge, 0.f) && tr.Channelling());
+    assert(!tr.Update(0.0, true, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f)) && tr.Channelling());
     assert(close(tr.HeldMs(500.0), 500.f));
-    assert(!tr.Update(50.0, false, shot, Placement::StartsAtCharge, 0.f));  // a blip
+    assert(!tr.Update(50.0, false, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f)));  // a blip
     assert(!tr.Recent(60.0, 900.0));
 
     // The timing is held from the channel's start; a later attack speed change does not move it.
-    assert(!tr.Update(1000.0, true, shot, Placement::StartsAtCharge, 0.f));
+    assert(!tr.Update(1000.0, true, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f)));
     Timing faster = shot;
     faster.attackMs = 600.f;
-    assert(!tr.Update(1500.0, true, faster, Placement::StartsAtCharge, 0.f));
+    assert(!tr.Update(1500.0, true, faster, PerfectZone(faster, Placement::StartsAtCharge, 0.f)));
     assert(close(tr.ShotTiming().attackMs, 1000.f) && close(tr.ShotZone().startMs, 1000.f));
-    auto release = tr.Update(2100.0, false, faster, Placement::StartsAtCharge, 0.f);
+    auto release = tr.Update(2100.0, false, faster, PerfectZone(faster, Placement::StartsAtCharge, 0.f));
     assert(release && release->perfect && close(release->heldMs, 1100.f) && !tr.Channelling());
     assert(tr.Recent(2900.0, 900.0) && !tr.Recent(3100.0, 900.0));
 
-    tr.Update(4000.0, true, shot, Placement::StartsAtCharge, 0.f);
-    release = tr.Update(4900.0, false, shot, Placement::StartsAtCharge, 0.f);
+    tr.Update(4000.0, true, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f));
+    release = tr.Update(4900.0, false, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f));
     assert(release && !release->perfect && close(release->heldMs, 900.f));  // early
-    tr.Update(6000.0, true, shot, Placement::StartsAtCharge, 0.f);
-    release = tr.Update(7400.0, false, shot, Placement::StartsAtCharge, 0.f);
+    tr.Update(6000.0, true, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f));
+    release = tr.Update(7400.0, false, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f));
     assert(release && !release->perfect && release->heldMs > release->zone.endMs);  // late
 
     // The preview loop: perfect, early, late, each held then shown, and round again.
@@ -515,9 +515,77 @@ static void TestSnipeTiming() {
     const double loop = 2050.0 + 1750.0 + 2320.0;
     assert(!DemoAt(loop + 20.0, loopZone, 900.f).release && close(DemoAt(loop + 20.0, loopZone, 900.f).heldMs, 20.f));
 
-    assert(IsSnipeAnimation(69, "", 69) && !IsSnipeAnimation(70, "", 69) && !IsSnipeAnimation(0, "", 0));
-    assert(IsSnipeAnimation(12, "Bow_SnipeChannel", 69) && IsSnipeAnimation(12, "SNIPE", 0));
-    assert(!IsSnipeAnimation(12, "Snip", 69) && !IsSnipeAnimation(12, "LightningArrow", 69));
+    // Learning Snipe's animation: idle (5) at arming; a run (7, moving) is not it; a standing hold of
+    // 12 the game flags as a skill is, as soon as it ends.
+    AnimationLearner learn;
+    learn.Arm(0.0, 5);
+    assert(learn.Armed(100.0) && !learn.Armed(AnimationLearner::kArmedMs + 1.0));
+    int learnt = 0;
+    double ms = 0.0;
+    const auto feed = [&](int id, bool flag, float x, double untilMs) {
+        for (; ms < untilMs; ms += 16.0) learnt = learnt ? learnt : learn.Update(ms, id, "", flag, x, 0.f);
+    };
+    feed(5, false, 0.f, 500.0);
+    for (float x = 0.f; ms < 1500.0; x += 0.5f) feed(7, false, x, ms + 16.0);  // running
+    feed(5, false, 500.f, 2000.0);
+    feed(12, true, 500.f, 3000.0);
+    assert(learnt == 0);  // still held
+    feed(5, false, 500.f, 3100.0);
+    assert(learnt == 12 && !learn.Armed(ms));
+    // Without the flag, the likeliest hold is kept until the window ends; a short blip is not one.
+    learn.Arm(0.0, 5);
+    learnt = 0;
+    ms = 0.0;
+    feed(9, false, 0.f, 200.0);    // too short
+    feed(5, false, 0.f, 400.0);
+    feed(14, false, 0.f, 1400.0);  // a usual hold
+    feed(5, false, 0.f, AnimationLearner::kArmedMs + 50.0);
+    assert(learnt == 14);
+    learn.Arm(0.0, 5);
+    learnt = 0;
+    ms = 0.0;
+    feed(5, false, 0.f, AnimationLearner::kArmedMs + 50.0);
+    assert(learnt == 0 && !learn.Armed(ms));
+
+    // The channel and the game's verdict, by Animation.dat row or name.
+    assert(IsSnipeChannel(69, "") && IsSnipeChannel(3, "snipechannel") && IsSnipeChannel(12, "", 12));
+    assert(!IsSnipeChannel(70, "SnipeChannelEnd") && !IsSnipeChannel(499, "SnipersMark") && !IsSnipeChannel(0, "", 0));
+    assert(Verdict(550, "") == 1 && Verdict(3, "SnipeChannelEndPerfect") == 1 && Verdict(70, "") == 0);
+    assert(Verdict(3, "SnipeChannelEnd") == 0 && Verdict(0, "Idle") == -1);
+
+    // A release judged by the game: the verdict replaces the bar's guess.
+    Tracker judge;
+    judge.Update(0.0, true, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f));
+    release = judge.Update(900.0, false, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f));
+    assert(release && !release->perfect && !release->fromGame && close(release->attackMs, 1000.f));
+    const auto* judged = judge.Judge(true);
+    assert(judged && judged->perfect && judged->fromGame && judge.Recent(950.0, 900.0)->perfect);
+
+    // The window placed from verdicts: perfect at 40 and 110 ms past full charge with a 300 ms window
+    // put its start between -190 and 40; misses at -170 (before them) and 300 (after) narrow it to -170..0.
+    WindowCalibrator cal;
+    const auto shotAt = [](float past, bool perfect) {
+        Tracker::Release r;
+        r.heldMs = 1000.f + past;
+        r.attackMs = 1000.f;
+        r.windowMs = 300.f;
+        r.perfect = perfect;
+        r.fromGame = true;
+        return r;
+    };
+    cal.Add(shotAt(-170.f, false));
+    assert(!cal.Known() && cal.Shots() == 1);
+    Tracker::Release guess = shotAt(10.f, true);
+    guess.fromGame = false;
+    cal.Add(guess);  // the bar's own guess teaches nothing
+    assert(cal.Shots() == 1);
+    cal.Add(shotAt(40.f, true));
+    cal.Add(shotAt(110.f, true));
+    cal.Add(shotAt(300.f, false));
+    float spread = 0.f;
+    assert(cal.Known() && close(cal.StartMs(&spread), -85.f) && close(spread, 85.f));
+    cal.Clear();
+    assert(!cal.Known() && cal.Shots() == 0);
 }
 
 static void TestExpeditionMemory() {
@@ -572,6 +640,7 @@ static void TestExpeditionPlan() {
             const Cell from = i == 0 ? (in.placed.empty() ? in.detonator : in.placed.back()) : p.steps[i - 1].at;
             assert(p.steps[i].walk.front() == from && p.steps[i].walk.back() == p.steps[i].at);
         }
+        assert(p.steps.empty() || p.steps.back().gain > 0.f);  // never ends on a charge that uncovers nothing
     };
     auto captured = [](const Plan& p, uint32_t id) {
         for (const auto& s : p.steps)
@@ -632,21 +701,90 @@ static void TestExpeditionPlan() {
     assert(p.covered.size() == 1 && p.covered[0] == 1 && !captured(p, 1) && captured(p, 3));
     in.placed.clear();
 
-    // Reach is measured along the ground: a wall between makes the target two hops away.
+    // Reach is measured along the ground: a wall between makes the target several hops away.
     Grid walled = open(200, 120);
     for (int y = 0; y < 110; ++y) walled.cells[static_cast<size_t>(y) * 200 + 40] = 0;
     in.detonator = {20, 10};
-    in.targets = {{1, {70, 10}, 10.f}};
+    in.targets = {{1, {100, 10}, 10.f}};
     in.charges = 1;
     p = PlanCharges(walled, in);
-    assert(!captured(p, 1));  // the walk round the wall is ~250 cells: out of one charge's reach
+    assert(!captured(p, 1));  // the walk round the wall is ~200 cells: out of one charge's reach
     in.charges = 4;
     p = PlanCharges(walled, in);
     checkChain(in, p);
     assert(captured(p, 1) && p.steps.size() >= 2);
 
+    // A goal close as the crow flies but a long walk round, further than the charges left can go,
+    // draws none of them: they go to what they can reach.
+    in.targets = {{1, {100, 10}, 10.f}, {2, {20, 60}, 1.f}};
+    in.charges = 2;
+    p = PlanCharges(walled, in);
+    checkChain(in, p);
+    assert(!captured(p, 1) && captured(p, 2));
+    in.charges = 3;
+    p = PlanCharges(walled, in);
+    checkChain(in, p);
+    assert(captured(p, 1) && captured(p, 2));
+    // A blast reaches over the wall where the walk cannot: just past it is one charge away.
+    in.targets = {{1, {70, 10}, 10.f}};
+    in.charges = 1;
+    p = PlanCharges(walled, in);
+    assert(captured(p, 1) && p.steps.size() == 1 && p.steps[0].at.x < 40);
+
+    {
+        // A gate only the detonation opens: the chain stays on the near side, and takes the gate
+        // itself and what the blast reaches from there, but nothing behind it.
+        const Grid lane = open(400, 7);
+        PlanInput gated;
+        gated.detonator = {5, 3};
+        gated.charges = 4;
+        gated.targets = {{1, {100, 3}, 5.f}, {2, {200, 3}, 10.f}, {3, {118, 3}, 3.f}};
+        gated.targets[0].wall = true;
+        Plan q = PlanCharges(lane, gated);
+        checkChain(gated, q);
+        assert(captured(q, 1) && captured(q, 3) && !captured(q, 2));
+        for (const auto& s : q.steps)
+            for (const Cell& c : s.walk) assert(c.x < 97);
+        // Without the gate the same chain walks on to the far group.
+        gated.targets[0].wall = false;
+        q = PlanCharges(lane, gated);
+        assert(captured(q, 2));
+        // A thin wall shuts the walk but not the blast: what lies just past it is still taken.
+        Grid thin = open(400, 7);
+        for (int y = 0; y < 7; ++y) thin.cells[static_cast<size_t>(y) * 400 + 150] = 0;
+        gated.targets = {{1, {160, 3}, 10.f}};
+        q = PlanCharges(thin, gated);
+        checkChain(gated, q);
+        assert(captured(q, 1));
+        for (const auto& s : q.steps) assert(s.at.x < 150);
+
+        // Two equal choices: the route being followed (the hint) keeps its place.
+        PlanInput tie;
+        tie.detonator = {200, 30};
+        tie.charges = 1;
+        tie.targets = {{1, {150, 30}, 10.f}, {2, {250, 30}, 10.f}};
+        q = PlanCharges(g, tie);
+        const uint32_t other = captured(q, 1) ? 2 : 1;
+        tie.hint = {other == 1 ? Cell{150, 30} : Cell{250, 30}};
+        q = PlanCharges(g, tie);
+        assert(captured(q, other) && q.steps.size() == 1);
+
+        // A reward inside the detonator's own footprint (ground no charge stands on) is still taken,
+        // and the spare charges go on to the rest.
+        Grid square = open(400, 60);
+        for (int y = 26; y <= 34; ++y)
+            for (int x = 46; x <= 54; ++x) square.cells[static_cast<size_t>(y) * 400 + x] = 0;
+        PlanInput det;
+        det.detonator = {50, 30};
+        det.charges = 3;
+        det.targets = {{1, {52, 31}, 10.f}, {2, {170, 30}, 5.f}};
+        q = PlanCharges(square, det);  // the walk starts beside the footprint, not on the detonator
+        assert(captured(q, 1) && captured(q, 2));
+    }
+
     // Nothing worth a charge: no plan, every charge unused.
     in.targets.clear();
+    in.charges = 4;
     p = PlanCharges(g, in);
     assert(p.steps.empty() && p.unused == 4);
 

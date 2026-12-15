@@ -9,9 +9,15 @@
 // window (perfect_strike_timing_window_base_ms, 300 in SnipePlayer's stat set) scaled by
 // perfect_timing_window_ms_+% (quality, supports). Game data: PoE2 1.0.0.3.3 GrantedEffects and
 // GrantedEffectStatSets.
+//
+// The player's animations (Animation.dat, 1.0.0.3.3) tell the bar the rest: SnipeChannel (row 69, the
+// one SnipePlayer names) while charging, then SnipeChannelEndPerfect (550) after a perfect release or
+// SnipeChannelEnd (70) after any other. So the channel is seen by its animation, each release gets
+// the game's own verdict, and the verdicts place the window (WindowCalibrator).
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -19,7 +25,9 @@
 
 namespace RadarSnipe {
 
-inline constexpr int kSnipeAnimation = 69;         // SnipePlayer's GrantedEffects.Animation row
+inline constexpr int kSnipeChannel = 69;           // Animation.dat SnipeChannel, SnipePlayer's animation
+inline constexpr int kSnipeChannelEnd = 70;        // SnipeChannelEnd: released outside the window
+inline constexpr int kSnipeChannelEndPerfect = 550;  // SnipeChannelEndPerfect: a perfect release
 inline constexpr float kBaseWindowMs = 300.f;      // perfect_strike_timing_window_base_ms
 inline constexpr float kMinimumChannelMs = 300.f;  // base_minimum_channel_time_ms
 inline constexpr float kBlipMs = 80.f;             // shorter "channels" are a misread frame, not a shot
@@ -87,25 +95,38 @@ public:
         float heldMs = 0.f;
         Zone zone;
         bool perfect = false;
+        bool fromGame = false;  // perfect is the game's verdict, not the bar's guess
+        float attackMs = 0.f;   // the shot's, for WindowCalibrator
+        float windowMs = 0.f;
     };
 
     // Returns the release when a channel ended in this call (a blip shorter than kBlipMs is dropped).
-    std::optional<Release> Update(double nowMs, bool channelling, const Timing& live, Placement placement, float offsetMs) {
+    // verdict: what the game made of it, from the animation that follows (Verdict), -1 when unknown.
+    std::optional<Release> Update(double nowMs, bool channelling, const Timing& live, const Zone& zone, int verdict = -1) {
         std::optional<Release> out;
         if (channelling && !m_channelling) {
             m_startMs = nowMs;
             m_timing = live;
-            m_zone = PerfectZone(live, placement, offsetMs);
+            m_zone = zone;
         } else if (!channelling && m_channelling) {
             const float held = static_cast<float>(nowMs - m_startMs);
             if (held >= kBlipMs) {
-                out = Release{held, m_zone, m_zone.Holds(held)};
+                out = Release{held, m_zone, verdict >= 0 ? verdict == 1 : m_zone.Holds(held), verdict >= 0,
+                              m_timing.attackMs, m_timing.windowMs};
                 m_last = out;
                 m_lastAtMs = nowMs;
             }
         }
         m_channelling = channelling;
         return out;
+    }
+
+    // The game's verdict on the last release, once the animation after the channel shows it.
+    const Release* Judge(bool perfect) {
+        if (!m_last) return nullptr;
+        m_last->perfect = perfect;
+        m_last->fromGame = true;
+        return &*m_last;
     }
 
     bool Channelling() const { return m_channelling; }
@@ -127,21 +148,134 @@ private:
     double m_lastAtMs = 0.0;
 };
 
-// Whether the player's animation is Snipe's channel: the animation set on the Misc tab (by default
-// SnipePlayer's row), or one whose name says Snipe.
-// shortcut: the host's animation id is taken to be the GrantedEffects.Animation row; the Misc tab's
-// live readout and "Use this animation" button cover it being another numbering.
-inline bool IsSnipeAnimation(int id, std::string_view name, int wantId) {
-    if (wantId > 0 && id == wantId) return true;
-    constexpr std::string_view kSnipe = "snipe";
-    if (name.size() < kSnipe.size()) return false;
-    for (size_t i = 0; i + kSnipe.size() <= name.size(); ++i) {
-        size_t j = 0;
-        while (j < kSnipe.size() && std::tolower(static_cast<unsigned char>(name[i + j])) == kSnipe[j]) ++j;
-        if (j == kSnipe.size()) return true;
-    }
-    return false;
+inline bool SameNoCase(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+    return true;
 }
+
+// Whether the player's animation is Snipe's channel: by its Animation.dat row or its name, or the
+// animation learnt on the Misc tab (AnimationLearner) if the host numbers them otherwise.
+inline bool IsSnipeChannel(int id, std::string_view name, int learnt = 0) {
+    return id == kSnipeChannel || SameNoCase(name, "SnipeChannel") || (learnt > 0 && id == learnt);
+}
+
+// The game's verdict on a release, from the animation after the channel: 1 perfect, 0 not, -1 another
+// animation (a dodge or a cancel, or a host that numbers animations otherwise).
+inline int Verdict(int id, std::string_view name) {
+    if (id == kSnipeChannelEndPerfect || SameNoCase(name, "SnipeChannelEndPerfect")) return 1;
+    if (id == kSnipeChannelEnd || SameNoCase(name, "SnipeChannelEnd")) return 0;
+    return -1;
+}
+
+// Where the Perfect window starts, in ms after full charge, from the game's verdicts: a perfect release
+// held d ms past full charge puts the start between d - window and d; a miss before every perfect one
+// puts it after the miss, a miss after them all puts the window's end before it. The middle of what is
+// left is the answer.
+// shortcut: in ms past full charge, the same at every attack speed; if verdicts disagree after the
+// attack speed changes, the start may scale with the attack time instead.
+class WindowCalibrator {
+public:
+    void Add(const Tracker::Release& r) {
+        if (!r.fromGame) return;
+        if (m_shots.size() >= 64) m_shots.erase(m_shots.begin());
+        m_shots.push_back({r.heldMs - r.attackMs, r.windowMs, r.perfect});
+    }
+    void Clear() { m_shots.clear(); }
+    int Shots() const { return static_cast<int>(m_shots.size()); }
+    bool Known() const {
+        return std::any_of(m_shots.begin(), m_shots.end(), [](const Shot& s) { return s.perfect; });
+    }
+    // The window's start after full charge, and (spread) how far either way it may still be.
+    float StartMs(float* spread = nullptr) const {
+        float lo = -1e9f, hi = 1e9f, firstPerfect = 1e9f, lastPerfect = -1e9f;
+        for (const Shot& s : m_shots)
+            if (s.perfect) {
+                lo = std::max(lo, s.past - s.window);
+                hi = std::min(hi, s.past);
+                firstPerfect = std::min(firstPerfect, s.past);
+                lastPerfect = std::max(lastPerfect, s.past);
+            }
+        if (lo > hi) std::swap(lo, hi);  // verdicts that disagree (frame timing): keep the range they span
+        for (const Shot& s : m_shots) {
+            if (s.perfect) continue;
+            if (s.past < firstPerfect) lo = std::max(lo, std::min(s.past, hi));
+            else if (s.past > lastPerfect) hi = std::max(lo, std::min(hi, s.past - s.window));
+        }
+        if (spread) *spread = (hi - lo) * 0.5f;
+        return (lo + hi) * 0.5f;
+    }
+
+private:
+    struct Shot {
+        float past;    // held past full charge
+        float window;  // the window's length then
+        bool perfect;
+    };
+    std::vector<Shot> m_shots;
+};
+
+// Learns which animation is Snipe's channel while the player casts it: armed from the Misc tab, it
+// watches for animations other than the one at arming that last 0.3 to 5 s with the player standing
+// still (Snipe is channelled standing; running is not), and keeps the likeliest: one the game flags
+// as using a skill, else one named for Snipe, else one of a usual hold (0.5 to 3 s).
+class AnimationLearner {
+public:
+    static constexpr double kArmedMs = 15000.0;
+
+    void Arm(double nowMs, int baseId) {
+        *this = {};
+        m_until = nowMs + kArmedMs;
+        m_base = baseId;
+    }
+    void Cancel() { m_until = 0.0; }
+    bool Armed(double nowMs) const { return nowMs < m_until; }
+    double LeftMs(double nowMs) const { return std::max(0.0, m_until - nowMs); }
+
+    // Once a frame while armed. Returns the animation learnt, once: at the end of the window, or as
+    // soon as a hold the game flagged as a skill ends; 0 otherwise.
+    int Update(double nowMs, int id, std::string_view name, bool usingAbility, float gx, float gy) {
+        if (m_until <= 0.0) return 0;
+        if (id != m_id) {
+            Close(nowMs);
+            m_id = id;
+            m_since = nowMs;
+            m_x = gx;
+            m_y = gy;
+            m_flagged = false;
+            m_named = IsSnipeChannel(id, name);
+            m_moved = false;
+        }
+        m_flagged |= usingAbility;
+        m_moved |= std::fabs(gx - m_x) > 1.f || std::fabs(gy - m_y) > 1.f;
+        if (m_bestScore >= 3 || nowMs >= m_until) {
+            const int learnt = m_best;
+            m_until = 0.0;
+            return learnt;
+        }
+        return 0;
+    }
+
+private:
+    void Close(double nowMs) {
+        const double held = nowMs - m_since;
+        if (m_id == 0 || m_id == m_base || m_moved || held < 300.0 || held > 5000.0) return;
+        const int score = (m_flagged ? 3 : 0) + (m_named ? 2 : 0) + (held >= 500.0 && held <= 3000.0 ? 1 : 0);
+        if (score > m_bestScore) {
+            m_bestScore = score;
+            m_best = m_id;
+        }
+    }
+
+    double m_until = 0.0;
+    int m_base = 0;
+    int m_id = 0;
+    double m_since = 0.0;
+    float m_x = 0.f, m_y = 0.f;
+    bool m_flagged = false, m_named = false, m_moved = false;
+    int m_best = 0, m_bestScore = 0;
+};
 
 // The settings preview's loop: a perfect, an early and a late shot, each charged and then its result
 // shown for resultMs. Returns the held time and, once released, the release and how long ago it was.

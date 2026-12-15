@@ -173,20 +173,21 @@ struct OtherTarget {
     std::string_view fragment;
     Reward reward;
     float extent;
+    bool wall = false;  // a gate or barrier across the ground, open only once the detonation breaks it
 };
 inline constexpr OtherTarget kOtherTargets[] = {
     {"ClamChest", kClam, 2.3f},
     {"SirenEgg", kSirenEgg, 17.3f},
     {"SubareaEntrance", kEntrance, 17.3f},
-    {"GateBlocker", kGate, 4.28f},
-    {"KaruiGateExplodable", kEntrance, 17.3f},
+    {"GateBlocker", kGate, 4.28f, true},
+    {"KaruiGateExplodable", kEntrance, 17.3f, true},
     {"BossCave", kEntrance, 17.3f},
-    {"Expedition2BlackKnightEntrance", kGate, 2.25f},
+    {"Expedition2BlackKnightEntrance", kGate, 2.25f, true},
     {"Objects/WispTrap_", kWispTrap, 3.25f},
     {"RhoaEncounterGate", kCagedRares, 2.25f},
     {"Logbook_Gully/Objects/BossEgg", kBossEgg, 17.3f},
     {"Objects/GoblinSwapDoodad", kGoblinHut, 15.f},
-    {"Objects/ArenaGate", kArenaGate, 2.25f},
+    {"Objects/ArenaGate", kArenaGate, 2.25f, true},
     {"Objects/AntSpawnerProxxy", kAntHill, 2.25f},
     {"Objects/ExpeditionMapChest", kFrozenChest, 2.25f},
     {"ExplodingFill_BoxxesofGold", kScenery, 2.25f},
@@ -194,15 +195,15 @@ inline constexpr OtherTarget kOtherTargets[] = {
     {"EncasedShrine", kScenery, 2.25f},
     {"Lighthouse_Destructable", kScenery, 2.25f},
     {"DevourerSegment", kScenery, 2.25f},
-    {"Objects/RootBlocker", kScenery, 2.25f},
+    {"Objects/RootBlocker", kScenery, 2.25f, true},
     {"ExpeditionUltimatiumRelic", kScenery, 2.25f},
     {"ShatterDoodadNoLoot", kScenery, 2.25f},  // by its model, see OtherTargetOf
 };
 // A zealot frozen in the dig: Metadata/Monsters/VaalMonsters/Zealots/VaalZealot<Type>Expedition.
 inline constexpr OtherTarget kFrozenZealot{"Zealots/VaalZealot", kFrozenMonster, 2.25f};
 // A no-loot shatter doodad is worth what its model hides: the Wastes cave wall, or a Karui fence gate.
-inline constexpr OtherTarget kWastesCaveWall{"wastescavewall", kCaveWall, 17.3f};
-inline constexpr OtherTarget kKaruiFenceGate{"karui_fence_gate", kEntrance, 2.25f};
+inline constexpr OtherTarget kWastesCaveWall{"wastescavewall", kCaveWall, 17.3f, true};
+inline constexpr OtherTarget kKaruiFenceGate{"karui_fence_gate", kEntrance, 2.25f, true};
 
 // model: the Animated path, needed only for a ShatterDoodadNoLoot (NeedsModel).
 inline const OtherTarget* OtherTargetOf(std::string_view path, std::string_view model) {

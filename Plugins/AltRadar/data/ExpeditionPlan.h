@@ -7,7 +7,8 @@
 // reach of the one before it measured along walkable ground; each blast uncovers what lies within
 // its radius, out to the thing's edge (PlanTarget::extent); an explodable prop a blast reaches goes off too and uncovers what lies within its own
 // radius, setting off the props there in turn; no blast, nor any prop it sets off, may reach a
-// remnant the player wants to avoid.
+// remnant the player wants to avoid; a gate or barrier only the detonation opens (PlanTarget::wall)
+// is shut to every walk, so the chain stays on the near side of it.
 //
 // The method is AltRadar's own. A greedy chain with goals builds the first answer: each step either
 // takes the spot whose blast uncovers the most value now, or, when a richer group lies out of reach,
@@ -62,6 +63,7 @@ struct PlanTarget {
     float extent = 2.25f;  // how far past a blast's radius it is still caught (Expedition.h ExtentOf)
     Monsters monsters;     // a monster marker's pack, worth more with runes in force
     std::vector<PlanChoice> choices;  // a Runeshape's rewards
+    bool wall = false;  // a gate or barrier only the detonation opens: no walk crosses it before then
 };
 
 struct PlanInput {
@@ -123,10 +125,10 @@ public:
     }
 
     // From several start cells at once (cost 0 each), out to the limit, over the whole grid: the
-    // distance to a goal from every cell, stopping early once `stop` says enough.
+    // distance to a goal's cells from every cell, stopping early once `stop` says enough.
     template <class Stop>
-    void BuildFromGoal(const Grid& g, Cell goal, uint32_t limit, Stop stop) {
-        from = goal;
+    void BuildFromGoal(const Grid& g, const std::vector<Cell>& goal, uint32_t limit, Stop stop) {
+        from = goal.empty() ? Cell{} : goal.front();
         ox = oy = 0;
         // The whole grid each time: clearing only what the last flood touched keeps repeated goal
         // floods from paying for the full grid every time.
@@ -138,8 +140,10 @@ public:
             cost.assign(static_cast<size_t>(w) * h, kUnreached);
         }
         touched.clear();
-        if (!g.Walkable(goal.x, goal.y)) return;
-        Flood(g, {goal}, limit, &stop);
+        std::vector<Cell> starts;
+        for (const Cell& c : goal)
+            if (g.Walkable(c.x, c.y)) starts.push_back(c);
+        if (!starts.empty()) Flood(g, std::move(starts), limit, &stop);
     }
 
     uint32_t At(int x, int y) const {
@@ -235,7 +239,7 @@ struct Link {
 
 class Search {
 public:
-    Search(const Grid& g, const PlanInput& in) : m_g(g), m_in(in) {
+    Search(const Grid& g, const PlanInput& in) : m_walled(Walled(g, in)), m_g(m_walled.cells.empty() ? g : m_walled), m_in(in) {
         m_blast = std::max(1.f, in.radius - 1.f);  // a cell inside the floor, against rounding
         // Placing a charge at the very limit can fall a cell short of the game's measure: keep a cell spare.
         m_reachCost = static_cast<uint32_t>(std::max(10.f, (in.reach - 1.f) * 10.f));
@@ -310,7 +314,9 @@ public:
                 plan.covered.push_back(m_in.targets[i].id);
         if (!m_ok) return plan;
 
-        std::vector<Link> best = Greedy({}, nullptr);
+        // The route being followed comes first, so only a strictly better one replaces it: something
+        // newly seen (a gate, a far marker) does not swap it for another of the same worth.
+        std::vector<Link> best = Greedy(m_in.hint.empty() ? std::vector<Link>{} : Valid(m_in.hint), nullptr);
         Score bestScore = Evaluate(best);
         auto consider = [&](std::vector<Link> chain) {
             const Score s = Evaluate(chain);
@@ -319,7 +325,7 @@ public:
                 bestScore = s;
             }
         };
-        if (!m_in.hint.empty()) consider(Greedy(Valid(m_in.hint), nullptr));
+        if (!m_in.hint.empty()) consider(Greedy({}, nullptr));
 
         Rng rng;
         // The path worker also serves the routes: a big Logbook stops here and carries on next time,
@@ -343,8 +349,14 @@ public:
             }
         }
 
+        // A charge at the end that uncovers nothing (a walk toward a goal the charges ran out before)
+        // is left unplaced.
         std::vector<float> gains;
         plan.value = Evaluate(best, &gains).value;
+        while (!best.empty() && gains.back() <= 1e-4f) {
+            best.pop_back();
+            plan.value = Evaluate(best, &gains).value;
+        }
         for (size_t i = 0; i < m_in.targets.size(); ++i)
             if (m_stepOf[i] >= 0 && !m_in.targets[i].choices.empty() && !m_in.targets[i].avoid)
                 plan.picks.emplace_back(m_in.targets[i].id, m_pick[i]);
@@ -499,6 +511,27 @@ private:
         return *m_nodes.emplace(key, std::move(node)).first->second;
     }
 
+    // The grid with every shut gate and barrier taken out of the walkable ground; empty when there are none.
+    // shortcut: each is a disc its blast extent across (its model's footprint is not read); a gate
+    // much wider than that could still be walked round, so read its bounds if a plan slips past one.
+    static Grid Walled(const Grid& g, const PlanInput& in) {
+        Grid out;
+        for (const auto& t : in.targets) {
+            if (!t.wall) continue;
+            if (out.cells.empty()) out = g;
+            const float r = std::max(2.25f, t.extent) + 1.f;
+            for (int y = t.cell.y - static_cast<int>(r); y <= t.cell.y + static_cast<int>(r); ++y)
+                for (int x = t.cell.x - static_cast<int>(r); x <= t.cell.x + static_cast<int>(r); ++x)
+                    if (out.Inside(x, y) && Within({x, y}, t.cell, r)) out.cells[static_cast<size_t>(y) * out.width + x] = 0;
+        }
+        return out;
+    }
+
+    // Charges after a bridge to walk the rest of the way, `walk` tenths of a cell along the ground.
+    int HopsFor(uint32_t walk) const {
+        return walk == 0 ? 0 : static_cast<int>((walk + m_reachCost - 1) / m_reachCost);
+    }
+
     // The longest start of a chain that still holds: each charge reachable from the one before, and safe.
     std::vector<Link> Valid(const std::vector<Cell>& chain) {
         std::vector<Link> out;
@@ -591,9 +624,10 @@ private:
         return s;
     }
 
-    // The reachable cell with the shortest walk to the goal; within a few cells of that, the one
-    // uncovering the most on the way. Remembered per head and goal: repairs ask again and again.
-    bool Bridge(Cell head, size_t goal, const std::vector<char>& taken, Cell& out) {
+    // The reachable cell with the shortest walk to where a charge would uncover the goal; within a
+    // few cells of that, the one uncovering the most on the way. walk: from there to that spot, in
+    // tenths of a cell. Remembered per head and goal: repairs ask again and again.
+    bool Bridge(Cell head, size_t goal, const std::vector<char>& taken, Cell& out, uint32_t& walk) {
         const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(head.x)) << 40)
                              ^ (static_cast<uint64_t>(static_cast<uint32_t>(head.y)) << 20) ^ (goal * 0x9E3779B1ull);
         std::vector<std::pair<Cell, uint32_t>>* closest = nullptr;
@@ -605,7 +639,14 @@ private:
             uint32_t first = ReachField::kUnreached;
             // As far as every charge could walk, so the answer holds however many are left.
             const uint32_t limit = static_cast<uint32_t>((static_cast<float>(m_left) * m_in.reach + m_in.radius) * 10.f);
-            m_toGoal.BuildFromGoal(m_g, m_in.targets[goal].cell, limit, [&](Cell c, uint32_t d) {
+            // Where a charge would uncover it, safely: over a thin wall too, never through a shut gate.
+            const PlanTarget& t = m_in.targets[goal];
+            const float r = m_blast + t.extent;
+            std::vector<Cell> spots;
+            for (int y = t.cell.y - static_cast<int>(r); y <= t.cell.y + static_cast<int>(r); ++y)
+                for (int x = t.cell.x - static_cast<int>(r); x <= t.cell.x + static_cast<int>(r); ++x)
+                    if (Within({x, y}, t.cell, r) && m_g.Walkable(x, y) && Safe({x, y})) spots.push_back({x, y});
+            m_toGoal.BuildFromGoal(m_g, spots, limit, [&](Cell c, uint32_t d) {
                 if (first != ReachField::kUnreached && d > first + 60) return true;
                 if (reach.At(c.x, c.y) == ReachField::kUnreached || !Safe(c)) return false;
                 if (first == ReachField::kUnreached) first = d;
@@ -616,11 +657,13 @@ private:
         }
         if (closest->empty()) return false;
         out = closest->front().first;
+        walk = closest->front().second;
         float most = Gain(out, taken, nullptr, nullptr);
         for (const auto& [c, d] : *closest)
             if (const float gain = Gain(c, taken, nullptr, nullptr); gain > most + 1e-3f) {
                 most = gain;
                 out = c;
+                walk = d;
             }
         return !(out == head);  // at the head: a dead end, the chain can get no nearer
     }
@@ -679,9 +722,10 @@ private:
             float rates[2] = {0.f, 0.f};
             for (size_t i = 0; i < m_in.targets.size(); ++i) {
                 if (taken[i] || dead[i] || coverable[i] || m_in.targets[i].value <= 0.f || m_in.targets[i].avoid) continue;
-                // Behind a wall it can be close and still need a hop: at least two charges.
+                // As the crow flies, for ranking; Bridge measures the walk and drops a goal the charges
+                // left cannot reach along the ground.
                 const float d = Dist(head, m_in.targets[i].cell);
-                const int hops = std::max(2, 1 + static_cast<int>(std::ceil((d - m_in.reach - m_blast) / std::max(1.f, m_in.reach - 1.f))));
+                const int hops = std::max(1, 1 + static_cast<int>(std::ceil((d - m_in.reach - m_blast) / std::max(1.f, m_in.reach - 1.f))));
                 if (hops > left) continue;
                 const float rate = Gain(m_in.targets[i].cell, taken, nullptr, nullptr) / static_cast<float>(hops);
                 if (rate > rates[0]) {
@@ -715,8 +759,11 @@ private:
             if (rng && options.size() > 1 && rng->Below(2)) pick = rng->Below(static_cast<uint32_t>(std::min<size_t>(3, options.size())));
             const Option o = options[pick];
             Cell at = o.at;
-            if (o.bridge && !Bridge(head, o.goal, taken, at)) {
-                dead[o.goal] = 1;  // walled off from the chain: drop it and think again
+            uint32_t walk = 0;
+            if (o.bridge && (!Bridge(head, o.goal, taken, at, walk) || 1 + HopsFor(walk) > left)) {
+                // Walled off from the chain, or further along the ground than the charges left can
+                // go: drop it, and the charges go to what they can still reach.
+                dead[o.goal] = 1;
                 continue;
             }
             Apply(at, taken);
@@ -727,6 +774,7 @@ private:
         return chain;
     }
 
+    Grid m_walled;  // before m_g, which may refer to it
     const Grid& m_g;
     const PlanInput& m_in;
     float m_blast = 1.f;

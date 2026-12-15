@@ -50,6 +50,7 @@ public:
         std::string model;  // a marker's model, once the game has streamed it in
         RadarExpedition::PropBlast blast;  // an explodable prop's own blast
         float extent = 2.25f;              // how far past a blast's radius it is caught
+        bool wall = false;                 // a gate or barrier the detonation opens (OtherTarget::wall)
         std::string name;    // a monolith's anchor rune
         std::string best;    // a monolith's best reward, "3x Divine Orb"
         float price = 0.f;   // that reward's price in chaos, 0 = unpriced
@@ -171,9 +172,9 @@ public:
         in.reach = phys.reach;
         in.radius = phys.radius;
         for (const auto& [id, t] : targets)
-            if (t.inEncounter && (t.value > 0.f || t.avoid || t.blast.sure > 0.f))
+            if (t.inEncounter && (t.value > 0.f || t.avoid || t.blast.sure > 0.f || t.wall))
                 in.targets.push_back({id, Cell(t.gx, t.gy), t.value, t.avoid, t.blast.sure, t.blast.most, t.extent, t.monsters,
-                                      t.choices});
+                                      t.choices, t.wall});
         const uint64_t hash = Fingerprint(in);
         plan = paths.LatestExpedition();
         planCurrent = plan && plan->inputHash == hash;
@@ -376,6 +377,7 @@ private:
                 const auto* o = RadarExpedition::OtherTargetOf(path, t.model);
                 t.reward = o->reward;
                 t.extent = o->extent;
+                t.wall = o->wall;
                 t.completed = e.MaxHP > 0 && e.CurrentHP <= 0;  // a frozen zealot already slain
             }
             if (kind == Kind::Remnant && t.model.empty() && e.Components.HasAnimated())
@@ -506,7 +508,7 @@ private:
         for (const auto& t : in.targets) {
             mix(t.id);
             mix(static_cast<uint64_t>(t.cell.x) << 32 | static_cast<uint32_t>(t.cell.y));
-            mix(static_cast<uint64_t>(std::lround(t.value * 10.f)) << 1 | (t.avoid ? 1u : 0u));
+            mix(static_cast<uint64_t>(std::lround(t.value * 10.f)) << 2 | (t.wall ? 2u : 0u) | (t.avoid ? 1u : 0u));
             mix(static_cast<uint64_t>(std::lround(t.sets * 10.f)) << 16 | static_cast<uint64_t>(std::lround(t.extent * 10.f)));
             mix(static_cast<uint64_t>(std::lround(t.monsters.Worth() * 10.f)));
             for (const auto& c : t.choices) {

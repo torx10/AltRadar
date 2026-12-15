@@ -38,13 +38,37 @@ public:
         int animationId = 0;
         std::string animationName;
         bool usingAbility = false;
+        int flags = 0;  // the game's raw action flags, for the readout and the recording
         bool channelling = false;
+        float startSpread = 0.f;  // how far the learnt window start may still be off, ms
     };
     Live live;
 
-    void Update(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const RadarData::RadarConfig& cfg,
+    // The game's verdicts on each release place the window (RadarSnipe::WindowCalibrator).
+    RadarSnipe::WindowCalibrator calibrator;
+    void ForgetWindow(RadarData::RadarConfig& cfg) {
+        calibrator.Clear();
+        cfg.SnipeBarCalibrated = false;
+        live.startSpread = 0.f;
+    }
+
+    // The Perfect window for a shot with this timing: learnt from the verdicts once there are some,
+    // else as set on the Misc tab.
+    static RadarSnipe::Zone ZoneFor(const RadarSnipe::Timing& t, const RadarData::RadarConfig& cfg) {
+        if (cfg.SnipeBarAutoPlace && cfg.SnipeBarCalibrated) {
+            const float start = t.attackMs + cfg.SnipeBarCalibratedMs + cfg.SnipeBarOffsetMs;
+            return {std::max(0.f, start), std::max(0.f, start + t.windowMs)};
+        }
+        return RadarSnipe::PerfectZone(t, static_cast<RadarSnipe::Placement>(cfg.SnipeBarPlacement), cfg.SnipeBarOffsetMs);
+    }
+
+    // Learning Snipe's animation (Misc tab): armed for a while, during which the player casts it.
+    RadarSnipe::AnimationLearner learner;
+    void ArmLearning() { learner.Arm(NowMs(), live.animationId); }
+
+    void Update(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, RadarData::RadarConfig& cfg,
                 const std::filesystem::path& pluginDir) {
-        const bool wanted = cfg.SnipeBar || cfg.SnipeBarRecord;
+        const bool wanted = cfg.SnipeBar || cfg.SnipeBarRecord || learner.Armed(NowMs());
         const uintptr_t actor = snap.Player.IsValid ? snap.Player.Components.Actor : 0;
         if (!ctx || !wanted || !actor) {
             live = {};
@@ -62,13 +86,34 @@ public:
         live.animationId = anim.Valid ? anim.AnimationId : 0;
         live.animationName = anim.Valid ? anim.AnimationName : std::string{};
         live.usingAbility = action.Valid && action.IsUsingAbility();
-        live.channelling = live.usingAbility && RadarSnipe::IsSnipeAnimation(live.animationId, live.animationName, cfg.SnipeBarAnimation);
+        live.flags = action.Valid ? action.Flags : 0;
+        const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
+        if (learner.Armed(nowMs))
+            if (const int learnt = learner.Update(nowMs, live.animationId, live.animationName, live.usingAbility,
+                                                  snap.Player.GridPositionX, snap.Player.GridPositionY))
+                cfg.SnipeBarLearnedAnimation = learnt;
+        live.channelling = RadarSnipe::IsSnipeChannel(live.animationId, live.animationName, cfg.SnipeBarLearnedAnimation);
         if (!live.skillFound) live.timing = RadarSnipe::TimingFrom({}, m_keys, cfg.SnipeBarManualAttackMs);
 
-        const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
-        const auto release = m_tracker.Update(nowMs, live.channelling, live.timing,
-                                              static_cast<RadarSnipe::Placement>(cfg.SnipeBarPlacement), cfg.SnipeBarOffsetMs);
-        Record(cfg, pluginDir, nowMs, release ? &*release : nullptr);
+        auto release = m_tracker.Update(nowMs, live.channelling, live.timing, ZoneFor(live.timing, cfg));
+        if (release) m_judgeUntilMs = nowMs + 300.0;  // the end animation may start a frame or two late
+        const RadarSnipe::Tracker::Release* judged = nullptr;
+        if (m_judgeUntilMs > 0.0) {
+            if (const int verdict = RadarSnipe::Verdict(live.animationId, live.animationName); verdict >= 0) {
+                judged = m_tracker.Judge(verdict == 1);
+                m_judgeUntilMs = 0.0;
+                if (judged) {
+                    calibrator.Add(*judged);
+                    if (calibrator.Known()) {
+                        cfg.SnipeBarCalibrated = true;
+                        cfg.SnipeBarCalibratedMs = calibrator.StartMs(&live.startSpread);
+                    }
+                }
+            } else if (nowMs > m_judgeUntilMs || live.channelling) {
+                m_judgeUntilMs = 0.0;  // dodged or cancelled: no verdict
+            }
+        }
+        Record(cfg, pluginDir, nowMs, release ? &*release : nullptr, judged);
     }
 
     // The bar on screen: while channelling, for a while after a release, and all the time while
@@ -146,7 +191,7 @@ private:
     View DemoView(double nowMs, const RadarData::RadarConfig& cfg) const {
         View v;
         v.timing = live.timing.attackMs > 0.f ? live.timing : RadarSnipe::TimingFrom({}, {}, cfg.SnipeBarManualAttackMs);
-        v.zone = RadarSnipe::PerfectZone(v.timing, static_cast<RadarSnipe::Placement>(cfg.SnipeBarPlacement), cfg.SnipeBarOffsetMs);
+        v.zone = ZoneFor(v.timing, cfg);
         const auto demo = RadarSnipe::DemoAt(nowMs, v.zone, cfg.Snipe.ResultMs);
         v.heldMs = demo.heldMs;
         v.result = demo.release;
@@ -165,7 +210,7 @@ private:
             c.w *= v.alpha * k;
             return ImGui::ColorConvertFloat4ToU32(c);
         };
-        const float rounding = h * 0.35f;
+        const float rounding = std::min(l.Rounding * scale, h * 0.5f);
         const bool inWindow = v.zone.Holds(v.heldMs);
         const bool late = v.heldMs > v.zone.endMs;
 
@@ -194,7 +239,8 @@ private:
             const auto& r = *v.result;
             if (r.perfect) std::snprintf(text, sizeof(text), "Perfect");
             else if (r.heldMs < r.zone.startMs) std::snprintf(text, sizeof(text), "Early %.0f ms", r.zone.startMs - r.heldMs);
-            else std::snprintf(text, sizeof(text), "Late %.0f ms", r.heldMs - r.zone.endMs);
+            else if (r.heldMs > r.zone.endMs) std::snprintf(text, sizeof(text), "Late %.0f ms", r.heldMs - r.zone.endMs);
+            else std::snprintf(text, sizeof(text), "Missed");  // the game said no where the bar said yes: it learns from it
             textColour = r.perfect ? l.WindowColor : l.LateColor;
         } else if (l.Text == 2 && v.charging) {
             if (inWindow) std::snprintf(text, sizeof(text), "Release");
@@ -279,7 +325,7 @@ private:
     // A row a frame while channelling and just after; a row for each release; the skill's stats when
     // they change. Enough to check where the window really is against the explosions seen in game.
     void Record(const RadarData::RadarConfig& cfg, const std::filesystem::path& pluginDir, double nowMs,
-                const RadarSnipe::Tracker::Release* release) {
+                const RadarSnipe::Tracker::Release* release, const RadarSnipe::Tracker::Release* judged) {
         if (!cfg.SnipeBarRecord) {
             CloseRecord();
             return;
@@ -290,27 +336,36 @@ private:
             std::filesystem::create_directories(m_recordPath.parent_path(), ec);
             m_record.open(m_recordPath, std::ios::app);
             if (!m_record) return;
-            m_record << "ms,event,usingAbility,animationId,animationName,heldMs,attackMs,windowMs,zoneStart,zoneEnd,attackFromGame,stats\n";
+            m_record << "ms,event,usingAbility,flags,animationId,animationName,channelling,heldMs,attackMs,windowMs,zoneStart,zoneEnd,attackFromGame,stats\n";
             m_recordedStats.clear();
         }
         if (m_record.tellp() > kRecordLimit) return;
-        const bool active = m_tracker.Channelling() || live.usingAbility || nowMs - m_lastActiveMs < 1000.0;
+        // Every frame while a skill is in use and a second after; otherwise whenever the animation or
+        // the action flags change, so a channel the bar does not recognise is still in the file.
+        const bool changed = live.animationId != m_recordedAnim || live.flags != m_recordedFlags;
+        m_recordedAnim = live.animationId;
+        m_recordedFlags = live.flags;
+        const bool active = changed || m_tracker.Channelling() || live.usingAbility || nowMs - m_lastActiveMs < 1000.0;
         if (m_tracker.Channelling() || live.usingAbility) m_lastActiveMs = nowMs;
         std::string stats;
         if (m_stats != m_recordedStats) {
             for (const auto& [k, v] : m_stats) stats += std::to_string(k) + "=" + std::to_string(v) + ";";
             m_recordedStats = m_stats;
         }
+        if (judged) release = judged;
         if (!active && !release && stats.empty()) return;
         const auto& t = live.timing;
         const auto& z = release ? release->zone : m_tracker.ShotZone();
         std::string name = live.animationName;
         std::replace(name.begin(), name.end(), ',', ' ');
         char row[256];
-        std::snprintf(row, sizeof(row), "%.1f,%s,%d,%d,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%d,", nowMs,
-                      release ? (release->perfect ? "release-in-window" : "release-outside") : "frame", live.usingAbility ? 1 : 0,
-                      live.animationId, name.c_str(), release ? release->heldMs : m_tracker.HeldMs(nowMs), t.attackMs, t.windowMs,
-                      z.startMs, z.endMs, t.attackFromGame ? 1 : 0);
+        std::snprintf(row, sizeof(row), "%.1f,%s,%d,0x%x,%d,%s,%d,%.1f,%.1f,%.1f,%.1f,%.1f,%d,", nowMs,
+                      judged ? (judged->perfect ? "game-perfect" : "game-not-perfect")
+                      : release ? (release->perfect ? "release-in-window" : "release-outside") : "frame",
+                      live.usingAbility ? 1 : 0,
+                      static_cast<unsigned>(live.flags), live.animationId, name.c_str(), live.channelling ? 1 : 0,
+                      release ? release->heldMs : m_tracker.HeldMs(nowMs), t.attackMs, t.windowMs, z.startMs, z.endMs,
+                      t.attackFromGame ? 1 : 0);
         m_record << row << stats << '\n';
         if (release) m_record.flush();
     }
@@ -326,6 +381,8 @@ private:
     std::ofstream m_record;
     std::filesystem::path m_recordPath;
     double m_lastActiveMs = 0.0;
+    int m_recordedAnim = -1, m_recordedFlags = -1;
+    double m_judgeUntilMs = 0.0;  // waiting for the game's verdict on the last release until then
 };
 
 }  // namespace RadarRender

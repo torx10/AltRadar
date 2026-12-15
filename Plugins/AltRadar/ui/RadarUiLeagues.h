@@ -58,8 +58,10 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
          "before it, laid where the blasts uncover the most value (markers by type, Runeshape monoliths by each\n"
          "reward's price, rune weight and monster waves). A rune in a monolith's propagating slot goes on to every\n"
          "monster the same charge or a later one uncovers, so the plan takes such a monolith early and picks the\n"
-         "reward that pays most over the whole chain. It is planned again whenever a charge goes down, and stops\n"
-         "once the detonator is pressed. Reach and blast radius follow the map's Expedition modifiers.", [&] {
+         "reward that pays most over the whole chain. Gates and barriers that only the detonation opens are walls\n"
+         "to the plan: the chain stays on your side of them, and takes what its blasts reach from there.\n"
+         "It is planned again whenever a charge goes down, and stops once the detonator is pressed. Reach and\n"
+         "blast radius follow the map's Expedition modifiers.", [&] {
         Check("Plan the explosives", "expPlanner", &cfg.ExpeditionPlanner);
         ImGui::BeginDisabled(!cfg.ExpeditionPlanner);
         Check("Info window", "expInfo", &cfg.ExpeditionInfo, "Charges, reach, blast radius and the plan's value.");

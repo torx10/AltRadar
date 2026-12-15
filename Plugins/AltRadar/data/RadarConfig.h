@@ -162,7 +162,10 @@ struct RadarConfig {
     int   SnipeBarPlacement = 0;        // RadarSnipe::Placement
     float SnipeBarOffsetMs = 0.f;       // moves the window, to match what the game does
     float SnipeBarManualAttackMs = 1000.f;  // used when the game gives no attack time
-    int   SnipeBarAnimation = 69;       // the channel's animation id (RadarSnipe::kSnipeAnimation)
+    int   SnipeBarLearnedAnimation = 0;  // Snipe's channel animation as learnt on the Misc tab; 0 = not learnt
+    bool  SnipeBarAutoPlace = true;     // place the window from the game's verdicts on each release
+    bool  SnipeBarCalibrated = false;   // and they have placed it:
+    float SnipeBarCalibratedMs = 0.f;   // its start, ms after full charge
     // How the bar looks and where it shows; the Misc tab's "Reset look" puts back these defaults.
     struct SnipeLook {
         int    Anchor = 1;                 // 0 above your character, 1 fixed on screen
@@ -170,6 +173,7 @@ struct RadarConfig {
         float  X = 0.5f, Y = 0.62f;        // fixed: the bar's centre, as a share of the screen
         float  Above = 140.f;              // above your character: px over your feet, before scaling
         float  Width = 220.f, Height = 10.f;
+        float  Rounding = 3.5f;            // corner radius, px before scaling
         float  Scale = 1.f;
         bool   ScaleWithResolution = true;  // sizes are for 1080p
         bool   Frame = true;
@@ -361,7 +365,10 @@ struct RadarConfig {
         SnipeBarPlacement = std::clamp(j.value("SnipeBarPlacement", SnipeBarPlacement), 0, 1);
         SnipeBarOffsetMs = std::clamp(j.value("SnipeBarOffsetMs", SnipeBarOffsetMs), -400.f, 400.f);
         SnipeBarManualAttackMs = std::clamp(j.value("SnipeBarManualAttackMs", SnipeBarManualAttackMs), 200.f, 4000.f);
-        SnipeBarAnimation = j.value("SnipeBarAnimation", SnipeBarAnimation);
+        SnipeBarLearnedAnimation = std::max(0, j.value("SnipeBarLearnedAnimation", SnipeBarLearnedAnimation));
+        SnipeBarAutoPlace = j.value("SnipeBarAutoPlace", SnipeBarAutoPlace);
+        SnipeBarCalibrated = j.value("SnipeBarCalibrated", SnipeBarCalibrated);
+        SnipeBarCalibratedMs = std::clamp(j.value("SnipeBarCalibratedMs", SnipeBarCalibratedMs), -2000.f, 2000.f);
         {
             auto& l = Snipe;
             l.Anchor = std::clamp(j.value("SnipeBarAnchor", l.Anchor), 0, 1);
@@ -371,6 +378,7 @@ struct RadarConfig {
             l.Above = std::clamp(j.value("SnipeBarAbove", l.Above), -200.f, 600.f);
             l.Width = std::clamp(j.value("SnipeBarWidth", l.Width), 60.f, 800.f);
             l.Height = std::clamp(j.value("SnipeBarHeight", l.Height), 3.f, 48.f);
+            l.Rounding = std::clamp(j.value("SnipeBarRounding", l.Rounding), 0.f, 24.f);
             l.Scale = std::clamp(j.value("SnipeBarScale", l.Scale), 0.5f, 3.f);
             l.ScaleWithResolution = j.value("SnipeBarScaleWithResolution", l.ScaleWithResolution);
             l.Frame = j.value("SnipeBarFrame", l.Frame);
@@ -533,7 +541,10 @@ struct RadarConfig {
         j["SnipeBarPlacement"] = SnipeBarPlacement;
         j["SnipeBarOffsetMs"] = SnipeBarOffsetMs;
         j["SnipeBarManualAttackMs"] = SnipeBarManualAttackMs;
-        j["SnipeBarAnimation"] = SnipeBarAnimation;
+        j["SnipeBarLearnedAnimation"] = SnipeBarLearnedAnimation;
+        j["SnipeBarAutoPlace"] = SnipeBarAutoPlace;
+        j["SnipeBarCalibrated"] = SnipeBarCalibrated;
+        j["SnipeBarCalibratedMs"] = SnipeBarCalibratedMs;
         {
             const auto& l = Snipe;
             const auto colour = [](const ImVec4& c) { return nlohmann::json::array({c.x, c.y, c.z, c.w}); };
@@ -544,6 +555,7 @@ struct RadarConfig {
             j["SnipeBarAbove"] = l.Above;
             j["SnipeBarWidth"] = l.Width;
             j["SnipeBarHeight"] = l.Height;
+            j["SnipeBarRounding"] = l.Rounding;
             j["SnipeBarScale"] = l.Scale;
             j["SnipeBarScaleWithResolution"] = l.ScaleWithResolution;
             j["SnipeBarFrame"] = l.Frame;
