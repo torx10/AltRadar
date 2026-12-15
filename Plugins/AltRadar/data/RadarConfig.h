@@ -166,6 +166,7 @@ struct RadarConfig {
     bool  SnipeBarAutoPlace = true;     // place the window from the game's verdicts on each release
     bool  SnipeBarCalibrated = false;   // and they have placed it:
     float SnipeBarCalibratedMs = 0.f;   // its start, ms after full charge
+    std::string SnipeBarMemorySpeed;    // the attack speed's place in memory, once found (RadarSnipe::Encode); empty = none
     // How the bar looks and where it shows; the Misc tab's "Reset look" puts back these defaults.
     struct SnipeLook {
         int    Anchor = 1;                 // 0 above your character, 1 fixed on screen
@@ -193,6 +194,7 @@ struct RadarConfig {
     };
     SnipeLook Snipe;
     bool  SnipeBarRecord = false;       // logs/snipe_timing.csv, for checking the timing; not saved
+    bool  SnipeBarFindMemory = false;   // logs/snipe_memory.txt (data/SnipeMemoryFinder.h); not saved
     bool  ShowImportantPOI = true;
     bool  DrawPoiIcons = false;
     bool  EnablePOIBackground = true;
@@ -369,6 +371,8 @@ struct RadarConfig {
         SnipeBarAutoPlace = j.value("SnipeBarAutoPlace", SnipeBarAutoPlace);
         SnipeBarCalibrated = j.value("SnipeBarCalibrated", SnipeBarCalibrated);
         SnipeBarCalibratedMs = std::clamp(j.value("SnipeBarCalibratedMs", SnipeBarCalibratedMs), -2000.f, 2000.f);
+        if (j.contains("SnipeBarMemorySpeed") && j["SnipeBarMemorySpeed"].is_string())
+            SnipeBarMemorySpeed = j["SnipeBarMemorySpeed"].get<std::string>();
         {
             auto& l = Snipe;
             l.Anchor = std::clamp(j.value("SnipeBarAnchor", l.Anchor), 0, 1);
@@ -545,6 +549,7 @@ struct RadarConfig {
         j["SnipeBarAutoPlace"] = SnipeBarAutoPlace;
         j["SnipeBarCalibrated"] = SnipeBarCalibrated;
         j["SnipeBarCalibratedMs"] = SnipeBarCalibratedMs;
+        j["SnipeBarMemorySpeed"] = SnipeBarMemorySpeed;
         {
             const auto& l = Snipe;
             const auto colour = [](const ImVec4& c) { return nlohmann::json::array({c.x, c.y, c.z, c.w}); };

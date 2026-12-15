@@ -48,6 +48,7 @@
 #include "data/Expedition.h"
 #include "data/ExpeditionMemory.h"
 #include "data/ExpeditionPlan.h"
+#include "data/SnipeMemoryFinder.h"
 #include "data/SnipeTiming.h"
 
 #include <cassert>
@@ -607,6 +608,144 @@ static void TestSnipeTiming() {
     assert(cal.Known() && close(cal.StartMs(&spread), -85.f) && close(spread, 85.f));
     cal.Clear();
     assert(!cal.Known() && cal.Shots() == 0);
+}
+
+// The Snipe memory finder: values in step with the attack time across shots, and the one adopted.
+static void TestSnipeMemoryFinder() {
+    using namespace RadarSnipe;
+    const auto close = [](double a, double b, double tol = 0.01) { return std::fabs(a - b) <= tol * std::fabs(b); };
+    // A fake process: two blocks, the root pointing to the child at +0x10.
+    constexpr uintptr_t kRoot = 0x100000, kChild = 0x200000;
+    std::vector<uint8_t> root(0x100), child(0x80);
+    const ReadMemory read = [&](uintptr_t a, void* out, size_t n) {
+        const auto from = [&](uintptr_t base, const std::vector<uint8_t>& b) {
+            if (a < base || a + n > base + b.size()) return false;
+            std::memcpy(out, b.data() + (a - base), n);
+            return true;
+        };
+        return from(kRoot, root) || from(kChild, child);
+    };
+    uint32_t seed = 12345;
+    const auto noise = [&] { return seed = seed * 1664525u + 1013904223u; };
+    // One shot at this attack time: noise everywhere, a constant, the child pointer, a float 1000/A in the
+    // child at +0x20 (speed-like) and an int32 A in the root at +0x40 (time-like).
+    const auto shot = [&](float attackMs) {
+        for (size_t i = 0; i < root.size(); i += 4) {
+            const uint32_t n = noise();
+            std::memcpy(root.data() + i, &n, 4);
+        }
+        for (size_t i = 0; i < child.size(); i += 4) {
+            const uint32_t n = noise();
+            std::memcpy(child.data() + i, &n, 4);
+        }
+        // Noise must not pass for pointers (the fake has only one child).
+        for (size_t i = 0; i < root.size(); i += 8) root[i] |= 1;
+        const uint64_t p = kChild;
+        std::memcpy(root.data() + 0x10, &p, 8);
+        const int32_t constant = 777, timeLike = static_cast<int32_t>(attackMs);
+        std::memcpy(root.data() + 0x30, &constant, 4);
+        std::memcpy(root.data() + 0x40, &timeLike, 4);
+        const float speed = 1000.f / attackMs;
+        std::memcpy(child.data() + 0x20, &speed, 4);
+        MemSample s;
+        s.attackMs = attackMs;
+        SnapshotTree(read, "actor", kRoot, root.size(), child.size(), 8, s.blocks);
+        return s;
+    };
+
+    // The snapshot: the root, then what its one pointer points to.
+    {
+        const auto s = shot(1000.f);
+        assert(s.blocks.size() == 2 && s.blocks[0].path == "actor" && s.blocks[1].path == "actor[0x10]");
+        assert(s.blocks[0].bytes.size() == 0x100 && s.blocks[1].bytes.size() == 0x80);
+        std::vector<MemBlock> none;
+        SnapshotTree(read, "actor", 0x999000, 0x100, 0x80, 8, none);  // unreadable root: nothing
+        SnapshotTree(nullptr, "actor", kRoot, 0x100, 0x80, 8, none);
+        assert(none.empty());
+        std::vector<MemBlock> capped;
+        SnapshotTree(read, "actor", kRoot, 0x100, 0x80, 0, capped);  // no children wanted
+        assert(capped.size() == 1);
+    }
+
+    std::vector<MemSample> samples;
+    for (float ms : {1000.f, 1000.f}) samples.push_back(shot(ms));
+    assert(FindSpeed(samples).empty());  // two shots: too few
+    samples.push_back(shot(1040.f));
+    assert(FindSpeed(samples).empty());  // three, but 4% apart: too close to tell
+    samples.push_back(shot(800.f));
+    auto hits = FindSpeed(samples);
+    const auto find = [&](const std::string& path, uint32_t off) {
+        return std::find_if(hits.begin(), hits.end(), [&](const MemHit& h) { return h.path == path && h.offset == off; });
+    };
+    const auto speedHit = find("actor[0x10]", 0x20), timeHit = find("actor", 0x40);
+    assert(speedHit != hits.end() && speedHit->isFloat && speedHit->speedLike);
+    assert(timeHit != hits.end() && !timeHit->isFloat && !timeHit->speedLike);
+    assert(find("actor", 0x30) == hits.end());  // constant
+    assert(hits.size() <= 4);                   // noise does not keep in step
+    assert(SpeedReport(samples, hits).find("actor[0x10] +0x20 float speed-like") != std::string::npos);
+
+    // Adopting: four shots are too few; five at one speed and one at another cover one speed.
+    assert(!Adoptable(samples, hits));
+    std::vector<MemSample> lopsided;
+    for (float ms : {1000.f, 1000.f, 1000.f, 1000.f, 800.f}) lopsided.push_back(shot(ms));
+    assert(SpeedsCovered(lopsided) == 1 && !Adoptable(lopsided, FindSpeed(lopsided)));
+    samples.push_back(shot(800.f));  // 1000 x2, 1040, 800 x2: two speeds, five shots
+    assert(SpeedsCovered(samples) == 2);
+    hits = FindSpeed(samples);
+    const auto adopted = Adoptable(samples, hits);
+    // Both fit exactly; the one read without a pointer wins: the int32 attack time, ms = value x 1.
+    assert(adopted && adopted->path == "actor" && adopted->offset == 0x40 && !adopted->isFloat && !adopted->speedLike);
+    assert(close(adopted->k, 1.0) && close(adopted->AttackMs(900.0), 900.0));
+
+    // The speed-like one through its pointer: ms = 1000 / value.
+    MemSpeedSource viaPointer{"actor[0x10]", 0x20, true, true, RatioOf(*find("actor[0x10]", 0x20), samples)};
+    assert(close(viaPointer.k, 1000.0));
+    shot(1250.f);  // the live process now attacks slower
+    const auto v = ReadValue(read, viaPointer, kRoot);
+    assert(v && close(viaPointer.AttackMs(*v), 1250.0));
+    assert(!ReadValue(read, viaPointer, 0x999000) && !ReadValue(read, viaPointer, 0));
+    const auto direct = ReadValue(read, *adopted, kRoot);
+    assert(direct && close(adopted->AttackMs(*direct), 1250.0));
+    assert(viaPointer.AttackMs(0.0) == 0.f && adopted->AttackMs(5.0) == 0.f);  // 5 ms is no attack time
+
+    // Kept in the config as text.
+    const std::string text = Encode(viaPointer);
+    assert(text.rfind("actor[0x10] +0x20 float speed k=", 0) == 0);
+    const auto back = Decode(text);
+    assert(back && back->path == "actor[0x10]" && back->offset == 0x20 && back->isFloat && back->speedLike && close(back->k, viaPointer.k));
+    assert(!Decode("") && !Decode("nonsense") && !Decode("elsewhere +0x20 float speed k=1000") && !Decode("actor +0x20 float speed k=-1"));
+    assert(!Decode("actor[0x10 +0x20 float speed k=1000") && !Decode("actor +0x20 double speed k=1000"));
+    std::string rootName;
+    int64_t childOff = 0;
+    assert(SplitPath("skill-off-bar[0x1a8]", rootName, childOff) && rootName == "skill-off-bar" && childOff == 0x1a8);
+    assert(SplitPath("stats", rootName, childOff) && childOff == -1 && !SplitPath("actor[12]", rootName, childOff));
+
+    // The per-shot check: three misses in six drop it.
+    MemorySpeedWatch watch;
+    assert(watch.Verify(1000.f, 1000.f) == MemorySpeedWatch::Check::None);  // nothing adopted
+    watch.Adopt(viaPointer, true);
+    assert(watch.Source() && watch.Verified());
+    assert(watch.Verify(1000.f, 1050.f) == MemorySpeedWatch::Check::Hit);   // 5% off: in step
+    assert(watch.Verify(1000.f, 800.f) == MemorySpeedWatch::Check::Miss);   // 25% off
+    assert(watch.Verify(1000.f, 700.f) == MemorySpeedWatch::Check::Miss);
+    assert(watch.Verify(1000.f, 1000.f) == MemorySpeedWatch::Check::Hit && watch.Source());
+    assert(watch.Verify(1000.f, 1300.f) == MemorySpeedWatch::Check::Dropped && !watch.Source());
+    // Six hits push old misses out of the six.
+    watch.Adopt(viaPointer, true);
+    watch.Verify(1000.f, 500.f);
+    watch.Verify(1000.f, 500.f);
+    for (int i = 0; i < 6; ++i) assert(watch.Verify(1000.f, 1000.f) == MemorySpeedWatch::Check::Hit);
+    assert(watch.Verify(1000.f, 500.f) == MemorySpeedWatch::Check::Miss && watch.Source());
+    // One remembered from an earlier session goes at two misses, unless three hits come first.
+    watch.Adopt(viaPointer, false);
+    assert(!watch.Verified() && watch.Verify(1000.f, 500.f) == MemorySpeedWatch::Check::Miss);
+    assert(watch.Verify(1000.f, 500.f) == MemorySpeedWatch::Check::Dropped);
+    watch.Adopt(viaPointer, false);
+    for (int i = 0; i < 3; ++i) watch.Verify(1000.f, 1000.f);
+    assert(watch.Verified() && watch.Verify(1000.f, 500.f) == MemorySpeedWatch::Check::Miss);
+    assert(watch.Verify(1000.f, 500.f) == MemorySpeedWatch::Check::Miss && watch.Source());
+    assert(std::string(SourceName(AttackSource::Memory)) == "memory");
+    assert(AttackSource::Memory > AttackSource::Measured && AttackSource::Memory < AttackSource::Game);
 }
 
 static void TestExpeditionMemory() {
@@ -3886,6 +4025,7 @@ int main() {
     TestExpeditionData();
     TestExpeditionMemory();
     TestSnipeTiming();
+    TestSnipeMemoryFinder();
     TestExpeditionPlan();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");

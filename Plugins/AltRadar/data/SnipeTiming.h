@@ -40,8 +40,9 @@ struct StatKeys {
     int windowPct = 0;         // perfect_timing_window_ms_+%
 };
 
-// Where the attack time came from, best first.
-enum class AttackSource { Hand, GameEarlier, Measured, Game };
+// Where the attack time came from, worst first. Memory: a value adopted by the memory finder
+// (SnipeMemoryFinder.h), read as each channel starts.
+enum class AttackSource { Hand, GameEarlier, Measured, Memory, Game };
 
 struct Timing {
     float attackMs = 0.f;          // to the perfect release
@@ -54,6 +55,7 @@ struct Timing {
 inline const char* SourceName(AttackSource s) {
     switch (s) {
         case AttackSource::Game: return "game";
+        case AttackSource::Memory: return "memory";
         case AttackSource::Measured: return "measured";
         case AttackSource::GameEarlier: return "game, earlier";
         default: return "by hand";
@@ -79,7 +81,9 @@ public:
         if (!ranItsCourse || d < 100.f || d > 6000.f) return;
         if (m_last.size() >= 3) m_last.erase(m_last.begin());
         m_last.push_back(d);
+        ++m_count;
     }
+    int Count() const { return m_count; }  // end animations measured so far
     void LearnShare(float gameAttackMs) {
         if (!m_last.empty() && gameAttackMs > 0.f) m_share = std::clamp(Median() / gameAttackMs, 0.2f, 4.f);
     }
@@ -98,6 +102,7 @@ private:
     double m_startMs = -1.0;
     std::vector<float> m_last;
     float m_share = kShare;
+    int m_count = 0;
 };
 
 // From the skill's evaluated stats (key, value), with the attack time set by hand when the game

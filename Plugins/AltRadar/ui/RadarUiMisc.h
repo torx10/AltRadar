@@ -121,7 +121,7 @@ inline void DrawSnipeTiming(RadarData::RadarConfig& cfg, RadarRender::SnipeBar& 
 
     Heading(ICON_FA_STOPWATCH, "Live");
     const auto& live = bar.live;
-    if (!cfg.SnipeBar && !cfg.SnipeBarRecord) {
+    if (!cfg.SnipeBar && !cfg.SnipeBarRecord && !cfg.SnipeBarFindMemory) {
         ImGui::TextDisabled("Turn the bar on to read Snipe.");
     } else {
         const auto& t = live.timing;
@@ -130,6 +130,7 @@ inline void DrawSnipeTiming(RadarData::RadarConfig& cfg, RadarRender::SnipeBar& 
         else ImGui::Text("Attack time %.0f ms (%s), window %.0f ms (%s)", t.attackMs, RadarSnipe::SourceName(t.source),
                          t.windowMs, t.windowFromGame ? "game" : "base");
         Tip("game: the game's attack speed for Snipe, now (it works it out for the skill whose stats it shows).\n"
+            "memory: the attack speed's place in memory, found below, read as each channel starts.\n"
             "measured: from how long Snipe's end animation lasted after your last shot, so it follows your\n"
             "attack speed one shot late. game, earlier: the game's last figure. by hand: the slider above,\n"
             "until the first shot or the game gives one.");
@@ -158,6 +159,31 @@ inline void DrawSnipeTiming(RadarData::RadarConfig& cfg, RadarRender::SnipeBar& 
     Check("Record to logs/snipe_timing.csv", "snipeRecord", &cfg.SnipeBarRecord,
           "Writes what the bar reads each frame while you channel, each release and the game's verdict on it,\n"
           "and every change of animation. For checking the bar against the game. Not kept between sessions.");
+    Check("Find the attack speed in memory (debug)", "snipeFindMemory", &cfg.SnipeBarFindMemory,
+          "To make the bar follow attack speed the moment it changes: tick this, then fire Snipe a few times\n"
+          "(standing still, letting each shot finish) at different attack speeds: plain, then with a speed\n"
+          "flask, charges or a buff, then plain again. The bar notes your character's memory as each channel\n"
+          "starts and lists the values that move in step with the attack speed in logs/snipe_memory.txt.\n"
+          "Once one has kept in step over 5 shots at two speeds, the bar uses it (the attack time above\n"
+          "says memory) and remembers it; you can untick this then. If it never does, send that file.\n"
+          "Not kept between sessions.");
+    if (cfg.SnipeBarFindMemory) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%d shots, %d values found", static_cast<int>(bar.memSamples.size()), static_cast<int>(bar.memHits.size()));
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Clear##snipeMemClear")) {
+            bar.memSamples.clear();
+            bar.memHits.clear();
+        }
+    }
+    if (const auto* src = bar.memWatch.Source()) {
+        ImGui::TextDisabled("Attack speed from memory: %s, %d shots in step, %d off%s", src->path.c_str(), bar.memWatch.Hits(),
+                            bar.memWatch.Misses(), bar.memWatch.Verified() ? "" : " (checking on the first shots)");
+        Tip("Read as each channel starts. Each shot is checked against its end animation; three shots more\n"
+            "than 10% off in the last six (two, for one remembered from an earlier session) and it is dropped.");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Forget##snipeMemForget")) bar.ForgetMemorySpeed(cfg);
+    }
 }
 
 // The bar as the game draws it, charging and releasing in a loop, on a dark strip.

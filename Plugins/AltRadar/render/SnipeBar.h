@@ -3,10 +3,12 @@
 // The Snipe timing bar (Misc tab): while the player channels Snipe, a bar fills towards the Perfect
 // Timing window, which moves with the attack speed the game evaluates for the skill
 // (data/SnipeTiming.h). Two host reads a frame (the player's animation and action); the skill and
-// its stats every 250 ms. Optionally records what it reads to logs/snipe_timing.csv.
+// its stats every 250 ms, with the attack speed's place in memory once found (data/SnipeMemoryFinder.h),
+// which is read again as each channel starts. Optionally records what it reads to logs/snipe_timing.csv.
 
 #include "data/RadarConfig.h"
 #include "data/RadarTypes.h"
+#include "data/SnipeMemoryFinder.h"
 #include "data/SnipeTiming.h"
 #include "plugin_sdk/PluginSDK.h"
 
@@ -44,6 +46,20 @@ public:
     };
     Live live;
 
+    // The memory finder's kept shots and what it found (Misc tab, logs/snipe_memory.txt).
+    std::vector<RadarSnipe::MemSample> memSamples;
+    std::vector<RadarSnipe::MemHit> memHits;
+    // The value adopted from them, read as each channel starts and checked against each shot.
+    RadarSnipe::MemorySpeedWatch memWatch;
+    void ForgetMemorySpeed(RadarData::RadarConfig& cfg) {
+        memWatch.Drop();
+        cfg.SnipeBarMemorySpeed.clear();
+        memSamples.clear();
+        memHits.clear();
+        m_memMs = m_shotMemMs = 0.f;
+        m_skillsAt = {};  // the next frame picks the attack time again
+    }
+
     // The game's verdicts on each release place the window (RadarSnipe::WindowCalibrator).
     RadarSnipe::WindowCalibrator calibrator;
     void ForgetWindow(RadarData::RadarConfig& cfg) {
@@ -68,7 +84,7 @@ public:
 
     void Update(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, RadarData::RadarConfig& cfg,
                 const std::filesystem::path& pluginDir) {
-        const bool wanted = cfg.SnipeBar || cfg.SnipeBarRecord || learner.Armed(NowMs());
+        const bool wanted = cfg.SnipeBar || cfg.SnipeBarRecord || cfg.SnipeBarFindMemory || learner.Armed(NowMs());
         const uintptr_t actor = snap.Player.IsValid ? snap.Player.Components.Actor : 0;
         if (!ctx || !wanted || !actor) {
             live = {};
@@ -79,7 +95,7 @@ public:
         const auto now = Clock::now();
         if (now - m_skillsAt >= std::chrono::milliseconds(250)) {
             m_skillsAt = now;
-            ReadSkill(ctx, actor, cfg);
+            ReadSkill(ctx, snap, actor, cfg);
         }
         const auto anim = ctx->Components.ReadActor(actor);
         const auto action = ctx->Components.ReadActorAction(actor);
@@ -104,6 +120,8 @@ public:
                                                   snap.Player.GridPositionX, snap.Player.GridPositionY))
                 cfg.SnipeBarLearnedAnimation = learnt;
         live.channelling = RadarSnipe::IsSnipeChannel(live.animationId, live.animationName, cfg.SnipeBarLearnedAnimation);
+        WatchMemory(ctx, snap, actor, cfg);
+        FindMemory(ctx, snap, actor, cfg, pluginDir);
 
         auto release = m_tracker.Update(nowMs, live.channelling, live.timing, ZoneFor(live.timing, cfg));
         if (release) m_judgeUntilMs = nowMs + 300.0;  // the end animation may start a frame or two late
@@ -303,7 +321,7 @@ private:
     }
     static constexpr std::streamoff kRecordLimit = 4 << 20;  // a few minutes of channelling is plenty
 
-    void ReadSkill(PluginSDK::Context* ctx, uintptr_t actor, const RadarData::RadarConfig& cfg) {
+    void ReadSkill(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, uintptr_t actor, const RadarData::RadarConfig& cfg) {
         if (!m_keys.attacksPerSecond) {
             m_keys.attacksPerSecond = RadarData::StatKeyOf("hundred_times_attacks_per_second");
             m_keys.windowMs = RadarData::StatKeyOf("virtual_perfect_strike_timing_window_ms");
@@ -315,11 +333,13 @@ private:
         live.skillFound = false;
         // The skill's address is only good this frame: its stats are read straight after.
         bool onBar = false;
+        uintptr_t skill = 0;
         for (const auto& s : ctx->Components.EnumerateActiveSkills(actor)) {
             // The one on the skill bar wins over a copy elsewhere (a weapon swap's).
             if (!IsSnipe(s.Name) || (live.skillFound && (onBar || !s.IsOnSkillBar))) continue;
             live.skillFound = true;
             onBar = s.IsOnSkillBar;
+            skill = s.SkillDetailsAddr;
             m_stats.clear();
             m_sets.clear();
             for (const auto& st : ctx->Components.EnumerateSkillStats(s.SkillDetailsAddr)) {
@@ -327,11 +347,15 @@ private:
                 m_sets.push_back(st.SetIndex);
             }
         }
+        m_memMs = MemoryMs(ctx, snap, actor, skill);
         live.timing = RadarSnipe::TimingFrom(m_stats, m_keys, cfg.SnipeBarManualAttackMs);
         auto& t = live.timing;
         if (t.attackFromGame) {
             m_lastGameMs = t.attackMs;
             if (m_endMeasured) m_endClock.LearnShare(t.attackMs);  // one fresh measure against one fresh value
+        } else if (m_memMs > 0.f) {
+            t.attackMs = m_memMs;
+            t.source = RadarSnipe::AttackSource::Memory;
         } else if (m_endClock.Known()) {
             t.attackMs = m_endClock.AttackMs();
             t.source = RadarSnipe::AttackSource::Measured;
@@ -340,6 +364,65 @@ private:
             t.source = RadarSnipe::AttackSource::GameEarlier;
         }
         m_endMeasured = false;
+    }
+
+    // The adopted memory value as an attack time, read now from its root; 0 if none or unreadable.
+    // One or two guarded reads.
+    float MemoryMs(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, uintptr_t actor, uintptr_t skill) const {
+        const auto* src = memWatch.Source();
+        if (!src || !ctx) return 0.f;
+        std::string root;
+        int64_t child = -1;
+        if (!RadarSnipe::SplitPath(src->path, root, child)) return 0.f;
+        // shortcut: "skill-off-bar" reads the Snipe the bar uses (the one on the skill bar if there is one);
+        // upgrade if a build with two Snipes ever adopts the off-bar one.
+        const uintptr_t base = root == "actor" ? actor : root == "stats" ? snap.Player.Components.Stats : skill;
+        const RadarSnipe::ReadMemory read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+        const auto v = RadarSnipe::ReadValue(read, *src, base);
+        return v ? src->AttackMs(*v) : 0.f;
+    }
+
+    uintptr_t SnipeSkill(PluginSDK::Context* ctx, uintptr_t actor) const {
+        uintptr_t found = 0;
+        for (const auto& s : ctx->Components.EnumerateActiveSkills(actor))
+            if (IsSnipe(s.Name)) {
+                found = s.SkillDetailsAddr;
+                if (s.IsOnSkillBar) break;
+            }
+        return found;
+    }
+
+    // The adopted value (RadarSnipe::MemorySpeedWatch): loaded from the config, read as each channel
+    // starts so the shot uses the attack speed of that moment, and checked against the shot's measure
+    // once its end animation has run. Dropped, and forgotten in the config, if it drifts.
+    void WatchMemory(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, uintptr_t actor, RadarData::RadarConfig& cfg) {
+        if (!memWatch.Source() && !cfg.SnipeBarMemorySpeed.empty()) {
+            if (const auto s = RadarSnipe::Decode(cfg.SnipeBarMemorySpeed)) memWatch.Adopt(*s, false);  // checked again on the first shots
+            else cfg.SnipeBarMemorySpeed.clear();
+        }
+        const bool starting = live.channelling && !m_memWasChannelling;
+        m_memWasChannelling = live.channelling;
+        if (!memWatch.Source()) return;
+        if (m_shotMemMs > 0.f && m_endClock.Count() > m_shotCount) {
+            const float measured = m_shotGameMs > 0.f ? m_shotGameMs : m_endClock.LastMs() / m_endClock.Share();
+            const float predicted = m_shotMemMs;
+            m_shotMemMs = 0.f;
+            if (memWatch.Verify(predicted, measured) == RadarSnipe::MemorySpeedWatch::Check::Dropped) {
+                ForgetMemorySpeed(cfg);
+                return;
+            }
+        }
+        if (!starting) return;
+        m_shotMemMs = MemoryMs(ctx, snap, actor, SnipeSkill(ctx, actor));
+        m_shotCount = m_endClock.Count();
+        m_shotGameMs = live.timing.source == RadarSnipe::AttackSource::Game ? live.timing.attackMs : 0.f;
+        if (m_shotMemMs > 0.f) {
+            m_memMs = m_shotMemMs;
+            if (live.timing.source != RadarSnipe::AttackSource::Game) {
+                live.timing.attackMs = m_shotMemMs;
+                live.timing.source = RadarSnipe::AttackSource::Memory;
+            }
+        }
     }
 
     static bool IsSnipe(const std::string& name) {
@@ -399,6 +482,54 @@ private:
         if (release) m_record.flush();
     }
 
+    // DEBUG (data/SnipeMemoryFinder.h): a snapshot as each channel starts, kept once that shot's
+    // attack time is known: the game's own figure then, else its end animation's length.
+    void FindMemory(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, uintptr_t actor, RadarData::RadarConfig& cfg,
+                    const std::filesystem::path& pluginDir) {
+        const bool starting = live.channelling && !m_finderWasChannelling;
+        m_finderWasChannelling = live.channelling;
+        if (!cfg.SnipeBarFindMemory) {
+            m_pending.reset();
+            return;
+        }
+        if (m_pending && m_endClock.Count() > m_pendingCount) {
+            m_pending->attackMs = m_pendingGameMs > 0.f ? m_pendingGameMs : m_endClock.LastMs() / m_endClock.Share();
+            if (memSamples.size() >= 16) memSamples.erase(memSamples.begin());
+            memSamples.push_back(std::move(*m_pending));
+            m_pending.reset();
+            memHits = RadarSnipe::FindSpeed(memSamples);
+            if (!memWatch.Source())
+                if (const auto s = RadarSnipe::Adoptable(memSamples, memHits)) {
+                    memWatch.Adopt(*s, true);
+                    cfg.SnipeBarMemorySpeed = RadarSnipe::Encode(*s);
+                    m_skillsAt = {};
+                }
+            std::string report = RadarSnipe::SpeedReport(memSamples, memHits);
+            if (const auto* src = memWatch.Source())
+                report += "\nin use: " + RadarSnipe::Encode(*src) + " (" + std::to_string(memWatch.Hits()) + " shots in step, "
+                          + std::to_string(memWatch.Misses()) + " off)\n";
+            else
+                report += "\nnot in use yet: needs 5 shots over two attack speeds, two or more at each, and a value in step within 1.5%\n";
+            std::error_code ec;
+            std::filesystem::create_directories(pluginDir / "logs", ec);
+            std::ofstream(pluginDir / "logs" / "snipe_memory.txt", std::ios::trunc) << report;
+        }
+        if (!starting) return;
+        const RadarSnipe::ReadMemory read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+        RadarSnipe::MemSample sample;
+        RadarSnipe::SnapshotTree(read, "actor", actor, 0x1000, 0x400, 64, sample.blocks);
+        RadarSnipe::SnapshotTree(read, "stats", snap.Player.Components.Stats, 0x400, 0x400, 32, sample.blocks);
+        for (const auto& s : ctx->Components.EnumerateActiveSkills(actor))
+            if (IsSnipe(s.Name)) {
+                RadarSnipe::SnapshotTree(read, s.IsOnSkillBar ? "skill" : "skill-off-bar", s.SkillDetailsAddr, 0x800, 0x400, 48,
+                                         sample.blocks);
+                if (s.IsOnSkillBar) break;
+            }
+        m_pending = std::move(sample);
+        m_pendingCount = m_endClock.Count();
+        m_pendingGameMs = live.timing.source == RadarSnipe::AttackSource::Game ? live.timing.attackMs : 0.f;
+    }
+
     void CloseRecord() {
         if (m_record.is_open()) m_record.close();
     }
@@ -412,6 +543,15 @@ private:
     float m_lastGameMs = 0.f;    // the game's attack time when it last gave one
     int m_prevAnim = -1;
     std::string m_prevName;
+    std::optional<RadarSnipe::MemSample> m_pending;  // the memory finder's snapshot of the shot in flight
+    int m_pendingCount = 0;
+    float m_pendingGameMs = 0.f;
+    bool m_finderWasChannelling = false;
+    float m_memMs = 0.f;      // the adopted memory value as an attack time, last read
+    float m_shotMemMs = 0.f;  // read as the shot in flight started; 0 = no shot to check
+    int m_shotCount = 0;      // the end clock's count then
+    float m_shotGameMs = 0.f; // the game's own attack time then, if it gave one
+    bool m_memWasChannelling = false;
     Clock::time_point m_skillsAt{};
     std::ofstream m_record;
     std::filesystem::path m_recordPath;

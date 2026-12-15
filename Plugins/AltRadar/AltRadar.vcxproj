@@ -116,6 +116,7 @@
     <ClInclude Include="data\IdentifyShortcut.h" />
     <ClInclude Include="data\ExpeditionRunes.h" />
     <ClInclude Include="data\SnipeTiming.h" />
+    <ClInclude Include="data\SnipeMemoryFinder.h" />
     <ClInclude Include="data\ExpeditionMemory.h" />
     <ClInclude Include="data\QuestLog.h" />
     <ClInclude Include="data\FarEntityScan.h" />

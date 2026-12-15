@@ -33,6 +33,12 @@ Plugins settings tab inside POE2Fixer.
   towns and hideouts, and its place (above your character or fixed on screen) are set on the tab,
   with a live preview. Unlock it to drag it where you want, then right-click to lock it. "Record to
   logs/snipe_timing.csv" logs each channel, release and verdict.
+  "Find the attack speed in memory" (Timing section) looks for where the game keeps the attack
+  speed, so the bar follows a change the moment a channel starts: tick it and fire about six Snipes
+  (standing still, each shot finishing) at two or more attack speeds, e.g. plain, with a speed
+  flask, then plain. Once a value has kept in step over 5 shots at two speeds the bar uses it (the
+  attack time reads "memory") and remembers it between sessions; it checks every shot against the
+  end animation and drops the value if it drifts. Candidates are listed in logs/snipe_memory.txt.
 
 ## Install
 
