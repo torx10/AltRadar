@@ -1,0 +1,177 @@
+#pragma once
+
+// Misc tab: overlays that are not part of the radar. For now the Snipe timing bar.
+
+#include "render/RadarOverlay.h"
+#include "ui/RadarUiCommon.h"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace RadarUi {
+
+// The look comes back to its defaults; where the bar is, and whether it is locked, stay.
+inline void ResetSnipeLook(RadarData::RadarConfig::SnipeLook& look) {
+    const auto kept = look;
+    look = {};
+    look.Anchor = kept.Anchor;
+    look.Locked = kept.Locked;
+    look.X = kept.X;
+    look.Y = kept.Y;
+    look.Above = kept.Above;
+}
+
+inline void DrawSnipeAppearance(RadarData::RadarConfig::SnipeLook& l) {
+    using namespace PluginUi;
+    TwoColumns("##snipeLookCols", [&] {
+        Heading(ICON_FA_RULER, "Bar");
+        const LabelColumn col({"Width", "Height"});
+        SliderFloatRow(col, "Width", "##snipeW", &l.Width, 60.f, 800.f, "%.0f px");
+        SliderFloatRow(col, "Height", "##snipeH", &l.Height, 3.f, 48.f, "%.0f px");
+        Check("Frame", "snipeFrame", &l.Frame);
+        Check("Full-charge tick", "snipeTick", &l.Tick, "A line where the charge is full (the skill's attack time).");
+    }, [&] {
+        Heading(ICON_FA_PALETTE, "Text and colours");
+        const LabelColumn col({"Text", "Charging", "Perfect window", "Missed", "Background", "Frame colour", "Text colour"});
+        col.Row("Text");
+        Combo("##snipeText", l.Text, {"None", "Result", "Result and countdown"});
+        Tip("Result: Perfect, or how many ms early or late, after each release.\n"
+            "Countdown: while charging, the time left to the window, then Release.");
+        col.RowNoWidth("Charging");
+        Swatch("##snipeCharge", l.ChargeColor);
+        col.RowNoWidth("Perfect window");
+        Swatch("##snipeWindow", l.WindowColor);
+        col.RowNoWidth("Missed");
+        Swatch("##snipeLate", l.LateColor);
+        Tip("The fill once past the window, and the marker of a release outside it.");
+        col.RowNoWidth("Background");
+        Swatch("##snipeBack", l.BackColor);
+        col.RowNoWidth("Frame colour");
+        Swatch("##snipeFrameColour", l.FrameColor);
+        col.RowNoWidth("Text colour");
+        Swatch("##snipeTextColour", l.TextColor);
+    });
+    AlignRight(ButtonWidth(ICON_FA_ROTATE_LEFT "  Reset look"));
+    if (SubtleButton(ICON_FA_ROTATE_LEFT "  Reset look##snipe")) ResetSnipeLook(l);
+    Tip("Sizes, colours, text and motion back to their defaults. Where the bar is stays.");
+}
+
+inline void DrawSnipeBehaviour(RadarData::RadarConfig::SnipeLook& l) {
+    using namespace PluginUi;
+    TwoColumns("##snipeBehaviourCols", [&] {
+        Heading(ICON_FA_UP_DOWN_LEFT_RIGHT, "Position");
+        const LabelColumn col({"Place", "Above your feet", "Across", "Down"});
+        col.Row("Place");
+        Combo("##snipeAnchor", l.Anchor, {"Above your character", "Fixed on screen"});
+        if (l.Anchor == 0) {
+            SliderFloatRow(col, "Above your feet", "##snipeAbove", &l.Above, -200.f, 600.f, "%.0f px");
+        } else {
+            SliderFloatRow(col, "Across", "##snipeX", &l.X, 0.f, 1.f, "%.3f");
+            SliderFloatRow(col, "Down", "##snipeY", &l.Y, 0.f, 1.f, "%.3f");
+        }
+        Heading(ICON_FA_EYE, "Where to show");
+        Check("In towns", "snipeTowns", &l.InTowns);
+        Check("In hideouts", "snipeHideouts", &l.InHideouts);
+        Heading(ICON_FA_WAND_MAGIC_SPARKLES, "Motion");
+        Check("Fade in and out", "snipeFade", &l.Fade);
+        const LabelColumn col2({"Result shown for"});
+        SliderFloatRow(col2, "Result shown for", "##snipeResultMs", &l.ResultMs, 0.f, 3000.f, "%.0f ms",
+                       "How long the bar stays after a release, with the result.");
+    }, [&] {
+        Heading(ICON_FA_RULER, "Size and text");
+        const LabelColumn col({"Bar scale", "Text size"});
+        float pct = l.Scale * 100.f;
+        if (SliderFloatRow(col, "Bar scale", "##snipeScale", &pct, 50.f, 300.f, "%.0f%%")) l.Scale = pct / 100.f;
+        Check("Scale with game resolution", "snipeScaleRes", &l.ScaleWithResolution, "Sizes are for 1080p, and grow or shrink with the game's height.");
+        SliderFloatRow(col, "Text size", "##snipeTextSize", &l.TextSize, 8.f, 32.f, "%.0f px");
+        Check("Text shadow", "snipeShadow", &l.TextShadow);
+    });
+}
+
+inline void DrawSnipeTiming(RadarData::RadarConfig& cfg, const RadarRender::SnipeBar& bar) {
+    using namespace PluginUi;
+    const LabelColumn col({"Window", "Offset", "Attack time by hand"});
+    col.Row("Window");
+    Combo("##snipePlacement", cfg.SnipeBarPlacement, {"Starts at full charge", "Centred on full charge"});
+    Tip("Where the Perfect Timing window sits around the full charge. The game data does not say; record a\n"
+        "few shots (below) if your perfect releases land off the window.");
+    SliderFloatRow(col, "Offset", "##snipeOffset", &cfg.SnipeBarOffsetMs, -400.f, 400.f, "%.0f ms",
+                   "Moves the window later (+) or earlier (-), e.g. to allow for your ping.");
+    SliderFloatRow(col, "Attack time by hand", "##snipeManual", &cfg.SnipeBarManualAttackMs, 200.f, 4000.f, "%.0f ms",
+                   "Used only when the game gives no attack speed for the skill: the Attack Time on Snipe's\n"
+                   "skill-bar tooltip.");
+
+    Heading(ICON_FA_STOPWATCH, "Live");
+    const auto& live = bar.live;
+    if (!cfg.SnipeBar && !cfg.SnipeBarRecord) {
+        ImGui::TextDisabled("Turn the bar on to read Snipe.");
+    } else {
+        const auto& t = live.timing;
+        if (!live.skillFound) ImGui::Text("Snipe not found among your skills; attack time %.0f ms (by hand)", t.attackMs);
+        else ImGui::Text("Attack time %.0f ms (%s), window %.0f ms (%s)", t.attackMs,
+                         t.attackFromGame ? "game" : "by hand", t.windowMs, t.windowFromGame ? "game" : "base");
+        ImGui::Text("Animation %d %s%s", live.animationId, live.animationName.c_str(),
+                    live.channelling ? ": channelling Snipe" : live.usingAbility ? ": using a skill" : "");
+        ImGui::BeginDisabled(live.animationId <= 0 || live.animationId == cfg.SnipeBarAnimation);
+        char label[48];
+        std::snprintf(label, sizeof(label), "Use this animation (now %d)##snipeAnim", cfg.SnipeBarAnimation);
+        if (ImGui::SmallButton(label)) cfg.SnipeBarAnimation = live.animationId;
+        ImGui::EndDisabled();
+        Tip("If the bar does not start when you channel Snipe: hold the channel, read the animation above,\n"
+            "and press this (bind Snipe to a key so you can hold it while clicking).");
+    }
+    Check("Record to logs/snipe_timing.csv", "snipeRecord", &cfg.SnipeBarRecord,
+          "Writes what the bar reads each frame while you channel, and each release. Send the file with a\n"
+          "note of which shots exploded, and the window can be placed exactly. Not kept between sessions.");
+}
+
+// The bar as the game draws it, charging and releasing in a loop, on a dark strip.
+inline void DrawSnipePreview(const RadarData::RadarConfig& cfg, const RadarRender::SnipeBar& bar) {
+    const float scale = RadarRender::SnipeBar::ScaleOf(cfg.Snipe);
+    const float height = std::clamp(cfg.Snipe.Height * scale + cfg.Snipe.TextSize * scale + 46.f, 64.f, 220.f);
+    const ImVec2 min = ImGui::GetCursorScreenPos();
+    const ImVec2 max(min.x + ImGui::GetContentRegionAvail().x, min.y + height);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilledMultiColor(min, max, IM_COL32(52, 44, 34, 255), IM_COL32(52, 44, 34, 255), IM_COL32(24, 20, 16, 255),
+                                IM_COL32(24, 20, 16, 255));
+    dl->PushClipRect(min, max, true);
+    bar.DrawPreview(dl, cfg, ImVec2((min.x + max.x) * 0.5f, min.y + 24.f + cfg.Snipe.Height * scale * 0.5f));
+    dl->PopClipRect();
+    ImGui::Dummy(ImVec2(max.x - min.x, height));
+}
+
+inline void DrawSnipeCard(RadarData::RadarConfig& cfg, const RadarRender::SnipeBar& bar) {
+    using namespace PluginUi;
+    Card("##miscSnipe", ICON_FA_CROSSHAIRS, "Snipe timing bar",
+         "While you channel Snipe, a bar fills towards its Perfect Timing window. Snipe's attack time is the time\n"
+         "to a perfect release, so the window moves with your attack speed: the bar reads the skill's attack speed\n"
+         "and window from the game each time a channel starts. Release in the window for the perfect shot; the\n"
+         "bar then says Perfect, or how many ms early or late you were.", [&] {
+        Check("Show the bar", "snipeBar", &cfg.SnipeBar);
+        ImGui::SameLine();
+        Check("Locked", "snipeLocked", &cfg.Snipe.Locked,
+              "Unlocked: the bar stays on screen with a frame round it; drag it where you want it,\n"
+              "then right-click it (or tick this) to lock it.");
+        DrawSnipePreview(cfg, bar);
+        if (!ImGui::BeginTabBar("##snipeTabs")) return;
+        if (ImGui::BeginTabItem(ICON_FA_PALETTE "  Appearance")) {
+            DrawSnipeAppearance(cfg.Snipe);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem(ICON_FA_SLIDERS "  Behaviour")) {
+            DrawSnipeBehaviour(cfg.Snipe);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem(ICON_FA_STOPWATCH "  Timing")) {
+            DrawSnipeTiming(cfg, bar);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    });
+}
+
+inline void DrawMiscTab(RadarData::RadarConfig& cfg, const RadarRender::RadarOverlay& overlay) {
+    DrawSnipeCard(cfg, overlay.snipe);
+}
+
+}  // namespace RadarUi

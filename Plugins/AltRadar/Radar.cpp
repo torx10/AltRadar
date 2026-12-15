@@ -272,6 +272,8 @@ public:
             DrawPicker(snap);  // the picker reads sleeping entities itself
             return;
         }
+        m_overlay.snipe.Update(const_cast<PluginSDK::Context*>(ctx()), snap, m_overlay.cfg, DirectoryPath());
+        m_overlay.snipe.Draw(const_cast<PluginSDK::Context*>(ctx()), snap, ImGui::GetBackgroundDrawList(), m_overlay.cfg);
         if (!m_overlay.memoryRead) {
             m_overlay.memoryRead = [this](uintptr_t a, void* out, size_t n) { return ctx()->Memory.Read(a, out, n); };
             m_overlay.serverData = [this]() -> uintptr_t {

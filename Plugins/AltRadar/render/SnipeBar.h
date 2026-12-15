@@ -1,0 +1,331 @@
+#pragma once
+
+// The Snipe timing bar (Misc tab): while the player channels Snipe, a bar fills towards the Perfect
+// Timing window, which moves with the attack speed the game evaluates for the skill
+// (data/SnipeTiming.h). Two host reads a frame (the player's animation and action); the skill and
+// its stats every 250 ms. Optionally records what it reads to logs/snipe_timing.csv.
+
+#include "data/RadarConfig.h"
+#include "data/RadarTypes.h"
+#include "data/SnipeTiming.h"
+#include "plugin_sdk/PluginSDK.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cfloat>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace RadarRender {
+
+class SnipeBar {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    // What the Misc tab shows.
+    struct Live {
+        bool skillFound = false;
+        RadarSnipe::Timing timing;
+        int animationId = 0;
+        std::string animationName;
+        bool usingAbility = false;
+        bool channelling = false;
+    };
+    Live live;
+
+    void Update(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const RadarData::RadarConfig& cfg,
+                const std::filesystem::path& pluginDir) {
+        const bool wanted = cfg.SnipeBar || cfg.SnipeBarRecord;
+        const uintptr_t actor = snap.Player.IsValid ? snap.Player.Components.Actor : 0;
+        if (!ctx || !wanted || !actor) {
+            live = {};
+            m_tracker = {};
+            CloseRecord();
+            return;
+        }
+        const auto now = Clock::now();
+        if (now - m_skillsAt >= std::chrono::milliseconds(250)) {
+            m_skillsAt = now;
+            ReadSkill(ctx, actor, cfg);
+        }
+        const auto anim = ctx->Components.ReadActor(actor);
+        const auto action = ctx->Components.ReadActorAction(actor);
+        live.animationId = anim.Valid ? anim.AnimationId : 0;
+        live.animationName = anim.Valid ? anim.AnimationName : std::string{};
+        live.usingAbility = action.Valid && action.IsUsingAbility();
+        live.channelling = live.usingAbility && RadarSnipe::IsSnipeAnimation(live.animationId, live.animationName, cfg.SnipeBarAnimation);
+        if (!live.skillFound) live.timing = RadarSnipe::TimingFrom({}, m_keys, cfg.SnipeBarManualAttackMs);
+
+        const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
+        const auto release = m_tracker.Update(nowMs, live.channelling, live.timing,
+                                              static_cast<RadarSnipe::Placement>(cfg.SnipeBarPlacement), cfg.SnipeBarOffsetMs);
+        Record(cfg, pluginDir, nowMs, release ? &*release : nullptr);
+    }
+
+    // The bar on screen: while channelling, for a while after a release, and all the time while
+    // unlocked, so it can be dragged into place.
+    void Draw(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, ImDrawList* dl, RadarData::RadarConfig& cfg) const {
+        auto& l = cfg.Snipe;
+        if (!dl || !cfg.SnipeBar) return;
+        const double nowMs = NowMs();
+        const float scale = ScaleOf(l);
+        const ImVec2 centre = CentreOf(ctx, snap, l, scale);
+        if (!l.Locked) {
+            Paint(dl, l, centre, scale, DemoView(nowMs, cfg));
+            PlaceHandle(dl, l, centre, scale);
+            return;
+        }
+        if ((snap.IsTown && !l.InTowns) || (snap.IsHideout && !l.InHideouts)) return;
+        View v;
+        v.timing = m_tracker.ShotTiming();
+        v.zone = m_tracker.ShotZone();
+        if (m_tracker.Channelling()) {
+            v.heldMs = m_tracker.HeldMs(nowMs);
+            v.charging = true;
+            v.alpha = FadeIn(l, v.heldMs);
+        } else if (const auto* recent = m_tracker.Recent(nowMs, l.ResultMs)) {
+            v.heldMs = recent->heldMs;
+            v.result = *recent;
+            v.alpha = FadeOut(l, m_tracker.SinceReleaseMs(nowMs));
+        } else {
+            return;
+        }
+        Paint(dl, l, centre, scale, v);
+    }
+
+    // The settings preview: the bar as the game draws it, charging and releasing in a loop.
+    void DrawPreview(ImDrawList* dl, const RadarData::RadarConfig& cfg, ImVec2 centre) const {
+        Paint(dl, cfg.Snipe, centre, ScaleOf(cfg.Snipe), DemoView(NowMs(), cfg));
+    }
+
+    // The bar's size on screen, for the preview's height.
+    static float ScaleOf(const RadarData::RadarConfig::SnipeLook& l) {
+        const float h = ImGui::GetIO().DisplaySize.y;
+        return l.Scale * (l.ScaleWithResolution && h > 0.f ? h / 1080.f : 1.f);
+    }
+
+    const std::filesystem::path& RecordPath() const { return m_recordPath; }
+
+private:
+    using Look = RadarData::RadarConfig::SnipeLook;
+
+    struct View {
+        RadarSnipe::Timing timing;
+        RadarSnipe::Zone zone;
+        float heldMs = 0.f;
+        bool charging = false;
+        std::optional<RadarSnipe::Tracker::Release> result;
+        float alpha = 1.f;
+    };
+
+    static double NowMs() { return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count(); }
+    static float FadeIn(const Look& l, float heldMs) { return l.Fade ? std::clamp(heldMs / 120.f, 0.f, 1.f) : 1.f; }
+    static float FadeOut(const Look& l, float sinceMs) {
+        return l.Fade ? std::clamp((l.ResultMs - sinceMs) / 250.f, 0.f, 1.f) : 1.f;
+    }
+
+    static ImVec2 CentreOf(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const Look& l, float scale) {
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        float sx = 0.f, sy = 0.f;
+        if (l.Anchor == 0 && ctx && snap.Player.IsValid
+            && ctx->Render.WorldToScreen(snap.Player.WorldX, snap.Player.WorldY, snap.Player.WorldZ, sx, sy)
+            && std::isfinite(sx) && std::isfinite(sy))
+            return ImVec2(sx, sy - l.Above * scale);
+        return ImVec2(display.x * l.X, display.y * l.Y);
+    }
+
+    View DemoView(double nowMs, const RadarData::RadarConfig& cfg) const {
+        View v;
+        v.timing = live.timing.attackMs > 0.f ? live.timing : RadarSnipe::TimingFrom({}, {}, cfg.SnipeBarManualAttackMs);
+        v.zone = RadarSnipe::PerfectZone(v.timing, static_cast<RadarSnipe::Placement>(cfg.SnipeBarPlacement), cfg.SnipeBarOffsetMs);
+        const auto demo = RadarSnipe::DemoAt(nowMs, v.zone, cfg.Snipe.ResultMs);
+        v.heldMs = demo.heldMs;
+        v.result = demo.release;
+        v.charging = !demo.release;
+        v.alpha = demo.release ? std::max(0.35f, FadeOut(cfg.Snipe, demo.sinceReleaseMs)) : std::max(0.35f, FadeIn(cfg.Snipe, demo.heldMs));
+        return v;
+    }
+
+    static void Paint(ImDrawList* dl, const Look& l, ImVec2 centre, float scale, const View& v) {
+        const float w = std::round(l.Width * scale), h = std::max(2.f, std::round(l.Height * scale));
+        const ImVec2 a(std::round(centre.x - w * 0.5f), std::round(centre.y - h * 0.5f));
+        const ImVec2 b(a.x + w, a.y + h);
+        const float span = RadarSnipe::BarSpanMs(v.zone, v.timing);
+        const auto xAt = [&](float ms) { return a.x + w * std::clamp(ms / span, 0.f, 1.f); };
+        const auto col = [&](ImVec4 c, float k = 1.f) {
+            c.w *= v.alpha * k;
+            return ImGui::ColorConvertFloat4ToU32(c);
+        };
+        const float rounding = h * 0.35f;
+        const bool inWindow = v.zone.Holds(v.heldMs);
+        const bool late = v.heldMs > v.zone.endMs;
+
+        dl->AddRectFilled(ImVec2(a.x - 1, a.y - 1), ImVec2(b.x + 1, b.y + 1), col(l.BackColor), rounding + 1);
+        dl->AddRectFilled(ImVec2(xAt(v.zone.startMs), a.y), ImVec2(xAt(v.zone.endMs), b.y), col(l.WindowColor, 0.35f));
+        const ImVec4& fill = inWindow ? l.WindowColor : late ? l.LateColor : l.ChargeColor;
+        if (v.heldMs > 0.f) dl->AddRectFilled(a, ImVec2(xAt(v.heldMs), b.y), col(fill), rounding);
+        dl->AddRect(ImVec2(xAt(v.zone.startMs), a.y), ImVec2(xAt(v.zone.endMs), b.y), col(l.WindowColor), 0.f, 0, std::max(1.f, 1.5f * scale));
+        if (l.Tick) {
+            const float x = std::round(xAt(v.timing.attackMs));
+            dl->AddLine(ImVec2(x, a.y - 3 * scale), ImVec2(x, b.y + 3 * scale), col(l.TextColor, 0.85f), std::max(1.f, 1.5f * scale));
+        }
+        if (l.Frame) dl->AddRect(ImVec2(a.x - 1, a.y - 1), ImVec2(b.x + 1, b.y + 1), col(l.FrameColor), rounding + 1);
+
+        float textY = b.y + 3 * scale;
+        if (v.result) {
+            const float x = xAt(v.result->heldMs);
+            const float t = 6 * scale;
+            dl->AddTriangleFilled(ImVec2(x, b.y + 2), ImVec2(x - t, b.y + 2 + t * 1.5f), ImVec2(x + t, b.y + 2 + t * 1.5f),
+                                  col(v.result->perfect ? l.WindowColor : l.LateColor));
+            textY = b.y + 4 + t * 1.5f;
+        }
+        char text[48] = "";
+        ImVec4 textColour = l.TextColor;
+        if (l.Text >= 1 && v.result) {
+            const auto& r = *v.result;
+            if (r.perfect) std::snprintf(text, sizeof(text), "Perfect");
+            else if (r.heldMs < r.zone.startMs) std::snprintf(text, sizeof(text), "Early %.0f ms", r.zone.startMs - r.heldMs);
+            else std::snprintf(text, sizeof(text), "Late %.0f ms", r.heldMs - r.zone.endMs);
+            textColour = r.perfect ? l.WindowColor : l.LateColor;
+        } else if (l.Text == 2 && v.charging) {
+            if (inWindow) std::snprintf(text, sizeof(text), "Release");
+            else if (!late) std::snprintf(text, sizeof(text), "%.2f s", (v.zone.startMs - v.heldMs) / 1000.f);
+        }
+        if (!text[0]) return;
+        ImFont* font = ImGui::GetFont();
+        const float size = l.TextSize * scale;
+        const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.f, text);
+        const ImVec2 at(std::round(centre.x - extent.x * 0.5f), std::round(textY));
+        if (l.TextShadow) dl->AddText(font, size, ImVec2(at.x + 1, at.y + 1), col(ImVec4(0, 0, 0, 0.85f)), text);
+        dl->AddText(font, size, at, col(textColour), text);
+    }
+
+    // Unlocked: an invisible handle over the bar. Fixed on screen it drags anywhere; above your
+    // character it drags up and down. Right-click locks it.
+    static void PlaceHandle(ImDrawList* dl, Look& l, ImVec2 centre, float scale) {
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        const ImVec2 size(std::max(l.Width * scale, 60.f) + 20.f, l.Height * scale + 20.f);
+        const ImVec2 min(centre.x - size.x * 0.5f, centre.y - size.y * 0.5f);
+        dl->AddRect(min, ImVec2(min.x + size.x, min.y + size.y), IM_COL32(120, 190, 255, 200), 4.f, 0, 1.5f);
+        const char* hint = l.Anchor == 1 ? "Drag to place, right-click to lock" : "Drag up or down, right-click to lock";
+        const ImVec2 hintSize = ImGui::CalcTextSize(hint);
+        const ImVec2 hintAt(std::round(centre.x - hintSize.x * 0.5f), std::round(min.y - hintSize.y - 4.f));
+        dl->AddText(ImVec2(hintAt.x + 1, hintAt.y + 1), IM_COL32(0, 0, 0, 220), hint);
+        dl->AddText(hintAt, IM_COL32(170, 215, 255, 255), hint);
+
+        ImGui::SetNextWindowPos(min);
+        ImGui::SetNextWindowSize(size);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+        constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground
+                                         | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+        if (ImGui::Begin("##AltRadarSnipeBarPlace", nullptr, flags)) {
+            ImGui::InvisibleButton("##drag", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+            const ImVec2 delta = ImGui::GetIO().MouseDelta;
+            if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left) && (delta.x != 0.f || delta.y != 0.f)) {
+                if (l.Anchor == 1 && display.x > 0.f && display.y > 0.f) {
+                    l.X = std::clamp(l.X + delta.x / display.x, 0.f, 1.f);
+                    l.Y = std::clamp(l.Y + delta.y / display.y, 0.f, 1.f);
+                } else if (scale > 0.f) {
+                    l.Above = std::clamp(l.Above - delta.y / scale, -200.f, 600.f);
+                }
+            }
+            if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) l.Locked = true;
+        }
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+    }
+    static constexpr std::streamoff kRecordLimit = 4 << 20;  // a few minutes of channelling is plenty
+
+    void ReadSkill(PluginSDK::Context* ctx, uintptr_t actor, const RadarData::RadarConfig& cfg) {
+        if (!m_keys.attacksPerSecond) {
+            m_keys.attacksPerSecond = RadarData::StatKeyOf("hundred_times_attacks_per_second");
+            m_keys.windowMs = RadarData::StatKeyOf("virtual_perfect_strike_timing_window_ms");
+            m_keys.baseWindowMs = RadarData::StatKeyOf("perfect_strike_timing_window_base_ms");
+            m_keys.windowPct = RadarData::StatKeyOf("perfect_timing_window_ms_+%");
+        }
+        m_stats.clear();
+        live.skillFound = false;
+        // The skill's address is only good this frame: its stats are read straight after.
+        bool onBar = false;
+        for (const auto& s : ctx->Components.EnumerateActiveSkills(actor)) {
+            // The one on the skill bar wins over a copy elsewhere (a weapon swap's).
+            if (!IsSnipe(s.Name) || (live.skillFound && (onBar || !s.IsOnSkillBar))) continue;
+            live.skillFound = true;
+            onBar = s.IsOnSkillBar;
+            m_stats.clear();
+            for (const auto& st : ctx->Components.EnumerateSkillStats(s.SkillDetailsAddr)) m_stats.emplace_back(st.StatId, st.Value);
+        }
+        live.timing = RadarSnipe::TimingFrom(m_stats, m_keys, cfg.SnipeBarManualAttackMs);
+    }
+
+    static bool IsSnipe(const std::string& name) {
+        if (name.size() != 5) return false;
+        std::string lower(name);
+        for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return lower == "snipe";
+    }
+
+    // A row a frame while channelling and just after; a row for each release; the skill's stats when
+    // they change. Enough to check where the window really is against the explosions seen in game.
+    void Record(const RadarData::RadarConfig& cfg, const std::filesystem::path& pluginDir, double nowMs,
+                const RadarSnipe::Tracker::Release* release) {
+        if (!cfg.SnipeBarRecord) {
+            CloseRecord();
+            return;
+        }
+        if (!m_record.is_open()) {
+            m_recordPath = pluginDir / "logs" / "snipe_timing.csv";
+            std::error_code ec;
+            std::filesystem::create_directories(m_recordPath.parent_path(), ec);
+            m_record.open(m_recordPath, std::ios::app);
+            if (!m_record) return;
+            m_record << "ms,event,usingAbility,animationId,animationName,heldMs,attackMs,windowMs,zoneStart,zoneEnd,attackFromGame,stats\n";
+            m_recordedStats.clear();
+        }
+        if (m_record.tellp() > kRecordLimit) return;
+        const bool active = m_tracker.Channelling() || live.usingAbility || nowMs - m_lastActiveMs < 1000.0;
+        if (m_tracker.Channelling() || live.usingAbility) m_lastActiveMs = nowMs;
+        std::string stats;
+        if (m_stats != m_recordedStats) {
+            for (const auto& [k, v] : m_stats) stats += std::to_string(k) + "=" + std::to_string(v) + ";";
+            m_recordedStats = m_stats;
+        }
+        if (!active && !release && stats.empty()) return;
+        const auto& t = live.timing;
+        const auto& z = release ? release->zone : m_tracker.ShotZone();
+        std::string name = live.animationName;
+        std::replace(name.begin(), name.end(), ',', ' ');
+        char row[256];
+        std::snprintf(row, sizeof(row), "%.1f,%s,%d,%d,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%d,", nowMs,
+                      release ? (release->perfect ? "release-in-window" : "release-outside") : "frame", live.usingAbility ? 1 : 0,
+                      live.animationId, name.c_str(), release ? release->heldMs : m_tracker.HeldMs(nowMs), t.attackMs, t.windowMs,
+                      z.startMs, z.endMs, t.attackFromGame ? 1 : 0);
+        m_record << row << stats << '\n';
+        if (release) m_record.flush();
+    }
+
+    void CloseRecord() {
+        if (m_record.is_open()) m_record.close();
+    }
+
+    RadarSnipe::Tracker m_tracker;
+    RadarSnipe::StatKeys m_keys;
+    std::vector<std::pair<int, int>> m_stats, m_recordedStats;
+    Clock::time_point m_skillsAt{};
+    std::ofstream m_record;
+    std::filesystem::path m_recordPath;
+    double m_lastActiveMs = 0.0;
+};
+
+}  // namespace RadarRender

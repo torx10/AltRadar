@@ -115,6 +115,7 @@
     <ClInclude Include="data\StatData.h" />
     <ClInclude Include="data\IdentifyShortcut.h" />
     <ClInclude Include="data\ExpeditionRunes.h" />
+    <ClInclude Include="data\SnipeTiming.h" />
     <ClInclude Include="data\ExpeditionMemory.h" />
     <ClInclude Include="data\QuestLog.h" />
     <ClInclude Include="data\FarEntityScan.h" />
@@ -126,6 +127,7 @@
     <ClInclude Include="data\WalkableMask.h" />
     <ClInclude Include="data\WispRoute.h" />
     <ClInclude Include="perf\PerfTiming.h" />
+    <ClInclude Include="render\SnipeBar.h" />
     <ClInclude Include="render\PathOverlay.h" />
     <ClInclude Include="render\ExpeditionOverlay.h" />
     <ClInclude Include="data\CampaignRewards.h" />
@@ -166,6 +168,7 @@
     <ClInclude Include="ui\RadarUiMap.h" />
     <ClInclude Include="ui\RadarUiMarkers.h" />
     <ClInclude Include="ui\RadarUiLeagues.h" />
+    <ClInclude Include="ui\RadarUiMisc.h" />
     <ClInclude Include="ui\RadarUiPaths.h" />
     <ClInclude Include="ui\UiBlockerDetector.h" />
     <ClInclude Include="data\UiPanels.h" />

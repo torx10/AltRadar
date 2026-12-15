@@ -48,6 +48,7 @@
 #include "data/Expedition.h"
 #include "data/ExpeditionMemory.h"
 #include "data/ExpeditionPlan.h"
+#include "data/SnipeTiming.h"
 
 #include <cassert>
 #include <cstdio>
@@ -444,6 +445,81 @@ static float WalkLength(const std::vector<RadarPath::Cell>& walk) {
 
 // A dig is remembered per area instance through a trip to town, and its targets are taken back by
 // id, or by kind and place when the game gave the entity another id.
+static void TestSnipeTiming() {
+    using namespace RadarSnipe;
+    const auto close = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+    const StatKeys keys{690, 18688, 18074, 18687};
+
+    // Nothing from the game: the attack time by hand and the base window.
+    Timing t = TimingFrom({}, keys, 1030.f);
+    assert(!t.attackFromGame && close(t.attackMs, 1030.f) && close(t.windowMs, 300.f) && !t.windowFromGame);
+    // 0.97 attacks a second is 1031 ms; quality's +20% window on the base.
+    t = TimingFrom({{690, 97}, {18074, 300}, {18687, 20}, {0, 5}}, keys, 1000.f);
+    assert(t.attackFromGame && close(t.attackMs, 100000.f / 97.f) && t.windowFromGame && close(t.windowMs, 360.f));
+    // The evaluated window wins over base and increase; a missing base means 300.
+    t = TimingFrom({{18688, 250}, {18074, 300}, {18687, 50}}, keys, 900.f);
+    assert(close(t.windowMs, 250.f));
+    t = TimingFrom({{18687, -40}}, keys, 900.f);
+    assert(close(t.windowMs, 180.f));
+    // Unresolved keys (0) never match a stat.
+    t = TimingFrom({{690, 200}}, StatKeys{}, 900.f);
+    assert(!t.attackFromGame && close(t.attackMs, 900.f));
+
+    Timing shot;
+    shot.attackMs = 1000.f;
+    shot.windowMs = 300.f;
+    Zone z = PerfectZone(shot, Placement::StartsAtCharge, 0.f);
+    assert(close(z.startMs, 1000.f) && close(z.endMs, 1300.f));
+    z = PerfectZone(shot, Placement::CentredOnCharge, -50.f);
+    assert(close(z.startMs, 800.f) && close(z.endMs, 1100.f) && z.Holds(800.f) && !z.Holds(1100.5f));
+    z = PerfectZone(shot, Placement::CentredOnCharge, -2000.f);  // never before the channel starts
+    assert(close(z.startMs, 0.f) && close(z.endMs, 0.f));
+    assert(close(BarSpanMs(PerfectZone(shot, Placement::StartsAtCharge, 0.f), shot), 1550.f));
+    shot.attackMs = 400.f;
+    assert(close(BarSpanMs(Zone{400.f, 700.f}, shot), 850.f));  // at least 150 ms past the window
+    shot.attackMs = 1000.f;
+
+    Tracker tr;
+    assert(!tr.Update(0.0, true, shot, Placement::StartsAtCharge, 0.f) && tr.Channelling());
+    assert(close(tr.HeldMs(500.0), 500.f));
+    assert(!tr.Update(50.0, false, shot, Placement::StartsAtCharge, 0.f));  // a blip
+    assert(!tr.Recent(60.0, 900.0));
+
+    // The timing is held from the channel's start; a later attack speed change does not move it.
+    assert(!tr.Update(1000.0, true, shot, Placement::StartsAtCharge, 0.f));
+    Timing faster = shot;
+    faster.attackMs = 600.f;
+    assert(!tr.Update(1500.0, true, faster, Placement::StartsAtCharge, 0.f));
+    assert(close(tr.ShotTiming().attackMs, 1000.f) && close(tr.ShotZone().startMs, 1000.f));
+    auto release = tr.Update(2100.0, false, faster, Placement::StartsAtCharge, 0.f);
+    assert(release && release->perfect && close(release->heldMs, 1100.f) && !tr.Channelling());
+    assert(tr.Recent(2900.0, 900.0) && !tr.Recent(3100.0, 900.0));
+
+    tr.Update(4000.0, true, shot, Placement::StartsAtCharge, 0.f);
+    release = tr.Update(4900.0, false, shot, Placement::StartsAtCharge, 0.f);
+    assert(release && !release->perfect && close(release->heldMs, 900.f));  // early
+    tr.Update(6000.0, true, shot, Placement::StartsAtCharge, 0.f);
+    release = tr.Update(7400.0, false, shot, Placement::StartsAtCharge, 0.f);
+    assert(release && !release->perfect && release->heldMs > release->zone.endMs);  // late
+
+    // The preview loop: perfect, early, late, each held then shown, and round again.
+    const Zone loopZone{1000.f, 1300.f};
+    auto demo = DemoAt(500.0, loopZone, 900.f);
+    assert(!demo.release && close(demo.heldMs, 500.f));
+    demo = DemoAt(1150.0 + 100.0, loopZone, 900.f);
+    assert(demo.release && demo.release->perfect && close(demo.sinceReleaseMs, 100.f));
+    demo = DemoAt(2050.0 + 850.0 + 10.0, loopZone, 900.f);
+    assert(demo.release && !demo.release->perfect && demo.release->heldMs < loopZone.startMs);
+    demo = DemoAt(2050.0 + 1750.0 + 1420.0 + 10.0, loopZone, 900.f);
+    assert(demo.release && !demo.release->perfect && demo.release->heldMs > loopZone.endMs);
+    const double loop = 2050.0 + 1750.0 + 2320.0;
+    assert(!DemoAt(loop + 20.0, loopZone, 900.f).release && close(DemoAt(loop + 20.0, loopZone, 900.f).heldMs, 20.f));
+
+    assert(IsSnipeAnimation(69, "", 69) && !IsSnipeAnimation(70, "", 69) && !IsSnipeAnimation(0, "", 0));
+    assert(IsSnipeAnimation(12, "Bow_SnipeChannel", 69) && IsSnipeAnimation(12, "SNIPE", 0));
+    assert(!IsSnipeAnimation(12, "Snip", 69) && !IsSnipeAnimation(12, "LightningArrow", 69));
+}
+
 static void TestExpeditionMemory() {
     using namespace RadarExpedition;
     const std::string detonator = std::string(kObjects) + "ExpeditionDetonator";
@@ -3650,6 +3726,7 @@ int main() {
     TestFarChestKeeping();
     TestExpeditionData();
     TestExpeditionMemory();
+    TestSnipeTiming();
     TestExpeditionPlan();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");

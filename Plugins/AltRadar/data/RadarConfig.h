@@ -157,6 +157,38 @@ struct RadarConfig {
     std::vector<std::string> ExpeditionAvoidMods;  // remnant mod ids no blast may set off
     ImVec4 ExpeditionPlanColor{1.f, 150.f / 255.f, 40.f / 255.f, 1.f};
     ImVec4 ExpeditionBlastColor{1.f, 220.f / 255.f, 90.f / 255.f, 1.f};
+    // The Snipe timing bar (Misc tab; data/SnipeTiming.h, render/SnipeBar.h).
+    bool  SnipeBar = false;
+    int   SnipeBarPlacement = 0;        // RadarSnipe::Placement
+    float SnipeBarOffsetMs = 0.f;       // moves the window, to match what the game does
+    float SnipeBarManualAttackMs = 1000.f;  // used when the game gives no attack time
+    int   SnipeBarAnimation = 69;       // the channel's animation id (RadarSnipe::kSnipeAnimation)
+    // How the bar looks and where it shows; the Misc tab's "Reset look" puts back these defaults.
+    struct SnipeLook {
+        int    Anchor = 1;                 // 0 above your character, 1 fixed on screen
+        bool   Locked = true;              // unlocked: shown all the time, and dragged into place
+        float  X = 0.5f, Y = 0.62f;        // fixed: the bar's centre, as a share of the screen
+        float  Above = 140.f;              // above your character: px over your feet, before scaling
+        float  Width = 220.f, Height = 10.f;
+        float  Scale = 1.f;
+        bool   ScaleWithResolution = true;  // sizes are for 1080p
+        bool   Frame = true;
+        bool   Tick = true;                // full charge
+        int    Text = 2;                   // 0 none, 1 the result, 2 the result and the time to the window
+        float  TextSize = 14.f;
+        bool   TextShadow = true;
+        bool   Fade = true;
+        float  ResultMs = 900.f;           // how long the bar stays after a release
+        bool   InTowns = false, InHideouts = false;
+        ImVec4 ChargeColor{0.88f, 0.88f, 0.88f, 0.9f};
+        ImVec4 WindowColor{0.25f, 0.85f, 0.35f, 1.f};
+        ImVec4 LateColor{0.92f, 0.31f, 0.24f, 1.f};
+        ImVec4 BackColor{0.f, 0.f, 0.f, 0.67f};
+        ImVec4 FrameColor{1.f, 1.f, 1.f, 0.35f};
+        ImVec4 TextColor{0.95f, 0.95f, 0.95f, 1.f};
+    };
+    SnipeLook Snipe;
+    bool  SnipeBarRecord = false;       // logs/snipe_timing.csv, for checking the timing; not saved
     bool  ShowImportantPOI = true;
     bool  DrawPoiIcons = false;
     bool  EnablePOIBackground = true;
@@ -325,6 +357,38 @@ struct RadarConfig {
         }
         readColor("ExpeditionPlanColor", ExpeditionPlanColor);
         readColor("ExpeditionBlastColor", ExpeditionBlastColor);
+        SnipeBar = j.value("SnipeBar", SnipeBar);
+        SnipeBarPlacement = std::clamp(j.value("SnipeBarPlacement", SnipeBarPlacement), 0, 1);
+        SnipeBarOffsetMs = std::clamp(j.value("SnipeBarOffsetMs", SnipeBarOffsetMs), -400.f, 400.f);
+        SnipeBarManualAttackMs = std::clamp(j.value("SnipeBarManualAttackMs", SnipeBarManualAttackMs), 200.f, 4000.f);
+        SnipeBarAnimation = j.value("SnipeBarAnimation", SnipeBarAnimation);
+        {
+            auto& l = Snipe;
+            l.Anchor = std::clamp(j.value("SnipeBarAnchor", l.Anchor), 0, 1);
+            l.Locked = j.value("SnipeBarLocked", l.Locked);
+            l.X = std::clamp(j.value("SnipeBarX", l.X), 0.f, 1.f);
+            l.Y = std::clamp(j.value("SnipeBarY", l.Y), 0.f, 1.f);
+            l.Above = std::clamp(j.value("SnipeBarAbove", l.Above), -200.f, 600.f);
+            l.Width = std::clamp(j.value("SnipeBarWidth", l.Width), 60.f, 800.f);
+            l.Height = std::clamp(j.value("SnipeBarHeight", l.Height), 3.f, 48.f);
+            l.Scale = std::clamp(j.value("SnipeBarScale", l.Scale), 0.5f, 3.f);
+            l.ScaleWithResolution = j.value("SnipeBarScaleWithResolution", l.ScaleWithResolution);
+            l.Frame = j.value("SnipeBarFrame", l.Frame);
+            l.Tick = j.value("SnipeBarTick", l.Tick);
+            l.Text = std::clamp(j.value("SnipeBarText", l.Text), 0, 2);
+            l.TextSize = std::clamp(j.value("SnipeBarTextSize", l.TextSize), 8.f, 32.f);
+            l.TextShadow = j.value("SnipeBarTextShadow", l.TextShadow);
+            l.Fade = j.value("SnipeBarFade", l.Fade);
+            l.ResultMs = std::clamp(j.value("SnipeBarResultMs", l.ResultMs), 0.f, 3000.f);
+            l.InTowns = j.value("SnipeBarInTowns", l.InTowns);
+            l.InHideouts = j.value("SnipeBarInHideouts", l.InHideouts);
+            readColor("SnipeBarChargeColor", l.ChargeColor);
+            readColor("SnipeBarWindowColor", l.WindowColor);
+            readColor("SnipeBarLateColor", l.LateColor);
+            readColor("SnipeBarBackColor", l.BackColor);
+            readColor("SnipeBarFrameColor", l.FrameColor);
+            readColor("SnipeBarTextColor", l.TextColor);
+        }
         ShowImportantPOI = j.value("ShowImportantPOI", ShowImportantPOI);
         DrawPoiIcons = j.value("DrawPoiIcons", DrawPoiIcons);
         EnablePOIBackground = j.value("EnablePOIBackground", EnablePOIBackground);
@@ -465,6 +529,39 @@ struct RadarConfig {
         j["ExpeditionAvoidMods"] = ExpeditionAvoidMods;
         j["ExpeditionPlanColor"] = {ExpeditionPlanColor.x, ExpeditionPlanColor.y, ExpeditionPlanColor.z, ExpeditionPlanColor.w};
         j["ExpeditionBlastColor"] = {ExpeditionBlastColor.x, ExpeditionBlastColor.y, ExpeditionBlastColor.z, ExpeditionBlastColor.w};
+        j["SnipeBar"] = SnipeBar;
+        j["SnipeBarPlacement"] = SnipeBarPlacement;
+        j["SnipeBarOffsetMs"] = SnipeBarOffsetMs;
+        j["SnipeBarManualAttackMs"] = SnipeBarManualAttackMs;
+        j["SnipeBarAnimation"] = SnipeBarAnimation;
+        {
+            const auto& l = Snipe;
+            const auto colour = [](const ImVec4& c) { return nlohmann::json::array({c.x, c.y, c.z, c.w}); };
+            j["SnipeBarAnchor"] = l.Anchor;
+            j["SnipeBarLocked"] = l.Locked;
+            j["SnipeBarX"] = l.X;
+            j["SnipeBarY"] = l.Y;
+            j["SnipeBarAbove"] = l.Above;
+            j["SnipeBarWidth"] = l.Width;
+            j["SnipeBarHeight"] = l.Height;
+            j["SnipeBarScale"] = l.Scale;
+            j["SnipeBarScaleWithResolution"] = l.ScaleWithResolution;
+            j["SnipeBarFrame"] = l.Frame;
+            j["SnipeBarTick"] = l.Tick;
+            j["SnipeBarText"] = l.Text;
+            j["SnipeBarTextSize"] = l.TextSize;
+            j["SnipeBarTextShadow"] = l.TextShadow;
+            j["SnipeBarFade"] = l.Fade;
+            j["SnipeBarResultMs"] = l.ResultMs;
+            j["SnipeBarInTowns"] = l.InTowns;
+            j["SnipeBarInHideouts"] = l.InHideouts;
+            j["SnipeBarChargeColor"] = colour(l.ChargeColor);
+            j["SnipeBarWindowColor"] = colour(l.WindowColor);
+            j["SnipeBarLateColor"] = colour(l.LateColor);
+            j["SnipeBarBackColor"] = colour(l.BackColor);
+            j["SnipeBarFrameColor"] = colour(l.FrameColor);
+            j["SnipeBarTextColor"] = colour(l.TextColor);
+        }
         j["RuneShapePathToBest"] = RuneShapePathToBest;
         j["RuneShapeShowWeights"] = RuneShapeShowWeights;
         j["RuneShapeMinimumWeight"] = RuneShapeMinimumWeight;

@@ -8,6 +8,7 @@
 #include "DropMarkers.h"
 #include "ExpeditionOverlay.h"
 #include "PathOverlay.h"
+#include "SnipeBar.h"
 #include "data/QuestLog.h"
 #include "data/FarEntityScan.h"
 #include "data/CampaignGuide.h"
@@ -583,6 +584,7 @@ public:
     RadarQuest::QuestLogReader    questLog;  // debug, off by default
     RadarFar::FarEntityScanner    farScan;   // experimental, off by default (RadarConfig::FarEntityScan)
     ExpeditionOverlay             expedition;
+    SnipeBar                      snipe;     // Misc tab, off by default
     // Guarded game-memory reads and the ServerData address, for the Expedition charge count (set by Radar.cpp).
     RadarExpedition::ReadFn       memoryRead;
     std::function<uintptr_t()>    serverData;
