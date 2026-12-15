@@ -88,12 +88,22 @@ public:
         live.usingAbility = action.Valid && action.IsUsingAbility();
         live.flags = action.Valid ? action.Flags : 0;
         const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
+        // The end animation's length measures the attack time (RadarSnipe::EndAnimationClock).
+        if (live.animationId != m_prevAnim) {
+            if (RadarSnipe::Verdict(m_prevAnim, m_prevName) >= 0) {
+                m_endClock.Ended(nowMs, RadarSnipe::IsIdle(live.animationId, live.animationName)
+                                            || RadarSnipe::IsSnipeChannel(live.animationId, live.animationName, cfg.SnipeBarLearnedAnimation));
+                m_endMeasured = true;
+            }
+            if (RadarSnipe::Verdict(live.animationId, live.animationName) >= 0) m_endClock.Started(nowMs);
+            m_prevAnim = live.animationId;
+            m_prevName = live.animationName;
+        }
         if (learner.Armed(nowMs))
             if (const int learnt = learner.Update(nowMs, live.animationId, live.animationName, live.usingAbility,
                                                   snap.Player.GridPositionX, snap.Player.GridPositionY))
                 cfg.SnipeBarLearnedAnimation = learnt;
         live.channelling = RadarSnipe::IsSnipeChannel(live.animationId, live.animationName, cfg.SnipeBarLearnedAnimation);
-        if (!live.skillFound) live.timing = RadarSnipe::TimingFrom({}, m_keys, cfg.SnipeBarManualAttackMs);
 
         auto release = m_tracker.Update(nowMs, live.channelling, live.timing, ZoneFor(live.timing, cfg));
         if (release) m_judgeUntilMs = nowMs + 300.0;  // the end animation may start a frame or two late
@@ -301,6 +311,7 @@ private:
             m_keys.windowPct = RadarData::StatKeyOf("perfect_timing_window_ms_+%");
         }
         m_stats.clear();
+        m_sets.clear();
         live.skillFound = false;
         // The skill's address is only good this frame: its stats are read straight after.
         bool onBar = false;
@@ -310,9 +321,25 @@ private:
             live.skillFound = true;
             onBar = s.IsOnSkillBar;
             m_stats.clear();
-            for (const auto& st : ctx->Components.EnumerateSkillStats(s.SkillDetailsAddr)) m_stats.emplace_back(st.StatId, st.Value);
+            m_sets.clear();
+            for (const auto& st : ctx->Components.EnumerateSkillStats(s.SkillDetailsAddr)) {
+                m_stats.emplace_back(st.StatId, st.Value);
+                m_sets.push_back(st.SetIndex);
+            }
         }
         live.timing = RadarSnipe::TimingFrom(m_stats, m_keys, cfg.SnipeBarManualAttackMs);
+        auto& t = live.timing;
+        if (t.attackFromGame) {
+            m_lastGameMs = t.attackMs;
+            if (m_endMeasured) m_endClock.LearnShare(t.attackMs);  // one fresh measure against one fresh value
+        } else if (m_endClock.Known()) {
+            t.attackMs = m_endClock.AttackMs();
+            t.source = RadarSnipe::AttackSource::Measured;
+        } else if (m_lastGameMs > 0.f) {
+            t.attackMs = m_lastGameMs;
+            t.source = RadarSnipe::AttackSource::GameEarlier;
+        }
+        m_endMeasured = false;
     }
 
     static bool IsSnipe(const std::string& name) {
@@ -336,7 +363,7 @@ private:
             std::filesystem::create_directories(m_recordPath.parent_path(), ec);
             m_record.open(m_recordPath, std::ios::app);
             if (!m_record) return;
-            m_record << "ms,event,usingAbility,flags,animationId,animationName,channelling,heldMs,attackMs,windowMs,zoneStart,zoneEnd,attackFromGame,stats\n";
+            m_record << "ms,event,usingAbility,flags,animationId,animationName,channelling,heldMs,attackMs,windowMs,zoneStart,zoneEnd,attackSource,endAnimMs,stats(set:key=value)\n";
             m_recordedStats.clear();
         }
         if (m_record.tellp() > kRecordLimit) return;
@@ -349,7 +376,9 @@ private:
         if (m_tracker.Channelling() || live.usingAbility) m_lastActiveMs = nowMs;
         std::string stats;
         if (m_stats != m_recordedStats) {
-            for (const auto& [k, v] : m_stats) stats += std::to_string(k) + "=" + std::to_string(v) + ";";
+            for (size_t i = 0; i < m_stats.size(); ++i)
+                stats += std::to_string(i < m_sets.size() ? m_sets[i] : 0) + ":" + std::to_string(m_stats[i].first) + "="
+                         + std::to_string(m_stats[i].second) + ";";
             m_recordedStats = m_stats;
         }
         if (judged) release = judged;
@@ -359,13 +388,13 @@ private:
         std::string name = live.animationName;
         std::replace(name.begin(), name.end(), ',', ' ');
         char row[256];
-        std::snprintf(row, sizeof(row), "%.1f,%s,%d,0x%x,%d,%s,%d,%.1f,%.1f,%.1f,%.1f,%.1f,%d,", nowMs,
+        std::snprintf(row, sizeof(row), "%.1f,%s,%d,0x%x,%d,%s,%d,%.1f,%.1f,%.1f,%.1f,%.1f,%s,%.1f,", nowMs,
                       judged ? (judged->perfect ? "game-perfect" : "game-not-perfect")
                       : release ? (release->perfect ? "release-in-window" : "release-outside") : "frame",
                       live.usingAbility ? 1 : 0,
                       static_cast<unsigned>(live.flags), live.animationId, name.c_str(), live.channelling ? 1 : 0,
                       release ? release->heldMs : m_tracker.HeldMs(nowMs), t.attackMs, t.windowMs, z.startMs, z.endMs,
-                      t.attackFromGame ? 1 : 0);
+                      RadarSnipe::SourceName(t.source), m_endClock.LastMs());
         m_record << row << stats << '\n';
         if (release) m_record.flush();
     }
@@ -377,6 +406,12 @@ private:
     RadarSnipe::Tracker m_tracker;
     RadarSnipe::StatKeys m_keys;
     std::vector<std::pair<int, int>> m_stats, m_recordedStats;
+    std::vector<int> m_sets;  // each of m_stats' stat set
+    RadarSnipe::EndAnimationClock m_endClock;
+    bool m_endMeasured = false;  // an end animation ended since the last skill read
+    float m_lastGameMs = 0.f;    // the game's attack time when it last gave one
+    int m_prevAnim = -1;
+    std::string m_prevName;
     Clock::time_point m_skillsAt{};
     std::ofstream m_record;
     std::filesystem::path m_recordPath;

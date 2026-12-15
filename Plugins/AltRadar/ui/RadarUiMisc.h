@@ -125,9 +125,14 @@ inline void DrawSnipeTiming(RadarData::RadarConfig& cfg, RadarRender::SnipeBar& 
         ImGui::TextDisabled("Turn the bar on to read Snipe.");
     } else {
         const auto& t = live.timing;
-        if (!live.skillFound) ImGui::Text("Snipe not found among your skills; attack time %.0f ms (by hand)", t.attackMs);
-        else ImGui::Text("Attack time %.0f ms (%s), window %.0f ms (%s)", t.attackMs,
-                         t.attackFromGame ? "game" : "by hand", t.windowMs, t.windowFromGame ? "game" : "base");
+        if (!live.skillFound) ImGui::Text("Snipe not found among your skills; attack time %.0f ms (%s)", t.attackMs,
+                                          RadarSnipe::SourceName(t.source));
+        else ImGui::Text("Attack time %.0f ms (%s), window %.0f ms (%s)", t.attackMs, RadarSnipe::SourceName(t.source),
+                         t.windowMs, t.windowFromGame ? "game" : "base");
+        Tip("game: the game's attack speed for Snipe, now (it works it out for the skill whose stats it shows).\n"
+            "measured: from how long Snipe's end animation lasted after your last shot, so it follows your\n"
+            "attack speed one shot late. game, earlier: the game's last figure. by hand: the slider above,\n"
+            "until the first shot or the game gives one.");
         ImGui::Text("Animation %d %s, action flags 0x%x%s", live.animationId, live.animationName.c_str(),
                     static_cast<unsigned>(live.flags), live.channelling ? ": channelling Snipe" : live.usingAbility ? ": using a skill" : "");
     }

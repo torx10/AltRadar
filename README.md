@@ -25,8 +25,9 @@ Plugins settings tab inside POE2Fixer.
 
 - **Snipe timing bar**: while you channel Snipe, a cast bar fills towards the Perfect Timing
   window. Snipe's attack time is the time to a perfect release, so the window moves with your
-  attack speed: the bar reads the skill's attack speed and window from the game when each channel
-  starts. It knows the channel by Snipe's animation (SnipeChannel), and after each release the game's
+  attack speed: the bar takes the skill's attack speed from the game when it has evaluated it, and
+  otherwise measures it from Snipe's end animation after each shot (133% of the attack time), so it
+  follows attack speed changes one shot late. It knows the channel by Snipe's animation (SnipeChannel), and after each release the game's
   own end animation (SnipeChannelEndPerfect or SnipeChannelEnd) says whether it was perfect; those
   verdicts place the window, so it lines up with the game after a few shots. Size, rounding, colours, text, fade,
   towns and hideouts, and its place (above your character or fixed on screen) are set on the tab,

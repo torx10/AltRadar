@@ -547,6 +547,27 @@ static void TestSnipeTiming() {
     feed(5, false, 0.f, AnimationLearner::kArmedMs + 50.0);
     assert(learnt == 0 && !learn.Armed(ms));
 
+    // The attack time from the end animation: 133% of it by default, the share learnt from the game.
+    EndAnimationClock endClock;
+    assert(!endClock.Known());
+    endClock.Ended(500.0, true);  // never started: nothing
+    endClock.Started(1000.0);
+    endClock.Ended(2330.0, true);
+    assert(endClock.Known() && close(endClock.AttackMs(), 1000.f) && close(endClock.LastMs(), 1330.f));
+    endClock.Started(3000.0);
+    endClock.Ended(3200.0, false);  // cut short by a move: not counted
+    assert(close(endClock.AttackMs(), 1000.f));
+    endClock.Started(4000.0);
+    endClock.Ended(4040.0, true);   // too short to be one
+    endClock.Started(5000.0);
+    endClock.Ended(6064.0, true);   // faster now: 800 ms
+    endClock.Started(7000.0);
+    endClock.Ended(8064.0, true);
+    assert(close(endClock.AttackMs(), 800.f));  // the median of 1330, 1064, 1064
+    endClock.LearnShare(532.f);                 // the game says 532 ms: the animation is twice that
+    assert(close(endClock.Share(), 2.f) && close(endClock.AttackMs(), 532.f));
+    assert(std::string(SourceName(AttackSource::Measured)) == "measured" && IsIdle(0, "") && IsIdle(5, "idle") && !IsIdle(69, ""));
+
     // The channel and the game's verdict, by Animation.dat row or name.
     assert(IsSnipeChannel(69, "") && IsSnipeChannel(3, "snipechannel") && IsSnipeChannel(12, "", 12));
     assert(!IsSnipeChannel(70, "SnipeChannelEnd") && !IsSnipeChannel(499, "SnipersMark") && !IsSnipeChannel(0, "", 0));

@@ -40,11 +40,64 @@ struct StatKeys {
     int windowPct = 0;         // perfect_timing_window_ms_+%
 };
 
+// Where the attack time came from, best first.
+enum class AttackSource { Hand, GameEarlier, Measured, Game };
+
 struct Timing {
     float attackMs = 0.f;          // to the perfect release
     float windowMs = kBaseWindowMs;
-    bool attackFromGame = false;   // false: the attack time set by hand
+    bool attackFromGame = false;   // the game's attack speed for the skill, evaluated now
     bool windowFromGame = false;   // false: the base window, unscaled
+    AttackSource source = AttackSource::Hand;
+};
+
+inline const char* SourceName(AttackSource s) {
+    switch (s) {
+        case AttackSource::Game: return "game";
+        case AttackSource::Measured: return "measured";
+        case AttackSource::GameEarlier: return "game, earlier";
+        default: return "by hand";
+    }
+}
+
+// Snipe's attack time measured from its end animation, for when the game has not evaluated the
+// skill's attack speed (it evaluates it only for the skill it shows stats for). The game plays the end
+// animation for a set share of the attack time (channel_end_duration_as_%_of_use_time, 133 in
+// SnipePlayer's stat set), so it follows every change of attack speed, one shot late. The share is
+// learnt again whenever the game does give its own attack time. Only an end animation that ran its
+// course counts: one followed by standing idle or the next channel, not cut short by a move or dodge.
+// shortcut: the median of the last three, so a cut-short one that slips through moves it little.
+class EndAnimationClock {
+public:
+    static constexpr float kShare = 1.33f;
+
+    void Started(double nowMs) { m_startMs = nowMs; }
+    void Ended(double nowMs, bool ranItsCourse) {
+        if (m_startMs < 0.0) return;
+        const float d = static_cast<float>(nowMs - m_startMs);
+        m_startMs = -1.0;
+        if (!ranItsCourse || d < 100.f || d > 6000.f) return;
+        if (m_last.size() >= 3) m_last.erase(m_last.begin());
+        m_last.push_back(d);
+    }
+    void LearnShare(float gameAttackMs) {
+        if (!m_last.empty() && gameAttackMs > 0.f) m_share = std::clamp(Median() / gameAttackMs, 0.2f, 4.f);
+    }
+    bool Known() const { return !m_last.empty(); }
+    float AttackMs() const { return Median() / m_share; }
+    float LastMs() const { return m_last.empty() ? 0.f : m_last.back(); }
+    float Share() const { return m_share; }
+
+private:
+    float Median() const {
+        if (m_last.empty()) return 0.f;
+        std::vector<float> v = m_last;
+        std::sort(v.begin(), v.end());
+        return v[v.size() / 2];
+    }
+    double m_startMs = -1.0;
+    std::vector<float> m_last;
+    float m_share = kShare;
 };
 
 // From the skill's evaluated stats (key, value), with the attack time set by hand when the game
@@ -62,6 +115,7 @@ inline Timing TimingFrom(const std::vector<std::pair<int, int>>& stats, const St
     Timing t;
     t.attackFromGame = aps100 > 0;
     t.attackMs = t.attackFromGame ? 100000.f / static_cast<float>(aps100) : manualAttackMs;
+    t.source = t.attackFromGame ? AttackSource::Game : AttackSource::Hand;
     if (window > 0) {
         t.windowMs = static_cast<float>(window);
         t.windowFromGame = true;
@@ -160,6 +214,8 @@ inline bool SameNoCase(std::string_view a, std::string_view b) {
 inline bool IsSnipeChannel(int id, std::string_view name, int learnt = 0) {
     return id == kSnipeChannel || SameNoCase(name, "SnipeChannel") || (learnt > 0 && id == learnt);
 }
+
+inline bool IsIdle(int id, std::string_view name) { return id == 0 || SameNoCase(name, "Idle"); }
 
 // The game's verdict on a release, from the animation after the channel: 1 perfect, 0 not, -1 another
 // animation (a dodge or a cancel, or a host that numbers animations otherwise).
