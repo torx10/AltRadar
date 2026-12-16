@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 13;
+    static constexpr int kSchemaVersion = 14;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -122,6 +122,9 @@ public:
             {"stock.free_wisp_vivid", "stock.free_wisp_primal", "stock.free_wisp_wild", "stock.free_wisp_sacred",
              "stock.free_wisp_abyss"},
             {}},
+        // A boss on the player's side (a captured or tamed one, e.g. a minion build's boss monkey) keeps
+        // the game's boss minimap flag: the POI rule now wants it hostile, so it shows as a friendly.
+        {14, {}, {"stock.poi_monster"}, {}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {

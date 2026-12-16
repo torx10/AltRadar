@@ -356,6 +356,8 @@ inline EntityClassification ClassifyByLegacy(const PluginSDK::Entity& e, std::st
             return wrap(BuildBaseMarker(icons, "Special NPC", RadarData::MarkerShape::Chat,
                                         MarkerColor(255, 217, 51, 242), 4.8f, 30.f));
         case ES::POIMonster:
+            // A boss on the player's side keeps the game's boss flag: it is a friendly (below).
+            if (e.EntityState == EST::MonsterFriendly) break;
             return wrap(BuildMarker(RadarData::MarkerShape::Skull, MarkerColor(255, 115, 0), 8.0f,
                                     30.f, &icons.poiMonsterDefault));
         case ES::PinnacleBoss:

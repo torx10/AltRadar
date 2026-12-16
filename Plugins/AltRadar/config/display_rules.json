@@ -2645,7 +2645,7 @@
             "Navigable": false,
             "Poi": "",
             "Rarity": "",
-            "Reaction": "",
+            "Reaction": "Hostile",
             "RememberUntilZone": false,
             "Shape": "Skull",
             "Size": 8.0,
@@ -3224,5 +3224,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 13
+    "SchemaVersion": 14
 }

@@ -1614,6 +1614,21 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     assert(fromV12[IndexOf(fromV12, "stock.free_wisp_abyss")].stat == "azmeri_spirit_boost");
     assert(StockIds(fromV12) == StockIds(defaults));
     assert(IconTables::ParseDisplayRule(IconTables::WriteDisplayRule(freeVividNow)).stat == "azmeri_spirit_boost");
+
+    // A schema-13 file gets the POI (boss) rule limited to hostiles, so a boss on the player's side (a
+    // minion build's captured boss) shows as a friendly; the user's colour stays.
+    assert(defaults[IndexOf(defaults, "stock.poi_monster")].reaction == "Hostile");
+    assert(IndexOf(defaults, "stock.monster_friendly") != SIZE_MAX);
+    auto v13 = defaults;
+    auto& poi = v13[IndexOf(v13, "stock.poi_monster")];
+    poi.reaction.clear();
+    poi.markerColor = {6, 6, 6, 255};
+    WriteRulesFile(pluginDir, v13, 13);
+    std::vector<DisplayRule> fromV13;
+    DisplayRulesStore::Load(pluginDir, fromV13);
+    const auto& poiNow = fromV13[IndexOf(fromV13, "stock.poi_monster")];
+    assert(poiNow.reaction == "Hostile" && poiNow.markerColor.r == 6);
+    assert(StockIds(fromV13) == StockIds(defaults));
 }
 
 // Stand-in for PluginSDK::AreaRoom (the SDK header needs Windows).
