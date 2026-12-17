@@ -48,6 +48,7 @@
 #include "data/Expedition.h"
 #include "data/ExpeditionMemory.h"
 #include "data/ExpeditionPlan.h"
+#include "data/EncounterState.h"
 #include "data/SnipeGameWindow.h"
 #include "data/SnipeMemoryFinder.h"
 #include "data/SnipeTiming.h"
@@ -890,6 +891,43 @@ static void TestExpeditionMemory() {
     assert(RecalledNear(targets, Kind::Remnant, 10.f, 10.f)->first == 2u);
     assert(RecalledNear(targets, Kind::Marker, 12.f, 10.f) == targets.end());  // too far
     assert(RecalledNear(targets, Kind::Marker, 40.f, 40.f) == targets.end());  // already read this visit
+}
+
+// Finished league encounters: by the game's minimap icon, what a rule does then, kept per area.
+static void TestEncounterState() {
+    using namespace RadarData;
+    assert(IsFinishedIcon("RitualRuneFinished") && IsFinishedIcon("IncursionArchitectInactive") && IsFinishedIcon("AbyssPitInactive"));
+    assert(IsFinishedIcon("DeliriumShardRedDeactive") && IsFinishedIcon("IncursionEncounterComplete") && IsFinishedIcon("TitanGrottoEntranceInActive"));
+    assert(!IsFinishedIcon("RitualRune") && !IsFinishedIcon("IncursionArchitectActive") && !IsFinishedIcon("Breach") && !IsFinishedIcon(""));
+    assert(WhenDoneOf("") == WhenDone::Keep && WhenDoneOf("dim") == WhenDone::Dim && WhenDoneOf("Hide") == WhenDone::Hide);
+    assert(WhenDoneOf("other") == WhenDone::Keep);
+    const unsigned dimmed = DimmedColor(0xFF2040E0u);  // ABGR: a strong red, opaque
+    assert(((dimmed >> 24) & 0xFFu) == 0x7Fu && (dimmed & 0xFFu) == ((dimmed >> 8) & 0xFFu));  // half alpha, grey
+
+    // Kept for the area: leaving and coming back keeps it; another area starts empty.
+    EncounterMemory mem;
+    mem.Enter("Map|a1");
+    const std::string ritual = EncounterMemory::KeyOf("stock.ritual", "Metadata/Terrain/Leagues/Ritual/RitualRuneInteractable", 100.f, 200.f);
+    assert(!mem.Finished(ritual));
+    mem.MarkFinished(ritual);
+    assert(mem.Finished(ritual) && mem.Finished(EncounterMemory::KeyOf("stock.ritual", "Metadata/Terrain/Leagues/Ritual/RitualRuneInteractable", 101.f, 199.f)));
+    assert(!mem.Finished(EncounterMemory::KeyOf("stock.breach", "Metadata/Terrain/Leagues/Ritual/RitualRuneInteractable", 100.f, 200.f)));
+    mem.Enter("Hideout|h1");
+    assert(!mem.Finished(ritual) && mem.Count() == 0);
+    mem.Enter("Map|a1");
+    assert(mem.Finished(ritual));
+    mem.Enter("Map|b2");
+    assert(!mem.Finished(ritual));
+
+    // The rule fields round-trip, and the stock rules carry their settings.
+    DisplayRule r;
+    r.encounter = "Dim";
+    r.hideUnderground = true;
+    const auto back = IconTables::ParseDisplayRule(IconTables::WriteDisplayRule(r));
+    assert(back.encounter == "Dim" && back.hideUnderground);
+    const auto defaults = IconTables::DefaultDisplayRules();
+    auto stock = [&](const char* id) { return *std::find_if(defaults.begin(), defaults.end(), [&](const DisplayRule& d) { return d.id == id; }); };
+    assert(stock("stock.ritual").encounter == "Dim" && stock("stock.breach").encounter == "Hide" && stock("stock.abyss").encounter == "Dim");
 }
 
 // The player's say on a monolith, and what the map's monoliths are worth together.
@@ -1758,6 +1796,18 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     const auto& poiNow = fromV13[IndexOf(fromV13, "stock.poi_monster")];
     assert(poiNow.reaction == "Hostile" && poiNow.markerColor.r == 6);
     assert(StockIds(fromV13) == StockIds(defaults));
+
+    // A schema-14 file gets the encounter settings on Ritual, Breach and Abyss, keeping the user's colour.
+    auto v14 = defaults;
+    auto& ritual = v14[IndexOf(v14, "stock.ritual")];
+    ritual.encounter.clear();
+    ritual.markerColor = {5, 5, 5, 255};
+    v14[IndexOf(v14, "stock.breach")].encounter.clear();
+    WriteRulesFile(pluginDir, v14, 14);
+    std::vector<DisplayRule> fromV14;
+    DisplayRulesStore::Load(pluginDir, fromV14);
+    assert(fromV14[IndexOf(fromV14, "stock.ritual")].encounter == "Dim" && fromV14[IndexOf(fromV14, "stock.ritual")].markerColor.r == 5);
+    assert(fromV14[IndexOf(fromV14, "stock.breach")].encounter == "Hide");
 }
 
 // Stand-in for PluginSDK::AreaRoom (the SDK header needs Windows).
@@ -4173,6 +4223,7 @@ int main() {
     TestSnipeGameWindow();
     TestExpeditionPlan();
     TestMonolithChoice();
+    TestEncounterState();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");

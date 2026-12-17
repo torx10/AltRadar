@@ -1,11 +1,15 @@
 #pragma once
 
 // The entity markers for this frame, rebuilt when the entity list changes, plus markers remembered
-// until the area changes (rules with Remember until zone).
+// until the area changes (rules with Remember until zone). A rule with "When done" set reads its
+// entities' minimap icon to tell a finished encounter (data/EncounterState.h); one with "Hide when
+// underground" reads its monsters' Targetable. Both only for the entities those rules match.
 
 #include "EntityClassifier.h"
 #include "EntityMarkers.h"
 #include "MapProjection.h"
+#include "PoiDrawCache.h"
+#include "data/EncounterState.h"
 #include "data/RadarConfig.h"
 #include "data/TargetDatabase.h"
 #include "data/TextUtil.h"
@@ -77,6 +81,22 @@ struct EntityDrawCache {
     };
     std::unordered_map<uintptr_t, CachedStats> statCache;
     std::unordered_map<std::string, RememberedMarker> remembered;
+    // Finished encounters, kept per area (data/EncounterState.h), and minimap icon ids by entity
+    // address, re-read twice a second: an encounter's icon changes once, when it ends.
+    RadarData::EncounterMemory encounters;
+    struct CachedIcon {
+        std::chrono::steady_clock::time_point readAt;
+        std::string id;
+    };
+    std::unordered_map<uintptr_t, CachedIcon> iconCache;
+    const std::string& IconIdOf(PluginSDK::Context* ctx, const PluginSDK::Entity& e, std::chrono::steady_clock::time_point now) {
+        auto& cached = iconCache[e.Address];
+        if (cached.readAt == std::chrono::steady_clock::time_point{} || now - cached.readAt >= std::chrono::milliseconds(500)) {
+            cached.id = PoiDrawCache::MinimapIconId(ctx, e);
+            cached.readAt = now;
+        }
+        return cached.id;
+    }
     std::unordered_set<std::string>                  liveRememberedKeys;
     uint64_t                              lastSnapshotTime = 0;
 
@@ -88,6 +108,7 @@ struct EntityDrawCache {
         modCache.clear();
         buffCache.clear();
         statCache.clear();
+        iconCache.clear();
         remembered.clear();
         liveRememberedKeys.clear();
         lastSnapshotTime = 0;
@@ -231,6 +252,7 @@ struct EntityDrawCache {
             return cached.values;
         };
         if (!ctx) return;
+        encounters.Enter(RadarExpedition::AreaKey(snap.CurrentAreaName, snap.CurrentAreaHash));
         std::unordered_map<uint32_t, ImU32> runeshapeColors;
         if (AnyRuleUsesRuneshapeColor(icons)) {
             try {
@@ -269,6 +291,26 @@ struct EntityDrawCache {
 
             const auto marker = ClassifyEntity(ctx, e, path, icons, cfg, &modsLookup, &buffsLookup, &statsLookup);
             if (!marker.matched || marker.hidden) continue;
+            // A monster hidden underground, for rules that leave those out: alive but not targetable.
+            if (marker.matchedRule && marker.matchedRule->hideUnderground && e.EntityType == PluginSDK::EntityType::Monster
+                && e.Components.Targetable != 0) {
+                const auto t = ctx->Components.ReadTargetable(e.Components.Targetable);
+                if (t.Valid && (!t.IsTargetable || t.HiddenFromPlayer)) continue;
+            }
+            // A finished encounter: dimmed with no path, or not drawn, as its rule says.
+            bool done = false;
+            if (marker.matchedRule) {
+                const auto when = RadarData::WhenDoneOf(marker.matchedRule->encounter);
+                if (when != RadarData::WhenDone::Keep) {
+                    const std::string key = RadarData::EncounterMemory::KeyOf(marker.matchedRule->id, path, e.GridPositionX, e.GridPositionY);
+                    done = encounters.Finished(key);
+                    if (!done && e.Components.HasMinimapIcon() && RadarData::IsFinishedIcon(IconIdOf(ctx, e, now))) {
+                        done = true;
+                        encounters.MarkFinished(key);
+                    }
+                    if (done && when == RadarData::WhenDone::Hide) continue;
+                }
+            }
             cmd.markerShape = marker.style.shape;
             cmd.markerSize = marker.style.size;
             cmd.markerColor = marker.style.color;
@@ -290,8 +332,9 @@ struct EntityDrawCache {
                     cmd.markerColor = it->second;
             }
             if (e.IsSleeping && !wisp) cmd.markerColor = HalveAlpha(cmd.markerColor);
+            if (done) cmd.markerColor = RadarData::DimmedColor(cmd.markerColor);
 
-            if (marker.matchedRule && marker.matchedRule->navigable && snap.Player.IsValid) {
+            if (marker.matchedRule && marker.matchedRule->navigable && snap.Player.IsValid && !done) {
                 const float dx = e.GridPositionX - snap.Player.GridPositionX, dy = e.GridPositionY - snap.Player.GridPositionY;
                 const float d2 = dx * dx + dy * dy;
                 auto hit = std::find_if(pathHits.begin(), pathHits.end(),

@@ -772,7 +772,7 @@
                 255
             ],
             "Enabled": true,
-            "Encounter": "",
+            "Encounter": "Dim",
             "Hide": false,
             "Id": "stock.ritual",
             "Label": "Ritual",
@@ -806,7 +806,7 @@
                 255
             ],
             "Enabled": true,
-            "Encounter": "",
+            "Encounter": "Dim",
             "Hide": false,
             "Id": "stock.abyss",
             "Label": "",
@@ -841,7 +841,7 @@
                 255
             ],
             "Enabled": true,
-            "Encounter": "",
+            "Encounter": "Hide",
             "Hide": false,
             "Id": "stock.breach",
             "Label": "Breach",
@@ -3224,5 +3224,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 14
+    "SchemaVersion": 15
 }

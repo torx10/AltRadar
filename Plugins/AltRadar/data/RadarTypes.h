@@ -214,8 +214,9 @@ struct DisplayRule {
     std::string              life;
     std::string              chest;
     std::string              poi;
-    // Persisted/exposed for future rule filtering work; runtime matching does not use this yet.
+    // What a finished encounter's marker does (data/EncounterState.h): "" keep, "Dim" (no path), "Hide".
     std::string              encounter;
+    bool                     hideUnderground = false;  // a monster hidden underground (not targetable) is not drawn
     MarkerShape              markerShape = MarkerShape::Circle;
     bool                     useRuneshapeColor = false;
     Rgba8                    markerColor{255, 217, 38, 255};

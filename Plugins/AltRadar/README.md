@@ -90,7 +90,12 @@ Seven tabs, grouped by what you are doing:
   **Path to the nearest**): your own
   rules first (checked before the built-in ones, and the only ones you reorder), then the built-in
   rules in groups (Monsters, Strongboxes and chests, Encounters, Travel and town, Quests and NPCs,
-  Players, Hidden from the map), each with a count and All on / All off; rules can also match an entity's model (`Model`), which is how the Vaal, Ezomyte, Ventor's
+  Players, Hidden from the map), each with a count and All on / All off. A rule's **When done**
+  says what happens once the game marks a league encounter finished (its minimap icon turns
+  inactive): **Dim** shows it greyed with no path (a finished Ritual or Abyss, by default), **Hide**
+  stops drawing it (a closed Breach); finished ones stay finished after a trip to your hideout.
+  Monsters that burrow are drawn before they come out; **Hide when underground** on a rule leaves
+  that rule's monsters out while they are hidden. Rules can also match an entity's model (`Model`), which is how the Vaal, Ezomyte, Ventor's
   and Etched Beetle strongboxes are told apart. Rares with dangerous affixes (PoE2 0.5.5 data) are
   marked and labelled Slow, Drain, Immune or Hazard; Amanamu's monsters (labelled In Void while
   they cannot be hurt there: pull them out), Expedition rares with the Bond rune (may pass a

@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 14;
+    static constexpr int kSchemaVersion = 15;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -125,6 +125,9 @@ public:
         // A boss on the player's side (a captured or tamed one, e.g. a minion build's boss monkey) keeps
         // the game's boss minimap flag: the POI rule now wants it hostile, so it shows as a friendly.
         {14, {}, {"stock.poi_monster"}, {}},
+        // A finished Ritual and Abyss show dimmed with no path, a closed Breach is no longer drawn
+        // (DisplayRule::encounter, data/EncounterState.h).
+        {15, {}, {"stock.ritual", "stock.breach", "stock.abyss"}, {}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
@@ -143,6 +146,7 @@ public:
         to.chest = from.chest;
         to.poi = from.poi;
         to.encounter = from.encounter;
+        to.hideUnderground = from.hideUnderground;
     }
 
     // Applies every change newer than fileVersion; returns how many rules were added, fixed, moved or

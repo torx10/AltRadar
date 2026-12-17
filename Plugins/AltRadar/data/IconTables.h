@@ -141,6 +141,7 @@ struct IconTables {
         rule.chest = j.value("Chest", std::string{});
         rule.poi = j.value("Poi", std::string{});
         rule.encounter = j.value("Encounter", std::string{});
+        rule.hideUnderground = j.value("HideUnderground", false);
         rule.markerShape = ParseMarkerShape(j.value("Shape", std::string("Circle")));
         if (rule.markerShape == MarkerShape::None) rule.markerShape = MarkerShape::Circle;
         rule.useRuneshapeColor = j.value("UseRuneshapeColor", false);
@@ -179,6 +180,7 @@ struct IconTables {
                 {"Chest", rule.chest},
                 {"Poi", rule.poi},
                 {"Encounter", rule.encounter},
+                {"HideUnderground", rule.hideUnderground},
                 {"Shape", MarkerShapeName(rule.markerShape)},
                 {"UseRuneshapeColor", rule.useRuneshapeColor},
                 {"Color", WriteColor(rule.markerColor)},

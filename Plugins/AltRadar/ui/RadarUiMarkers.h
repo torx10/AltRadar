@@ -603,6 +603,18 @@ inline void DrawDisplayRuleMatcherFields(RadarData::DisplayRule& rule, bool edit
                           "classifier. The action style below is editable.");
     }
     ImGui::EndDisabled();
+    DrawRuleEditorRowGap();
+    DrawRuleEditorTextLabel("When done", kFilterWidth);
+    DrawRuleSelect((std::string(idPrefix) + "##WhenDone").c_str(), rule.encounter, {"Dim", "Hide"}, kFilterWidth);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("For a league encounter (Ritual, Breach, Abyss, ...): once the game marks it finished (its\n"
+                          "minimap icon turns inactive), Dim shows it greyed with no path and Hide stops drawing it.\n"
+                          "any: as before. Finished ones stay finished after a trip to your hideout.");
+    ImGui::SameLine();
+    ImGui::Checkbox((std::string("Hide when underground") + idPrefix + "##HideUnderground").c_str(), &rule.hideUnderground);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Monsters that burrow are drawn before they come out. Tick this to leave them out while they\n"
+                          "are hidden (alive but not targetable). For this rule's monsters only.");
     ImGui::EndGroup();
 }
 
