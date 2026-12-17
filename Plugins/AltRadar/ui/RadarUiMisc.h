@@ -107,6 +107,23 @@ inline void DrawSnipeTiming(RadarData::RadarConfig& cfg, RadarRender::SnipeBar& 
     } else if (cfg.SnipeBarAutoPlace) {
         ImGui::TextDisabled("Not learnt yet: until your first perfect release, the window is placed as below.");
     }
+    Check("Read the window from the game", "snipeGameWindow", &cfg.SnipeBarGameWindow,
+          "While you channel, the bar reads the game's own Perfect Timing state and moves the window to the\n"
+          "moment the game opens it, and ends it when the game closes it. Each shot then places the next\n"
+          "ones exactly. It finds where the game keeps this on your first channel of the session.");
+    if (cfg.SnipeBarGameWindow) {
+        ImGui::SameLine();
+        const auto& gw = bar.gameWindow;
+        if (!gw.Learned()) ImGui::TextDisabled("looking: channel Snipe once");
+        else ImGui::TextDisabled("found (Actor +0x%llx), %d channels%s%s", static_cast<unsigned long long>(gw.Offset()), gw.Shots(),
+                                 gw.Confirmed() ? "" : ", no window seen yet",
+                                 bar.gameWindowState >= 0 ? (bar.gameWindowState == 0 ? ": charging" : bar.gameWindowState == 3 ? ": closed" : ": open")
+                                                          : "");
+        if (bar.calibrator.Openings() > 0) {
+            ImGui::TextDisabled("Game's window: opens %.0f ms after full charge, %.0f ms long (last %d shots)",
+                                cfg.SnipeBarCalibratedMs, bar.calibrator.OpenedWindowMs(), bar.calibrator.Openings());
+        }
+    }
     const LabelColumn col({"Window", "Offset", "Attack time by hand"});
     ImGui::BeginDisabled(cfg.SnipeBarAutoPlace && cfg.SnipeBarCalibrated);
     col.Row("Window");

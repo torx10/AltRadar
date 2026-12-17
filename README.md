@@ -29,7 +29,11 @@ Plugins settings tab inside POE2Fixer.
   otherwise measures it from Snipe's end animation after each shot (133% of the attack time), so it
   follows attack speed changes one shot late. It knows the channel by Snipe's animation (SnipeChannel), and after each release the game's
   own end animation (SnipeChannelEndPerfect or SnipeChannelEnd) says whether it was perfect; those
-  verdicts place the window, so it lines up with the game after a few shots. Size, rounding, colours, text, fade,
+  verdicts place the window, so it lines up with the game after a few shots. "Read the window from
+  the game" (on by default) goes further: while you channel, it reads the game's own Perfect Timing
+  state, so the window jumps to the exact moment the game opens it and ends when the game closes it,
+  and each shot places the next ones exactly (state layout as documented by the PerfectRelease
+  plugin). It finds where the game keeps this on your first channel of each session. Size, rounding, colours, text, fade,
   towns and hideouts, and its place (above your character or fixed on screen) are set on the tab,
   with a live preview. Unlock it to drag it where you want, then right-click to lock it. "Record to
   logs/snipe_timing.csv" logs each channel, release and verdict.

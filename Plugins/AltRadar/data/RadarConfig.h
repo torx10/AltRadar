@@ -164,6 +164,7 @@ struct RadarConfig {
     float SnipeBarManualAttackMs = 1000.f;  // used when the game gives no attack time
     int   SnipeBarLearnedAnimation = 0;  // Snipe's channel animation as learnt on the Misc tab; 0 = not learnt
     bool  SnipeBarAutoPlace = true;     // place the window from the game's verdicts on each release
+    bool  SnipeBarGameWindow = true;    // read the game's own window state while channelling (data/SnipeGameWindow.h)
     bool  SnipeBarCalibrated = false;   // and they have placed it:
     float SnipeBarCalibratedMs = 0.f;   // its start, ms after full charge
     std::string SnipeBarMemorySpeed;    // the attack speed's place in memory, once found (RadarSnipe::Encode); empty = none
@@ -369,6 +370,7 @@ struct RadarConfig {
         SnipeBarManualAttackMs = std::clamp(j.value("SnipeBarManualAttackMs", SnipeBarManualAttackMs), 200.f, 4000.f);
         SnipeBarLearnedAnimation = std::max(0, j.value("SnipeBarLearnedAnimation", SnipeBarLearnedAnimation));
         SnipeBarAutoPlace = j.value("SnipeBarAutoPlace", SnipeBarAutoPlace);
+        SnipeBarGameWindow = j.value("SnipeBarGameWindow", SnipeBarGameWindow);
         SnipeBarCalibrated = j.value("SnipeBarCalibrated", SnipeBarCalibrated);
         SnipeBarCalibratedMs = std::clamp(j.value("SnipeBarCalibratedMs", SnipeBarCalibratedMs), -2000.f, 2000.f);
         if (j.contains("SnipeBarMemorySpeed") && j["SnipeBarMemorySpeed"].is_string())
@@ -547,6 +549,7 @@ struct RadarConfig {
         j["SnipeBarManualAttackMs"] = SnipeBarManualAttackMs;
         j["SnipeBarLearnedAnimation"] = SnipeBarLearnedAnimation;
         j["SnipeBarAutoPlace"] = SnipeBarAutoPlace;
+        j["SnipeBarGameWindow"] = SnipeBarGameWindow;
         j["SnipeBarCalibrated"] = SnipeBarCalibrated;
         j["SnipeBarCalibratedMs"] = SnipeBarCalibratedMs;
         j["SnipeBarMemorySpeed"] = SnipeBarMemorySpeed;

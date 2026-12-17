@@ -48,6 +48,7 @@
 #include "data/Expedition.h"
 #include "data/ExpeditionMemory.h"
 #include "data/ExpeditionPlan.h"
+#include "data/SnipeGameWindow.h"
 #include "data/SnipeMemoryFinder.h"
 #include "data/SnipeTiming.h"
 
@@ -55,6 +56,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <iterator>
 #include <sstream>
@@ -606,6 +608,118 @@ static void TestSnipeTiming() {
     cal.Add(shotAt(300.f, false));
     float spread = 0.f;
     assert(cal.Known() && close(cal.StartMs(&spread), -85.f) && close(spread, 85.f));
+    cal.Clear();
+    assert(!cal.Known() && cal.Shots() == 0);
+}
+
+// The game's own Perfect Timing state: the helper among the action's parts, found from the Actor.
+static void TestSnipeGameWindow() {
+    using namespace RadarSnipe;
+    const auto close = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+    // A fake process: Actor -> (at +0x1a8) action -> parts list -> {0x05 decoy, 0x0B helper}.
+    constexpr uintptr_t kActor = 0x100000, kAction = 0x200000, kParts = 0x300000, kHelper = 0x400000, kDecoy = 0x500000;
+    constexpr uint64_t kVtable = 0x7FF600001000ull;
+    std::map<uintptr_t, std::vector<uint8_t>> mem;
+    mem[kActor].assign(0x1000, 0);
+    mem[kAction].assign(0x400, 0);
+    mem[kParts].assign(32, 0);
+    mem[kHelper].assign(0x40, 0);
+    mem[kDecoy].assign(0x40, 0);
+    const auto put = [&](uintptr_t block, size_t off, const void* v, size_t n) { std::memcpy(mem[block].data() + off, v, n); };
+    const auto put64 = [&](uintptr_t block, size_t off, uint64_t v) { put(block, off, &v, 8); };
+    const auto setState = [&](int32_t st) { put(kHelper, kHelperStateOffset, &st, 4); };
+    const ReadMemory read = [&](uintptr_t a, void* out, size_t n) {
+        auto it = mem.upper_bound(a);
+        if (it == mem.begin()) return false;
+        --it;
+        if (a + n > it->first + it->second.size()) return false;
+        std::memcpy(out, it->second.data() + (a - it->first), n);
+        return true;
+    };
+    put64(kActor, 0x40, kDecoy);    // a pointer to something without parts
+    put64(kActor, 0x1a8, kAction);
+    put64(kAction, kActionPartsOffset, kParts);
+    put64(kAction, kActionPartsOffset + 8, kParts + 32);
+    const uint16_t decoyType = 0x05, helperType = kHelperPartType;
+    put(kParts, 0, &decoyType, 2);
+    put64(kParts, 8, kDecoy);
+    put(kParts, 16, &helperType, 2);
+    put64(kParts, 24, kHelper);
+    put64(kHelper, 0, kVtable);
+    put64(kDecoy, 0, kVtable + 0x100);
+    setState(kCharging);
+
+    GameWindowWatch watch;
+    assert(!watch.Read(read, kActor).valid);  // nothing learnt
+    assert(watch.Learn(read, kActor) && watch.Offset() == 0x1a8 && !watch.Confirmed());
+    auto h = watch.Read(read, kActor);
+    assert(h.valid && h.state == kCharging && h.helper == kHelper && h.vtable == kVtable);
+    setState(kWindowOpen);
+    assert(watch.Read(read, kActor).state == kWindowOpen);
+    setState(7);  // not a state: no helper
+    assert(!watch.Read(read, kActor).valid);
+    setState(kWindowClosed);
+    put64(kHelper, 0, kVtable + 8);  // another object in its place: not the helper
+    assert(!watch.Read(read, kActor).valid);
+    put64(kHelper, 0, kVtable);
+    put64(kAction, kActionPartsOffset + 8, kParts + 24);  // a list that is not whole entries
+    assert(!watch.Read(read, kActor).valid);
+    put64(kAction, kActionPartsOffset + 8, kParts + 32);
+    watch.ChannelEnded(true, true);
+    assert(watch.Confirmed() && watch.Shots() == 1);
+    // Three channels in a row without a helper: learnt again.
+    watch.ChannelEnded(false, false);
+    watch.ChannelEnded(false, false);
+    assert(watch.Learned());
+    watch.ChannelEnded(false, false);
+    assert(!watch.Learned());
+    // Learnt but never seen to open a window in three channels: the wrong pointer, forgotten.
+    assert(watch.Learn(read, kActor));
+    for (int i = 0; i < 3; ++i) watch.ChannelEnded(true, false);
+    assert(!watch.Learned());
+    // No helper anywhere: nothing learnt.
+    put64(kActor, 0x1a8, 0);
+    assert(!watch.Learn(read, kActor) && !watch.Learn(read, 0) && !watch.Learn(nullptr, kActor));
+
+    // The shot's window moves to where the game opened it, keeping its length, and ends where it closed.
+    Timing shot;
+    shot.attackMs = 1000.f;
+    shot.windowMs = 300.f;
+    Tracker t;
+    t.Update(0.0, true, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f));
+    t.GameState(500.0, kCharging);
+    assert(!t.GameOpened() && close(t.ShotZone().startMs, 1000.f));
+    t.GameState(1080.0, kWindowOpen, 20.f);  // opened 80 ms late; a 20 ms offset for ping
+    assert(t.GameOpened() && close(t.ShotZone().startMs, 1100.f) && close(t.ShotZone().endMs, 1400.f));
+    t.GameState(1150.0, kFlash);
+    assert(close(t.ShotZone().startMs, 1100.f));
+    t.GameState(1330.0, kWindowClosed, 20.f);  // a 250 ms window
+    assert(close(t.ShotZone().endMs, 1350.f));
+    auto rel = t.Update(1200.0, false, shot, {});
+    assert(rel && rel->perfect && close(rel->openMs, 1080.f) && close(rel->closeMs, 1330.f));
+    // A channel that never saw it keeps the prediction.
+    t.Update(2000.0, true, shot, PerfectZone(shot, Placement::StartsAtCharge, 0.f));
+    rel = t.Update(2500.0, false, shot, {});
+    assert(rel && rel->openMs < 0.f && !rel->perfect);
+    t.GameState(2600.0, kWindowOpen);  // not channelling: ignored
+    assert(!t.GameOpened());
+
+    // Openings place the window exactly, over verdicts: the median of the last five.
+    WindowCalibrator cal;
+    Tracker::Release verdict;
+    verdict.heldMs = 1200.f;
+    verdict.attackMs = 1000.f;
+    verdict.windowMs = 300.f;
+    verdict.perfect = true;
+    verdict.fromGame = true;
+    cal.Add(verdict);
+    assert(cal.Known() && cal.Openings() == 0 && cal.OpenedWindowMs() == 0.f);
+    for (float past : {80.f, 70.f, 90.f}) cal.AddOpening(past, 250.f);
+    cal.AddOpening(500.f, 0.f);  // an odd one, and a window not seen to close
+    float spread = 0.f;
+    assert(cal.Openings() == 4 && close(cal.StartMs(&spread), 90.f) && close(spread, 215.f));
+    for (float past : {80.f, 80.f, 80.f, 80.f}) cal.AddOpening(past, 260.f);
+    assert(cal.Openings() == 5 && close(cal.StartMs(&spread), 80.f) && close(cal.OpenedWindowMs(), 260.f));
     cal.Clear();
     assert(!cal.Known() && cal.Shots() == 0);
 }
@@ -4041,6 +4155,7 @@ int main() {
     TestExpeditionMemory();
     TestSnipeTiming();
     TestSnipeMemoryFinder();
+    TestSnipeGameWindow();
     TestExpeditionPlan();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");

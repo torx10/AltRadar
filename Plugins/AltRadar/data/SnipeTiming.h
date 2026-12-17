@@ -157,6 +157,8 @@ public:
         bool fromGame = false;  // perfect is the game's verdict, not the bar's guess
         float attackMs = 0.f;   // the shot's, for WindowCalibrator
         float windowMs = 0.f;
+        float openMs = -1.f;    // when the game opened the window (SnipeGameWindow.h), -1 unseen
+        float closeMs = -1.f;   // and closed it
     };
 
     // Returns the release when a channel ended in this call (a blip shorter than kBlipMs is dropped).
@@ -167,11 +169,12 @@ public:
             m_startMs = nowMs;
             m_timing = live;
             m_zone = zone;
+            m_openMs = m_closeMs = -1.f;
         } else if (!channelling && m_channelling) {
             const float held = static_cast<float>(nowMs - m_startMs);
             if (held >= kBlipMs) {
                 out = Release{held, m_zone, verdict >= 0 ? verdict == 1 : m_zone.Holds(held), verdict >= 0,
-                              m_timing.attackMs, m_timing.windowMs};
+                              m_timing.attackMs, m_timing.windowMs, m_openMs, m_closeMs};
                 m_last = out;
                 m_lastAtMs = nowMs;
             }
@@ -179,6 +182,25 @@ public:
         m_channelling = channelling;
         return out;
     }
+
+    // The game's own window state during the channel (SnipeGameWindow.h): the window moves to where the
+    // game opened it, keeping its length, and ends where the game closed it. offsetMs is the Misc tab's
+    // offset (for ping), applied as to the predicted window.
+    void GameState(double nowMs, int state, float offsetMs = 0.f) {
+        if (!m_channelling) return;
+        const float held = static_cast<float>(nowMs - m_startMs);
+        if (state >= 1 && m_openMs < 0.f) {
+            m_openMs = held;
+            const float length = m_zone.endMs - m_zone.startMs;
+            m_zone.startMs = std::max(0.f, held + offsetMs);
+            m_zone.endMs = m_zone.startMs + length;
+        }
+        if (state >= 3 && m_openMs >= 0.f && m_closeMs < 0.f) {
+            m_closeMs = held;
+            m_zone.endMs = std::max(m_zone.startMs, held + offsetMs);
+        }
+    }
+    bool GameOpened() const { return m_openMs >= 0.f; }
 
     // The game's verdict on the last release, once the animation after the channel shows it.
     const Release* Judge(bool perfect) {
@@ -205,6 +227,7 @@ private:
     Zone m_zone;
     std::optional<Release> m_last;
     double m_lastAtMs = 0.0;
+    float m_openMs = -1.f, m_closeMs = -1.f;  // this channel's, from the game's state
 };
 
 inline bool SameNoCase(std::string_view a, std::string_view b) {
@@ -243,13 +266,39 @@ public:
         if (m_shots.size() >= 64) m_shots.erase(m_shots.begin());
         m_shots.push_back({r.heldMs - r.attackMs, r.windowMs, r.perfect});
     }
-    void Clear() { m_shots.clear(); }
-    int Shots() const { return static_cast<int>(m_shots.size()); }
+    // A window the game was seen to open (and close: lengthMs, 0 if not seen), past full charge as the
+    // shot's attack time had it. These outrank the verdicts: the median of the last five.
+    void AddOpening(float pastMs, float lengthMs) {
+        if (m_openings.size() >= 5) m_openings.erase(m_openings.begin());
+        m_openings.push_back({pastMs, lengthMs, true});
+    }
+    void Clear() {
+        m_shots.clear();
+        m_openings.clear();
+    }
+    int Shots() const { return static_cast<int>(m_shots.size() + m_openings.size()); }
+    int Openings() const { return static_cast<int>(m_openings.size()); }
     bool Known() const {
-        return std::any_of(m_shots.begin(), m_shots.end(), [](const Shot& s) { return s.perfect; });
+        return !m_openings.empty() || std::any_of(m_shots.begin(), m_shots.end(), [](const Shot& s) { return s.perfect; });
+    }
+    // The window's length as the game last kept it open (median of the openings that closed), 0 if unseen.
+    float OpenedWindowMs() const {
+        std::vector<float> v;
+        for (const Shot& s : m_openings)
+            if (s.window > 0.f) v.push_back(s.window);
+        if (v.empty()) return 0.f;
+        std::sort(v.begin(), v.end());
+        return v[v.size() / 2];
     }
     // The window's start after full charge, and (spread) how far either way it may still be.
     float StartMs(float* spread = nullptr) const {
+        if (!m_openings.empty()) {
+            std::vector<float> v;
+            for (const Shot& s : m_openings) v.push_back(s.past);
+            std::sort(v.begin(), v.end());
+            if (spread) *spread = (v.back() - v.front()) * 0.5f;
+            return v[v.size() / 2];
+        }
         float lo = -1e9f, hi = 1e9f, firstPerfect = 1e9f, lastPerfect = -1e9f;
         for (const Shot& s : m_shots)
             if (s.perfect) {
@@ -275,6 +324,7 @@ private:
         bool perfect;
     };
     std::vector<Shot> m_shots;
+    std::vector<Shot> m_openings;  // windows the game was seen to open
 };
 
 // Learns which animation is Snipe's channel while the player casts it: armed from the Misc tab, it

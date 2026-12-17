@@ -4,10 +4,13 @@
 // Timing window, which moves with the attack speed the game evaluates for the skill
 // (data/SnipeTiming.h). Two host reads a frame (the player's animation and action); the skill and
 // its stats every 250 ms, with the attack speed's place in memory once found (data/SnipeMemoryFinder.h),
-// which is read again as each channel starts. Optionally records what it reads to logs/snipe_timing.csv.
+// which is read again as each channel starts. While channelling, the game's own window state
+// (data/SnipeGameWindow.h, a few reads a frame) moves the window to where the game opens it.
+// Optionally records what it reads to logs/snipe_timing.csv.
 
 #include "data/RadarConfig.h"
 #include "data/RadarTypes.h"
+#include "data/SnipeGameWindow.h"
 #include "data/SnipeMemoryFinder.h"
 #include "data/SnipeTiming.h"
 #include "plugin_sdk/PluginSDK.h"
@@ -59,6 +62,10 @@ public:
         m_memMs = m_shotMemMs = 0.f;
         m_skillsAt = {};  // the next frame picks the attack time again
     }
+
+    // The game's own window state (RadarSnipe::GameWindowWatch), and the last state read.
+    RadarSnipe::GameWindowWatch gameWindow;
+    int gameWindowState = -1;
 
     // The game's verdicts on each release place the window (RadarSnipe::WindowCalibrator).
     RadarSnipe::WindowCalibrator calibrator;
@@ -124,6 +131,7 @@ public:
         FindMemory(ctx, snap, actor, cfg, pluginDir);
 
         auto release = m_tracker.Update(nowMs, live.channelling, live.timing, ZoneFor(live.timing, cfg));
+        WatchGameWindow(ctx, actor, cfg, nowMs, release ? &*release : nullptr);
         if (release) m_judgeUntilMs = nowMs + 300.0;  // the end animation may start a frame or two late
         const RadarSnipe::Tracker::Release* judged = nullptr;
         if (m_judgeUntilMs > 0.0) {
@@ -353,6 +361,13 @@ private:
         if (t.attackFromGame) {
             m_lastGameMs = t.attackMs;
             if (m_endMeasured) m_endClock.LearnShare(t.attackMs);  // one fresh measure against one fresh value
+        }
+        if (!t.windowFromGame && calibrator.OpenedWindowMs() > 0.f) {
+            t.windowMs = calibrator.OpenedWindowMs();  // as long as the game last kept it open
+            t.windowFromGame = true;
+        }
+        if (t.attackFromGame) {
+            // the game's own figure, set above
         } else if (m_memMs > 0.f) {
             t.attackMs = m_memMs;
             t.source = RadarSnipe::AttackSource::Memory;
@@ -421,6 +436,50 @@ private:
             if (live.timing.source != RadarSnipe::AttackSource::Game) {
                 live.timing.attackMs = m_shotMemMs;
                 live.timing.source = RadarSnipe::AttackSource::Memory;
+            }
+        }
+    }
+
+    // The game's own window (RadarSnipe::GameWindowWatch): learnt on a channel, then read each frame of
+    // every channel; the shot's window moves to where the game opens it. A release whose window the game
+    // was seen to open places the next shots' window exactly (WindowCalibrator::AddOpening).
+    void WatchGameWindow(PluginSDK::Context* ctx, uintptr_t actor, RadarData::RadarConfig& cfg, double nowMs,
+                         const RadarSnipe::Tracker::Release* release) {
+        if (!cfg.SnipeBarGameWindow) {
+            gameWindowState = -1;
+            m_gwChannel = false;
+            return;
+        }
+        const RadarSnipe::ReadMemory read = [ctx](uintptr_t a, void* out, size_t n) { return ctx->Memory.Read(a, out, n); };
+        if (m_tracker.Channelling()) {
+            if (!m_gwChannel) {
+                m_gwChannel = true;
+                m_gwSawHelper = m_gwSawZero = false;
+            }
+            if (!gameWindow.Learned() && nowMs - m_gwTriedMs >= 100.0) {
+                m_gwTriedMs = nowMs;
+                gameWindow.Learn(read, actor);
+            }
+            const auto h = gameWindow.Read(read, actor);
+            gameWindowState = h.valid ? h.state : -1;
+            // The last channel's helper may still be there for a frame: a new one, or one seen charging.
+            if (h.valid && (h.helper != m_gwLastHelper || m_gwSawZero)) {
+                m_gwSawHelper = true;
+                m_gwSawZero = m_gwSawZero || h.state == RadarSnipe::kCharging;
+                m_gwHelper = h.helper;
+                m_tracker.GameState(nowMs, h.state, cfg.SnipeBarOffsetMs);
+            }
+        } else if (m_gwChannel) {
+            m_gwChannel = false;
+            m_gwLastHelper = m_gwHelper;
+            gameWindowState = -1;
+            const bool opened = release && release->openMs >= 0.f;
+            gameWindow.ChannelEnded(m_gwSawHelper, opened);
+            if (opened) {
+                calibrator.AddOpening(release->openMs - release->attackMs,
+                                      release->closeMs > release->openMs ? release->closeMs - release->openMs : 0.f);
+                cfg.SnipeBarCalibrated = true;
+                cfg.SnipeBarCalibratedMs = calibrator.StartMs(&live.startSpread);
             }
         }
     }
@@ -552,6 +611,10 @@ private:
     int m_shotCount = 0;      // the end clock's count then
     float m_shotGameMs = 0.f; // the game's own attack time then, if it gave one
     bool m_memWasChannelling = false;
+    bool m_gwChannel = false;           // a channel the game window watch is following
+    bool m_gwSawHelper = false, m_gwSawZero = false;
+    uint64_t m_gwHelper = 0, m_gwLastHelper = 0;
+    double m_gwTriedMs = -1e9;
     Clock::time_point m_skillsAt{};
     std::ofstream m_record;
     std::filesystem::path m_recordPath;
