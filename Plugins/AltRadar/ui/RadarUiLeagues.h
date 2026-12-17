@@ -78,7 +78,7 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
         Check("Next charges on the ground", "expGround", &cfg.ExpeditionOnGround,
               "The next planned charges numbered on the ground, with their blast.");
         const LabelColumn col({"Plan colour", "Blast colour", "Rune weight point", "Remnant", "Leave out below",
-                               "Monolith price scale", "Monster waves", "Charges shown", "Up to",
+                               "Monolith price scale", "Map worth running from", "Monster waves", "Charges shown", "Up to",
                                RadarExpedition::kRewardNames[RadarExpedition::kResearchStrongbox],
                                RadarExpedition::kRewardNames[RadarExpedition::kGear]});
         ImGui::BeginDisabled(!cfg.ExpeditionOnGround);
@@ -124,6 +124,9 @@ inline void DrawExpeditionCard(RadarData::RadarConfig& cfg, const RadarRender::E
         ImGui::TextDisabled("Monoliths");
         SliderFloatRow(col, "Monolith price scale", "##expPriceScale", &cfg.ExpeditionPriceScale, 0.f, 5.f, "%.2f",
                        "A monolith reward's price (POE2Fixer, in chaos) counts this much. 1 when the worths above are chaos.");
+        SliderFloatRow(col, "Map worth running from", "##expMapThreshold", &cfg.ExpeditionMapThreshold, 0.f, 2000.f, "%.0f c",
+                       "The rewards window says FARM when the dig's monoliths (each at its best priced reward) add up to\n"
+                       "this many chaos, else SKIP. 0 turns the verdict off. It does not change the plan.");
         SliderFloatRow(col, "Rune weight point", "##expRune", &cfg.ExpeditionRuneWeightValue, 0.f, 20.f, "%.1f",
                        "A monolith reward's rune weight (POE2Fixer, Radar > RuneShape) counts this much.");
         SliderFloatRow(col, "Monster waves", "##expWaves", &cfg.ExpeditionWaveScale, 0.f, 5.f, "%.2f",
@@ -205,7 +208,7 @@ inline bool DrawExpeditionInfo(PluginSDK::Context* ctx, RadarData::RadarConfig& 
 
 // The dig's rewards and what the plan does with them. Returns true when it was closed.
 inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg,
-                                  const RadarRender::ExpeditionOverlay& exp, const PluginSDK::Snapshot& snap) {
+                                  RadarRender::ExpeditionOverlay& exp, const PluginSDK::Snapshot& snap) {
     using Kind = RadarExpedition::Kind;
     if (!ctx || !cfg.ExpeditionPlanner || !cfg.ExpeditionRewards || !exp.present) return false;
     const auto o = InfoWindowFor("expeditionRewards", "Expedition rewards", cfg.ExpeditionRewardsLocked, snap, 0.48f);
@@ -233,10 +236,21 @@ inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfi
             PluginUi::Tip("Planned is what the remaining charges add, runes carried on included. A monolith counts the one\n"
                 "reward the plan picks (its price, rune weight and monster waves); an unpriced reward counts 0 here, not\n"
                 "as worthless. Chests count the worth set per type in the Leagues tab.");
+            if (const auto worth = exp.MapWorth(); worth.monoliths > 0) {
+                ImGui::SameLine();
+                ImGui::Text("|  on map %.0fc%s", worth.chaos, worth.unpriced ? "?" : "");
+                PluginUi::Tip("Every monolith of the dig not yet done, each at its best priced reward, whether or not the plan\n"
+                              "takes it (skipped ones too). A question mark: some rewards have no price yet.");
+                if (const int v = worth.Verdict(cfg.ExpeditionMapThreshold); v >= 0) {
+                    ImGui::SameLine();
+                    ImGui::TextColored(v ? pal.Success : pal.Error, v ? "FARM" : "SKIP");
+                    PluginUi::Tip("Against \"Map worth running from\" in the Leagues tab.");
+                }
+            }
 
-            if (ImGui::BeginTable("##expMonoliths", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            if (ImGui::BeginTable("##expMonoliths", 6, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
                 bool any = false;
-                for (const auto& [id, t] : exp.targets) {
+                for (auto& [id, t] : exp.targets) {
                     if (t.kind != Kind::Monolith || !shown(t)) continue;
                     if (!any) {
                         ImGui::TableSetupColumn("Monolith");
@@ -244,6 +258,7 @@ inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfi
                         ImGui::TableSetupColumn("Price");
                         ImGui::TableSetupColumn("Carries");
                         ImGui::TableSetupColumn("");
+                        ImGui::TableSetupColumn("Plan");
                         ImGui::TableHeadersRow();
                         any = true;
                     }
@@ -267,6 +282,12 @@ inline bool DrawExpeditionRewards(PluginSDK::Context* ctx, RadarData::RadarConfi
                     else ImGui::TextDisabled("-");
                     ImGui::TableNextColumn();
                     state(t);
+                    ImGui::TableNextColumn();
+                    char button[48];
+                    std::snprintf(button, sizeof(button), "%s##expChoice%u", RadarExpedition::ChoiceName(t.choice), id);
+                    if (ImGui::SmallButton(button)) t.choice = RadarExpedition::NextChoice(t.choice);
+                    PluginUi::Tip("Auto: the plan weighs this monolith with the rest. Force: the plan goes for it whatever it is\n"
+                                  "worth. Skip: the plan leaves it out. Click to change; kept for this dig, also after a hideout trip.");
                 }
                 ImGui::EndTable();
             }

@@ -892,6 +892,21 @@ static void TestExpeditionMemory() {
     assert(RecalledNear(targets, Kind::Marker, 40.f, 40.f) == targets.end());  // already read this visit
 }
 
+// The player's say on a monolith, and what the map's monoliths are worth together.
+static void TestMonolithChoice() {
+    using namespace RadarExpedition;
+    assert(NextChoice(MonolithChoice::Auto) == MonolithChoice::Force && NextChoice(MonolithChoice::Force) == MonolithChoice::Skip);
+    assert(NextChoice(MonolithChoice::Skip) == MonolithChoice::Auto && std::string(ChoiceName(MonolithChoice::Skip)) == "Skip");
+    MapWorth w;
+    assert(w.Verdict(100.f) == -1);  // no monoliths
+    AddMonolith(w, 0.f, false);
+    assert(w.Verdict(100.f) == -1 && w.unpriced == 1);  // none priced yet
+    AddMonolith(w, 60.f, false);
+    AddMonolith(w, 500.f, true);  // done: not counted
+    assert(w.monoliths == 2 && std::fabs(w.chaos - 60.f) < 0.01f);
+    assert(w.Verdict(100.f) == 0 && w.Verdict(50.f) == 1 && w.Verdict(0.f) == -1);
+}
+
 static void TestExpeditionPlan() {
     using namespace RadarExpedition;
     using RadarPath::Cell;
@@ -4157,6 +4172,7 @@ int main() {
     TestSnipeMemoryFinder();
     TestSnipeGameWindow();
     TestExpeditionPlan();
+    TestMonolithChoice();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");

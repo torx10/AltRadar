@@ -68,6 +68,7 @@ public:
         RadarExpedition::Monsters monsters;                 // a monster marker's pack
         int pick = -1;  // the option the plan assumes
         bool completed = false;
+        RadarExpedition::MonolithChoice choice = RadarExpedition::MonolithChoice::Auto;  // the player's say (rewards window)
         std::vector<std::string> mods;  // a remnant's mod ids
         bool modsRead = false;
         bool avoid = false;
@@ -171,10 +172,17 @@ public:
         in.charges = total;
         in.reach = phys.reach;
         in.radius = phys.radius;
-        for (const auto& [id, t] : targets)
-            if (t.inEncounter && (t.value > 0.f || t.avoid || t.blast.sure > 0.f || t.wall))
-                in.targets.push_back({id, Cell(t.gx, t.gy), t.value, t.avoid, t.blast.sure, t.blast.most, t.extent, t.monsters,
-                                      t.choices, t.wall});
+        for (const auto& [id, t] : targets) {
+            // A forced monolith is worth far more than anything else to the plan (taken off again when shown).
+            const bool forced = Forced(t);
+            auto choices = t.choices;
+            if (forced)
+                for (auto& c : choices) c.reward += RadarExpedition::kForceBonus;
+            const float value = forced ? t.value + RadarExpedition::kForceBonus : t.value;
+            if (t.inEncounter && (value > 0.f || t.avoid || t.blast.sure > 0.f || t.wall))
+                in.targets.push_back({id, Cell(t.gx, t.gy), value, t.avoid, t.blast.sure, t.blast.most, t.extent, t.monsters,
+                                      std::move(choices), t.wall});
+        }
         const uint64_t hash = Fingerprint(in);
         plan = paths.LatestExpedition();
         planCurrent = plan && plan->inputHash == hash;
@@ -265,7 +273,24 @@ public:
     }
 
     // Values in chaos the windows sum: what the plan uncovers, what placed charges already did.
-    float PlannedValue() const { return plan ? plan->plan.value : 0.f; }
+    float PlannedValue() const {
+        if (!plan) return 0.f;
+        float v = plan->plan.value;
+        for (const auto& step : plan->plan.steps)
+            for (uint32_t id : step.captures)
+                if (const auto it = targets.find(id); it != targets.end() && Forced(it->second)) v -= RadarExpedition::kForceBonus;
+        return std::max(0.f, v);
+    }
+    static bool Forced(const Target& t) {
+        return t.kind == Kind::Monolith && !t.completed && t.choice == RadarExpedition::MonolithChoice::Force;
+    }
+    // Every monolith of the dig (RadarExpedition::MapWorth).
+    RadarExpedition::MapWorth MapWorth() const {
+        RadarExpedition::MapWorth w;
+        for (const auto& [id, t] : targets)
+            if (t.kind == Kind::Monolith && t.inEncounter) RadarExpedition::AddMonolith(w, t.price, t.completed);
+        return w;
+    }
 
 private:
     enum class View { MiniMap, LargeMap, World };
@@ -490,7 +515,7 @@ private:
                 }
                 default: t.value = 0.f;
             }
-            if (t.value < cfg.ExpeditionMinValue) {
+            if (t.value < cfg.ExpeditionMinValue || (t.kind == Kind::Monolith && t.choice == RadarExpedition::MonolithChoice::Skip)) {
                 t.value = 0.f;
                 t.choices.clear();
                 t.monsters = {};

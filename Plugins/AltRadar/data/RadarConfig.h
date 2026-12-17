@@ -154,6 +154,7 @@ struct RadarConfig {
     float ExpeditionRuneWeightValue = 1.f;  // a Runeshape's rune weight point, in chaos
     float ExpeditionRemnantValue = 1.f;     // a remnant without an avoided mod (AutoExpedition's relic worth)
     float ExpeditionMinValue = 0.f;         // targets worth less are left out
+    float ExpeditionMapThreshold = 0.f;     // the rewards window's FARM / SKIP verdict, chaos; 0 = off
     std::vector<std::string> ExpeditionAvoidMods;  // remnant mod ids no blast may set off
     ImVec4 ExpeditionPlanColor{1.f, 150.f / 255.f, 40.f / 255.f, 1.f};
     ImVec4 ExpeditionBlastColor{1.f, 220.f / 255.f, 90.f / 255.f, 1.f};
@@ -357,6 +358,7 @@ struct RadarConfig {
         ExpeditionWaveScale = std::clamp(j.value("ExpeditionWaveScale", ExpeditionWaveScale), 0.f, 10.f);
         ExpeditionRemnantValue = std::clamp(j.value("ExpeditionRemnantValue", ExpeditionRemnantValue), 0.f, 10000.f);
         ExpeditionMinValue = std::clamp(j.value("ExpeditionMinValue", ExpeditionMinValue), 0.f, 10000.f);
+        ExpeditionMapThreshold = std::clamp(j.value("ExpeditionMapThreshold", ExpeditionMapThreshold), 0.f, 100000.f);
         if (j.contains("ExpeditionAvoidMods") && j["ExpeditionAvoidMods"].is_array()) {
             ExpeditionAvoidMods.clear();
             for (const auto& m : j["ExpeditionAvoidMods"])
@@ -540,6 +542,7 @@ struct RadarConfig {
         j["ExpeditionRuneWeightValue"] = ExpeditionRuneWeightValue;
         j["ExpeditionRemnantValue"] = ExpeditionRemnantValue;
         j["ExpeditionMinValue"] = ExpeditionMinValue;
+        j["ExpeditionMapThreshold"] = ExpeditionMapThreshold;
         j["ExpeditionAvoidMods"] = ExpeditionAvoidMods;
         j["ExpeditionPlanColor"] = {ExpeditionPlanColor.x, ExpeditionPlanColor.y, ExpeditionPlanColor.z, ExpeditionPlanColor.w};
         j["ExpeditionBlastColor"] = {ExpeditionBlastColor.x, ExpeditionBlastColor.y, ExpeditionBlastColor.z, ExpeditionBlastColor.w};

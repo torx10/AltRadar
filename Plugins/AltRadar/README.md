@@ -135,6 +135,10 @@ Seven tabs, grouped by what you are doing:
   monolith carries forward applied to everything later charges uncover (the planner picks each
   monolith's reward for the whole chain, so a cheaper reward that carries Opulent can win; the
   rewards window shows the pick and what it carries, and **Monster waves** scales the waves).
+  Each monolith in the rewards window has a **Plan** button: Auto, Force (the plan goes for it
+  whatever it is worth) or Skip (left out), kept for the dig. The window also shows what the dig's
+  monoliths are worth together ("on map", each at its best priced reward), with FARM or SKIP
+  against **Map worth running from** (0 = off).
   The rune table comes from the game (`scripts/gen_rune_data.py` after a patch). Explodable barrels,
   Faridun explosives and oil wells a charge sets off are counted with their own blast, and never
   one that would reach an avoided remnant. The plan starts greedy, then spends up to a quarter of a

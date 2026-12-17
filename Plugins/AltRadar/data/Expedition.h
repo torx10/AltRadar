@@ -298,6 +298,33 @@ struct AreaMods {
 // total reaching 10 (RunecraftHelper's proxy).
 inline constexpr int kGrandChargeThreshold = 10;
 
+// The player's say on one monolith (the Expedition rewards window): the plan weighs it as usual, goes
+// for it whatever it is worth, or leaves it out. An idea from Aloqq/ExpeditionPlanner (Auto / Force /
+// Skip); kept with the dig, so it holds after a trip to the hideout.
+enum class MonolithChoice : int { Skip = -1, Auto = 0, Force = 1 };
+inline constexpr float kForceBonus = 100000.f;  // added to a forced monolith's worth in the plan, never shown
+inline MonolithChoice NextChoice(MonolithChoice c) {
+    return c == MonolithChoice::Auto ? MonolithChoice::Force : c == MonolithChoice::Force ? MonolithChoice::Skip : MonolithChoice::Auto;
+}
+inline const char* ChoiceName(MonolithChoice c) {
+    return c == MonolithChoice::Force ? "Force" : c == MonolithChoice::Skip ? "Skip" : "Auto";
+}
+
+// What the map's monoliths offer: each one's best priced reward, done ones left out, skipped ones
+// counted (the map is worth them whether or not the plan takes them). Against a threshold (0 = none)
+// it says whether the map is worth running: 1 farm, 0 skip, -1 no threshold or no price yet.
+struct MapWorth {
+    float chaos = 0.f;
+    int monoliths = 0, unpriced = 0;
+    int Verdict(float threshold) const { return threshold <= 0.f || monoliths == unpriced ? -1 : chaos >= threshold ? 1 : 0; }
+};
+inline void AddMonolith(MapWorth& w, float bestPrice, bool completed) {
+    if (completed) return;
+    ++w.monoliths;
+    if (bestPrice > 0.f) w.chaos += bestPrice;
+    else ++w.unpriced;
+}
+
 struct Physics {
     bool grand = false;
     float reach = 90.f;   // grid cells a charge may be placed from the previous one, along the ground
