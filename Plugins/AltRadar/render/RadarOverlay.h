@@ -684,7 +684,7 @@ public:
             if (!s.bossDefeated || !*s.globs || campaign.area != s.area || RadarCampaign::Done(p, i)) continue;
             for (const auto& e : snap.Entities)
                 // Live ones only: a far (sleeping) monster has no life read.
-                if (e.IsValid && !e.IsSleeping && e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0
+                if (e.IsValid && !e.IsSleeping && e.EntityType == PluginSDK::EntityType::Monster && RadarData::IsSlain(e.CurrentHP, e.MaxHP)
                     && MatchesAnyGlob(RadarData::NarrowPath(e.Path), s.globs)) {
                     changed |= RadarCampaign::Tick(p, s.id);
                     break;

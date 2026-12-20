@@ -303,6 +303,183 @@
             "UseRuneshapeColor": false
         },
         {
+            "Categories": [
+                "Chest"
+            ],
+            "Chest": "Unopened",
+            "Color": [
+                255,
+                205,
+                60,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.possessed_chest_vivid",
+            "Label": "Possessed Vivid",
+            "Life": "",
+            "MatchTerms": [],
+            "Mods": [
+                "PossessedChestCat",
+                "PossessedChestStag",
+                "PossessedChestWolf"
+            ],
+            "Name": "Possessed chest (Vivid)",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "",
+            "RememberUntilZone": false,
+            "Shape": "Chest",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Chest"
+            ],
+            "Chest": "Unopened",
+            "Color": [
+                60,
+                230,
+                240,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.possessed_chest_primal",
+            "Label": "Possessed Primal",
+            "Life": "",
+            "MatchTerms": [],
+            "Mods": [
+                "PossessedChestOwl",
+                "PossessedChestPrimate",
+                "PossessedChestSerpent"
+            ],
+            "Name": "Possessed chest (Primal)",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "",
+            "RememberUntilZone": false,
+            "Shape": "Chest",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Chest"
+            ],
+            "Chest": "Unopened",
+            "Color": [
+                185,
+                95,
+                255,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.possessed_chest_wild",
+            "Label": "Possessed Wild",
+            "Life": "",
+            "MatchTerms": [],
+            "Mods": [
+                "PossessedChestBear",
+                "PossessedChestBoar",
+                "PossessedChestOx"
+            ],
+            "Name": "Possessed chest (Wild)",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "",
+            "RememberUntilZone": false,
+            "Shape": "Chest",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Chest"
+            ],
+            "Chest": "Unopened",
+            "Color": [
+                255,
+                225,
+                190,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.possessed_chest_sacred",
+            "Label": "Possessed Sacred",
+            "Life": "",
+            "MatchTerms": [],
+            "Mods": [
+                "PossessedChestFox",
+                "PossessedChestRabbit"
+            ],
+            "Name": "Possessed chest (Sacred)",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "",
+            "RememberUntilZone": false,
+            "Shape": "Chest",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
+            "Categories": [
+                "Chest"
+            ],
+            "Chest": "Unopened",
+            "Color": [
+                220,
+                45,
+                70,
+                255
+            ],
+            "Enabled": true,
+            "Encounter": "",
+            "Hide": false,
+            "Id": "stock.possessed_chest_abyss",
+            "Label": "Possessed Abyss",
+            "Life": "",
+            "MatchTerms": [],
+            "Mods": [
+                "PossessedChestAbyss"
+            ],
+            "Name": "Possessed chest (Abyss)",
+            "Navigable": false,
+            "Poi": "",
+            "Rarity": "",
+            "Reaction": "",
+            "RememberUntilZone": false,
+            "Shape": "Chest",
+            "Size": 8.0,
+            "Source": "Seeded",
+            "States": [],
+            "Subtypes": [],
+            "UseRuneshapeColor": false
+        },
+        {
             "Categories": [],
             "Chest": "",
             "Color": [
@@ -1951,9 +2128,7 @@
             "UseRuneshapeColor": false
         },
         {
-            "Categories": [
-                "Monster"
-            ],
+            "Categories": [],
             "Chest": "",
             "Color": [
                 255,
@@ -2003,7 +2178,10 @@
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
-                "SpiritPossessedDex"
+                "SpiritPossessedDex",
+                "SpiritOfTheCatPossessed",
+                "SpiritOfTheStagPossessed",
+                "SpiritOfTheWolfPossessed"
             ],
             "Name": "Possessed (Vivid)",
             "Navigable": false,
@@ -2038,7 +2216,10 @@
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
-                "SpiritPossessedInt"
+                "SpiritPossessedInt",
+                "SpiritOfTheOwlPossessed",
+                "SpiritOfTheMonkeyPossessed",
+                "SpiritOfTheSnakePossessed"
             ],
             "Name": "Possessed (Primal)",
             "Navigable": false,
@@ -2073,7 +2254,10 @@
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
-                "SpiritPossessedStr"
+                "SpiritPossessedStr",
+                "SpiritOfTheBearPossessed",
+                "SpiritOfTheBoarPossessed",
+                "SpiritOfTheOxPossessed"
             ],
             "Name": "Possessed (Wild)",
             "Navigable": false,
@@ -2108,7 +2292,9 @@
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
-                "SpiritPossessedSacred"
+                "SpiritPossessedSacred",
+                "SpiritOfTheFoxPossessed",
+                "SpiritOfTheRabbit*Possessed"
             ],
             "Name": "Possessed (Sacred)",
             "Navigable": false,
@@ -2143,7 +2329,9 @@
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
-                "SpiritPossessedAbyss"
+                "SpiritPossessedAbyss",
+                "SpiritOfTheAbyssPossessed",
+                "SpiritOfTheVampirePos*essed"
             ],
             "Name": "Possessed (Abyss)",
             "Navigable": false,
@@ -2178,7 +2366,8 @@
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
-                "SpiritTouched"
+                "SpiritTouched",
+                "SpiritOfThe*Touched"
             ],
             "Name": "Spirit-touched",
             "Navigable": false,
@@ -2194,9 +2383,7 @@
             "UseRuneshapeColor": false
         },
         {
-            "Categories": [
-                "Monster"
-            ],
+            "Categories": [],
             "Chest": "",
             "Color": [
                 255,
@@ -2209,7 +2396,7 @@
             "Hide": false,
             "Id": "stock.free_wisp_vivid",
             "Label": "Vivid Wisp",
-            "Life": "Alive",
+            "Life": "",
             "MatchTerms": [
                 "*TormentedSpirits/TormentedSpiritofthe*Vivid*"
             ],
@@ -2229,9 +2416,7 @@
             "Stat": "azmeri_spirit_boost"
         },
         {
-            "Categories": [
-                "Monster"
-            ],
+            "Categories": [],
             "Chest": "",
             "Color": [
                 60,
@@ -2244,7 +2429,7 @@
             "Hide": false,
             "Id": "stock.free_wisp_primal",
             "Label": "Primal Wisp",
-            "Life": "Alive",
+            "Life": "",
             "MatchTerms": [
                 "*TormentedSpirits/TormentedSpiritofthe*Primal*"
             ],
@@ -2264,9 +2449,7 @@
             "Stat": "azmeri_spirit_boost"
         },
         {
-            "Categories": [
-                "Monster"
-            ],
+            "Categories": [],
             "Chest": "",
             "Color": [
                 185,
@@ -2279,7 +2462,7 @@
             "Hide": false,
             "Id": "stock.free_wisp_wild",
             "Label": "Wild Wisp",
-            "Life": "Alive",
+            "Life": "",
             "MatchTerms": [
                 "*TormentedSpirits/TormentedSpiritofthe*Wild*"
             ],
@@ -2299,9 +2482,7 @@
             "Stat": "azmeri_spirit_boost"
         },
         {
-            "Categories": [
-                "Monster"
-            ],
+            "Categories": [],
             "Chest": "",
             "Color": [
                 255,
@@ -2314,7 +2495,7 @@
             "Hide": false,
             "Id": "stock.free_wisp_sacred",
             "Label": "Sacred Wisp",
-            "Life": "Alive",
+            "Life": "",
             "MatchTerms": [
                 "*TormentedSpirits/TormentedSpiritofthe*Sacred*"
             ],
@@ -2334,9 +2515,7 @@
             "Stat": "azmeri_spirit_boost"
         },
         {
-            "Categories": [
-                "Monster"
-            ],
+            "Categories": [],
             "Chest": "",
             "Color": [
                 220,
@@ -2349,7 +2528,7 @@
             "Hide": false,
             "Id": "stock.free_wisp_abyss",
             "Label": "Abyss Wisp",
-            "Life": "Alive",
+            "Life": "",
             "MatchTerms": [
                 "*TormentedSpirits/Vampire/TormentedSpiritoftheVampire*"
             ],
@@ -3224,5 +3403,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 15
+    "SchemaVersion": 17
 }

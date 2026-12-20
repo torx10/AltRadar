@@ -207,9 +207,13 @@ struct EntityDrawCache {
         if (e.IsSleeping && !wisp && !(cfg.FarEntityScan && IsWorthwhileFarEntity(e))) return false;
         if (cfg.HideOutsideNetworkBubble && e.Zone == PluginSDK::NearbyZone::Far && !wisp && !e.IsSleeping)
             return false;
-        // A sleeping monster may have no life read (MaxHP 0); that is not a dead one.
-        if (e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0 && (!e.IsSleeping || e.MaxHP > 0))
-            return false;
+        if (e.EntityType == PluginSDK::EntityType::Monster && e.CurrentHP <= 0) {
+            if (RadarData::IsSlain(e.CurrentHP, e.MaxHP)) return false;  // dead
+            // No life read: a sleeping (far) monster has none, and a free Azmeri spirit has no Life at
+            // all (an untouchable ghost; WhatsAnAzmeriWisp finds them by path alone). Other awake
+            // monsters without life are invisible effects and daemons, not drawn.
+            if (!e.IsSleeping && e.Path.find(L"TormentedSpirits/") == std::wstring::npos) return false;
+        }
         return true;
     }
 

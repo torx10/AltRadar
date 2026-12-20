@@ -227,7 +227,7 @@ inline EntityClassification ClassifyByRules(const PluginSDK::Entity& e, PluginSD
             if ((wantsFriendly && !isFriendly) || (wantsHostile && isFriendly)) continue;
         }
         if (!rule.life.empty()) {
-            const bool alive = e.CurrentHP > 0;
+            const bool alive = !RadarData::IsSlain(e.CurrentHP, e.MaxHP);
             const bool wantsAlive = RadarData::MarkerShapeNameEquals(rule.life, "Alive");
             const bool wantsDead = RadarData::MarkerShapeNameEquals(rule.life, "Dead");
             if ((wantsAlive && !alive) || (wantsDead && alive)) continue;

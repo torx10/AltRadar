@@ -930,6 +930,43 @@ static void TestEncounterState() {
     assert(stock("stock.ritual").encounter == "Dim" && stock("stock.breach").encounter == "Hide" && stock("stock.abyss").encounter == "Dim");
 }
 
+// Azmeri spirits: free ones by path whatever their type and with no life read, the ones in a monster
+// or a chest by mod (PoE2 1.0.0.5.3 MonsterVarieties and Mods).
+static void TestAzmeriSpiritRules() {
+    using namespace RadarData;
+    assert(IsSlain(0, 100) && !IsSlain(1, 100) && !IsSlain(0, 0));  // no life read is not dead
+    const auto defaults = IconTables::DefaultDisplayRules();
+    auto stock = [&](const char* id) { return *std::find_if(defaults.begin(), defaults.end(), [&](const DisplayRule& d) { return d.id == id; }); };
+    auto index = [&](const char* id) {
+        return std::find_if(defaults.begin(), defaults.end(), [&](const DisplayRule& d) { return d.id == id; }) - defaults.begin();
+    };
+    const auto vivid = stock("stock.free_wisp_vivid");
+    assert(vivid.categories.empty() && vivid.life.empty());
+    const auto matches = [](const DisplayRule& r, std::string_view path) {
+        return std::any_of(r.matchTerms.begin(), r.matchTerms.end(), [&](const std::string& t) { return MatchesRuleTerm(path, t); });
+    };
+    assert(matches(vivid, "Metadata/Monsters/TormentedSpirits/TormentedSpiritoftheWolfVivid"));
+    assert(matches(stock("stock.free_wisp_sacred"), "Metadata/Monsters/TormentedSpirits/TormentedSpiritoftheRabbitSacred_"));
+    assert(matches(stock("stock.free_wisp_abyss"), "Metadata/Monsters/TormentedSpirits/Vampire/TormentedSpiritoftheVampire"));
+    // The riding daemon matches the free-wisp glob too, so the hiding rule must come first.
+    const char* daemon = "Metadata/Monsters/TormentedSpirits/TormentedSpiritoftheWolfVividPossesedDaemon";
+    assert(matches(stock("stock.hide_wisp_daemon"), daemon) && stock("stock.hide_wisp_daemon").categories.empty());
+    assert(index("stock.hide_wisp_daemon") < index("stock.free_wisp_vivid"));
+    const auto modMatches = [](const DisplayRule& r, std::string_view mod) {
+        return std::any_of(r.mods.begin(), r.mods.end(), [&](const std::string& t) { return MatchesRuleTerm(mod, t); });
+    };
+    assert(modMatches(stock("stock.possessed_vivid"), "SpiritOfTheWolfPossessed") && modMatches(stock("stock.possessed_vivid"), "SpiritPossessedDex"));
+    assert(modMatches(stock("stock.possessed_sacred"), "SpiritOfTheRabbitRarePossessed"));
+    assert(modMatches(stock("stock.possessed_abyss"), "SpiritOfTheVampirePosessed"));
+    assert(modMatches(stock("stock.spirit_touched"), "SpiritOfTheOxTouched"));
+    // A chest a spirit ran into, by kind, ahead of every strongbox rule, and only while unopened.
+    const auto chest = stock("stock.possessed_chest_wild");
+    assert(chest.categories == std::vector<std::string>{"Chest"} && chest.chest == "Unopened" && modMatches(chest, "PossessedChestOx"));
+    assert(!modMatches(chest, "PossessedChestWolf") && modMatches(stock("stock.possessed_chest_vivid"), "PossessedChestWolf"));
+    assert(modMatches(stock("stock.possessed_chest_abyss"), "PossessedChestAbyss") && modMatches(stock("stock.possessed_chest_sacred"), "PossessedChestFox"));
+    assert(index("stock.possessed_chest_abyss") < index("stock.vaal_strongbox") && index("stock.possessed_chest_vivid") < index("stock.quest_chest"));
+}
+
 // The player's say on a monolith, and what the map's monoliths are worth together.
 static void TestMonolithChoice() {
     using namespace RadarExpedition;
@@ -1808,6 +1845,18 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     DisplayRulesStore::Load(pluginDir, fromV14);
     assert(fromV14[IndexOf(fromV14, "stock.ritual")].encounter == "Dim" && fromV14[IndexOf(fromV14, "stock.ritual")].markerColor.r == 5);
     assert(fromV14[IndexOf(fromV14, "stock.breach")].encounter == "Hide");
+
+    // A schema-16 file gets the possessed-chest rules, and the possessed monsters' animal mods.
+    auto v16 = defaults;
+    for (const char* id : {"stock.possessed_chest_vivid", "stock.possessed_chest_primal", "stock.possessed_chest_wild",
+                           "stock.possessed_chest_sacred", "stock.possessed_chest_abyss"})
+        v16.erase(v16.begin() + static_cast<std::ptrdiff_t>(IndexOf(v16, id)));
+    v16[IndexOf(v16, "stock.possessed_vivid")].mods = {"SpiritPossessedDex"};
+    WriteRulesFile(pluginDir, v16, 16);
+    std::vector<DisplayRule> fromV16;
+    DisplayRulesStore::Load(pluginDir, fromV16);
+    assert(StockIds(fromV16) == StockIds(defaults));
+    assert(fromV16[IndexOf(fromV16, "stock.possessed_vivid")].mods.size() == 4);
 }
 
 // Stand-in for PluginSDK::AreaRoom (the SDK header needs Windows).
@@ -2063,7 +2112,8 @@ static void TestAzmeriSpirits() {
     const auto rules = IconTables::DefaultDisplayRules();
     auto firstMonsterRule = [&](const std::string& path, const std::string& modId) -> std::string {
         for (const auto& r : rules) {
-            if (!r.enabled || std::find(r.categories.begin(), r.categories.end(), "Monster") == r.categories.end()) continue;
+            // No types: any type (the free spirits, whatever type the host gives them).
+            if (!r.enabled || (!r.categories.empty() && std::find(r.categories.begin(), r.categories.end(), "Monster") == r.categories.end())) continue;
             // No buffs here: a rule that needs one never matches.
             if (!r.subtypes.empty() || !r.states.empty() || !r.rarity.empty() || r.life == "Dead" || !r.buffs.empty()) continue;
             bool ok = r.matchTerms.empty();
@@ -4224,6 +4274,7 @@ int main() {
     TestExpeditionPlan();
     TestMonolithChoice();
     TestEncounterState();
+    TestAzmeriSpiritRules();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");

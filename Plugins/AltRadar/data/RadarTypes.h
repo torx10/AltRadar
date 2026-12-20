@@ -226,6 +226,11 @@ struct DisplayRule {
     bool                     navigable = false;  // Path: the PathFinder leads to the nearest match
 };
 
+// Whether a monster is slain: it has a life pool and none left. A monster with no life read (MaxHP 0)
+// is not: a free Azmeri spirit is an untouchable ghost with no Life component, and a sleeping (far)
+// monster has none read; both are alive as far as the radar is concerned.
+inline bool IsSlain(int currentHp, int maxHp) { return maxHp > 0 && currentHp <= 0; }
+
 // Called for every rule term of every entity on each refresh, so kept cheap: find the term's first
 // character, then compare the rest.
 inline bool ContainsCaseInsensitiveRuleText(std::string_view text, std::string_view term) {

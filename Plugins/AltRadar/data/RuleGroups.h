@@ -50,7 +50,9 @@ inline constexpr Entry kStock[] = {
     {"stock.possessed_sacred", Group::Encounters}, {"stock.spirit_touched", Group::Encounters},
     {"stock.free_wisp_vivid", Group::Encounters}, {"stock.free_wisp_primal", Group::Encounters},
     {"stock.free_wisp_wild", Group::Encounters}, {"stock.free_wisp_sacred", Group::Encounters},
-    {"stock.possessed_abyss", Group::Encounters}, {"stock.free_wisp_abyss", Group::Encounters},
+    {"stock.possessed_abyss", Group::Encounters}, {"stock.possessed_chest_vivid", Group::Encounters},
+    {"stock.possessed_chest_primal", Group::Encounters}, {"stock.possessed_chest_wild", Group::Encounters},
+    {"stock.possessed_chest_sacred", Group::Encounters}, {"stock.possessed_chest_abyss", Group::Encounters}, {"stock.free_wisp_abyss", Group::Encounters},
     {"stock.amanamu_in_void", Group::Encounters}, {"stock.amanamu_rare", Group::Encounters}, {"stock.expedition_bond", Group::Encounters},
 
     {"stock.vaal_strongbox", Group::Chests}, {"stock.ezomyte_strongbox", Group::Chests},

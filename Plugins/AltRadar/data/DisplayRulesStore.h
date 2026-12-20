@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 15;
+    static constexpr int kSchemaVersion = 17;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -128,6 +128,21 @@ public:
         // A finished Ritual and Abyss show dimmed with no path, a closed Breach is no longer drawn
         // (DisplayRule::encounter, data/EncounterState.h).
         {15, {}, {"stock.ritual", "stock.breach", "stock.abyss"}, {}},
+        // Free Azmeri spirits by path alone, whatever type the host gives them and with no life read
+        // (an untouchable ghost has no Life component), as WhatsAnAzmeriWisp finds them; the riding
+        // daemons stay hidden the same way.
+        {16, {}, {"stock.free_wisp_vivid", "stock.free_wisp_primal", "stock.free_wisp_wild", "stock.free_wisp_sacred",
+                  "stock.free_wisp_abyss", "stock.hide_wisp_daemon"}, {}},
+        // A chest a spirit ran into (Mods: PossessedChest<Animal>, PoE2 1.0.0.5.3), by wisp kind as the
+        // possessed monsters: Vivid cat, stag, wolf; Primal owl, primate, serpent; Wild bear, boar, ox;
+        // Sacred fox, rabbit; Abyss.
+        {17, {"stock.possessed_chest_vivid", "stock.possessed_chest_primal", "stock.possessed_chest_wild",
+              "stock.possessed_chest_sacred", "stock.possessed_chest_abyss"},
+            // and the possessed and touched monsters also by the animal's own mod (SpiritOfThe<Animal>Possessed,
+            // ...Touched), as WhatsAnAzmeriWisp reads them.
+            {"stock.possessed_vivid", "stock.possessed_primal", "stock.possessed_wild", "stock.possessed_sacred",
+             "stock.possessed_abyss", "stock.spirit_touched"},
+            {}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
