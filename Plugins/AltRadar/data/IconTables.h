@@ -148,6 +148,7 @@ struct IconTables {
         rule.size = j.value("Size", 6.f);
         rule.label = j.value("Label", std::string{});
         rule.rememberUntilZone = j.value("RememberUntilZone", false);
+        rule.showLabel = j.value("ShowLabel", true);
         rule.navigable = j.value("Navigable", false);
         if (j.contains("Color") && j["Color"].is_array() && j["Color"].size() >= 4) {
             auto& a = j["Color"];
@@ -187,6 +188,7 @@ struct IconTables {
                 {"Size", rule.size},
                 {"Label", rule.label},
                 {"RememberUntilZone", rule.rememberUntilZone},
+                {"ShowLabel", rule.showLabel},
                 {"Navigable", rule.navigable}};
     }
 

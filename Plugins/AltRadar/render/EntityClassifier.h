@@ -308,6 +308,7 @@ inline EntityClassification ClassifyByRules(const PluginSDK::Entity& e, PluginSD
                 for (const auto& m : *mods) ids.push_back(m.Id);
             out.style.label = RadarSpirits::LabelWithSpirits(std::move(out.style.label), RadarSpirits::SpiritAnimals(path, ids));
         }
+        if (!rule.showLabel) out.style.label.clear();  // the marker alone (Show label off)
         return out;
     }
     return {};

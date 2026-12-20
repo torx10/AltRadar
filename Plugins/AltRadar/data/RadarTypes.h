@@ -223,6 +223,7 @@ struct DisplayRule {
     float                    size = 6.f;
     std::string              label;
     bool                     rememberUntilZone = false;
+    bool                     showLabel = true;  // the label drawn on the map; off keeps the marker without text
     bool                     navigable = false;  // Path: the PathFinder leads to the nearest match
 };
 

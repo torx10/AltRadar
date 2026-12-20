@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 18;
+    static constexpr int kSchemaVersion = 19;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -33,6 +33,7 @@ public:
         std::vector<Rename> renamed;          // plain names, unless the user renamed the rule
         std::vector<std::string_view> unpathed;  // Path (navigable) cleared
         std::vector<Rename> relabelled;          // stock label, unless the user changed the label (shippedName: the old one)
+        std::vector<std::string_view> labelsOff; // Show label unticked (once; the user can tick it again)
     };
     static inline const std::vector<StockRuleChange> kStockRuleChanges = {
         {2, {"stock.vaal_strongbox", "stock.ezomyte_strongbox", "stock.ventors_strongbox",
@@ -154,6 +155,14 @@ public:
              {"stock.possessed_chest_vivid", "Possessed Vivid"}, {"stock.possessed_chest_primal", "Possessed Primal"},
              {"stock.possessed_chest_wild", "Possessed Wild"}, {"stock.possessed_chest_sacred", "Possessed Sacred"},
              {"stock.spirit_touched", ""}}},
+        // Strongboxes: the marker alone, no label, by default (Show label).
+        {19, {}, {}, {}, {}, {}, {},
+            {"stock.vaal_strongbox", "stock.ezomyte_strongbox", "stock.ventors_strongbox",
+            "stock.etched_beetle_strongbox", "stock.legacy_of_the_order", "stock.researchers_strongbox",
+            "stock.jewellers_strongbox", "stock.ornate_strongbox", "stock.armourer_strongbox",
+            "stock.arcane_strongbox", "stock.blacksmiths_strongbox", "stock.cartographers_strongbox",
+            "stock.corruption_strongbox", "stock.strongbox_large", "stock.strongbox_metadata",
+            "stock.abyssal_strongbox"}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
@@ -210,6 +219,11 @@ public:
                         it->label = def->label;
                         ++changed;
                     }
+            for (const auto id : change.labelsOff)
+                if (auto it = findIn(rules, id); it != rules.end() && it->showLabel) {
+                    it->showLabel = false;
+                    ++changed;
+                }
             for (const auto id : change.unpathed)
                 if (auto it = findIn(rules, id); it != rules.end() && it->navigable) {
                     it->navigable = false;

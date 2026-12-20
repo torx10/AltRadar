@@ -476,6 +476,9 @@ inline void DrawDisplayRuleMatcherFields(RadarData::DisplayRule& rule, bool edit
                                  "label (optional)", labelBuf, sizeof(labelBuf)))
         rule.label = labelBuf;
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::Checkbox((std::string("Show label") + idPrefix + "##showLabel").c_str(), &rule.showLabel);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: the marker is drawn without its label (off for strongboxes by default).");
     DrawRuleEditorRowGap();
 
     std::string matchCsv = JoinCsv(rule.matchTerms);
@@ -780,6 +783,7 @@ inline void DrawDisplayRuleRow(size_t index, RadarData::IconTables& icons, RuleS
         ImGui::AlignTextToFramePadding();
         // Own rules show what they match (the player wrote it); built-in ones what the map says.
         if (own) ImGui::TextDisabled("%s", DisplayRuleSummary(rule).c_str());
+        else if (!rule.label.empty() && !rule.showLabel) ImGui::TextDisabled("no label on the map");
         else if (!rule.label.empty() && rule.label != rule.name) ImGui::TextDisabled("\"%s\" on the map", rule.label.c_str());
         if (own) {
             ImGui::TableSetColumnIndex(5);
@@ -1045,19 +1049,12 @@ inline void DrawBuiltInRules(RadarData::IconTables& icons, std::string_view filt
         if (static_cast<Group>(g) != Group::Hidden) {
             ImGui::SameLine();
             if (ImGui::SmallButton("Names off"))
-                for (const size_t i : members[g]) icons.displayRules[i].label.clear();
-            PluginUi::Tip("Keeps the markers (shape, colour, size) and drops their text on the map.");
+                for (const size_t i : members[g]) icons.displayRules[i].showLabel = false;
+            PluginUi::Tip("Untick Show label on every rule here: the markers stay (shape, colour, size), without text.");
             ImGui::SameLine();
-            if (ImGui::SmallButton("Names on")) {
-                const auto defaults = RadarData::IconTables::DefaultDisplayRules();
-                for (const size_t i : members[g]) {
-                    auto& rule = icons.displayRules[i];
-                    const auto it = std::find_if(defaults.begin(), defaults.end(),
-                                                 [&](const RadarData::DisplayRule& d) { return d.id == rule.id; });
-                    if (it != defaults.end()) rule.label = it->label;
-                }
-            }
-            PluginUi::Tip("Puts the built-in names back on this group's markers.");
+            if (ImGui::SmallButton("Names on"))
+                for (const size_t i : members[g]) icons.displayRules[i].showLabel = true;
+            PluginUi::Tip("Tick Show label on every rule here.");
         }
         for (const size_t i : members[g]) DrawDisplayRuleRow(i, icons, GetRuleSection(icons.displayRules[i]));
         ImGui::PopID();

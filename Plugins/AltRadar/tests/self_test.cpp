@@ -1926,6 +1926,24 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     assert(fromV17[IndexOf(fromV17, "stock.free_wisp_vivid")].label == "Vivid {spirit}");
     assert(fromV17[IndexOf(fromV17, "stock.possessed_wild")].label == "My wild one");
     assert(fromV17[IndexOf(fromV17, "stock.spirit_touched")].label == "{spirit}-touched");
+
+    // Show label: off for every strongbox by default, on for the rest; a schema-18 file gets the strongboxes
+    // turned off once, keeping their label text, and it round-trips.
+    for (const auto& r : defaults) {
+        const bool strongbox = r.id.find("strongbox") != std::string::npos || r.id == "stock.legacy_of_the_order";
+        assert(r.showLabel == !strongbox);
+    }
+    auto v18 = defaults;
+    for (auto& r : v18) r.showLabel = true;
+    WriteRulesFile(pluginDir, v18, 18);
+    std::vector<DisplayRule> fromV18;
+    DisplayRulesStore::Load(pluginDir, fromV18);
+    const auto& vaal = fromV18[IndexOf(fromV18, "stock.vaal_strongbox")];
+    assert(!vaal.showLabel && vaal.label == "Ixchel's Torment" && fromV18[IndexOf(fromV18, "stock.ritual")].showLabel);
+    DisplayRule hidden;
+    hidden.showLabel = false;
+    assert(!IconTables::ParseDisplayRule(IconTables::WriteDisplayRule(hidden)).showLabel);
+    assert(IconTables::ParseDisplayRule(nlohmann::json::object()).showLabel);  // an older file: shown
 }
 
 // Stand-in for PluginSDK::AreaRoom (the SDK header needs Windows).
