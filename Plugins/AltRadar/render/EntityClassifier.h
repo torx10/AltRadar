@@ -3,6 +3,7 @@
 // Decides how an entity is drawn: matches it against the marker rules and icon tables and returns
 // the marker style, or hidden, or no match. Pure lookup; draws nothing.
 
+#include "data/AzmeriSpirits.h"
 #include "data/IconTables.h"
 #include "data/RadarConfig.h"
 #include "data/RadarTypes.h"
@@ -294,6 +295,18 @@ inline EntityClassification ClassifyByRules(const PluginSDK::Entity& e, PluginSD
             std::vector<std::pair<int, int>> ownStats;
             const auto& stats = statsLookup ? (*statsLookup)(e) : (ownStats = ReadStatValues(ctx, e));
             out.style.label = RadarData::LabelWithValue(std::move(out.style.label), RadarData::StatValue(stats, key));
+        }
+        // "{spirit}": the Azmeri spirit's animal, from the path of a free one or the mods of a monster or
+        // chest it went into (data/AzmeriSpirits.h).
+        if (RadarSpirits::HasSpiritToken(out.style.label)) {
+            std::vector<std::string_view> ids;
+            if (!mods && ctx && e.Components.OMP != 0 && path.find("TormentedSpiritofthe") == std::string_view::npos) {
+                if (modsLookup) mods = &(*modsLookup)(e);
+                else mods = &(ownMods = ctx->Components.EnumerateMonsterMods(e.Components.OMP));
+            }
+            if (mods)
+                for (const auto& m : *mods) ids.push_back(m.Id);
+            out.style.label = RadarSpirits::LabelWithSpirits(std::move(out.style.label), RadarSpirits::SpiritAnimals(path, ids));
         }
         return out;
     }

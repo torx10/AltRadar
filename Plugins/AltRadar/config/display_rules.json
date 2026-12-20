@@ -317,7 +317,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.possessed_chest_vivid",
-            "Label": "Possessed Vivid",
+            "Label": "Possessed {spirit}",
             "Life": "",
             "MatchTerms": [],
             "Mods": [
@@ -353,7 +353,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.possessed_chest_primal",
-            "Label": "Possessed Primal",
+            "Label": "Possessed {spirit}",
             "Life": "",
             "MatchTerms": [],
             "Mods": [
@@ -389,7 +389,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.possessed_chest_wild",
-            "Label": "Possessed Wild",
+            "Label": "Possessed {spirit}",
             "Life": "",
             "MatchTerms": [],
             "Mods": [
@@ -425,7 +425,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.possessed_chest_sacred",
-            "Label": "Possessed Sacred",
+            "Label": "Possessed {spirit}",
             "Life": "",
             "MatchTerms": [],
             "Mods": [
@@ -2174,7 +2174,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.possessed_vivid",
-            "Label": "Possessed Vivid",
+            "Label": "Possessed {spirit}",
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
@@ -2212,7 +2212,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.possessed_primal",
-            "Label": "Possessed Primal",
+            "Label": "Possessed {spirit}",
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
@@ -2250,7 +2250,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.possessed_wild",
-            "Label": "Possessed Wild",
+            "Label": "Possessed {spirit}",
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
@@ -2288,7 +2288,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.possessed_sacred",
-            "Label": "Possessed Sacred",
+            "Label": "Possessed {spirit}",
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
@@ -2362,7 +2362,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.spirit_touched",
-            "Label": "",
+            "Label": "{spirit}-touched",
             "Life": "Alive",
             "MatchTerms": [],
             "Mods": [
@@ -2395,7 +2395,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.free_wisp_vivid",
-            "Label": "Vivid Wisp",
+            "Label": "Vivid {spirit}",
             "Life": "",
             "MatchTerms": [
                 "*TormentedSpirits/TormentedSpiritofthe*Vivid*"
@@ -2428,7 +2428,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.free_wisp_primal",
-            "Label": "Primal Wisp",
+            "Label": "Primal {spirit}",
             "Life": "",
             "MatchTerms": [
                 "*TormentedSpirits/TormentedSpiritofthe*Primal*"
@@ -2461,7 +2461,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.free_wisp_wild",
-            "Label": "Wild Wisp",
+            "Label": "Wild {spirit}",
             "Life": "",
             "MatchTerms": [
                 "*TormentedSpirits/TormentedSpiritofthe*Wild*"
@@ -2494,7 +2494,7 @@
             "Encounter": "",
             "Hide": false,
             "Id": "stock.free_wisp_sacred",
-            "Label": "Sacred Wisp",
+            "Label": "Sacred {spirit}",
             "Life": "",
             "MatchTerms": [
                 "*TormentedSpirits/TormentedSpiritofthe*Sacred*"
@@ -3403,5 +3403,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 17
+    "SchemaVersion": 18
 }

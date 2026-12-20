@@ -289,6 +289,7 @@ public:
         UpdateWispArea(snap);
         SetSleepingScan(m_overlay.cfg.ScanFarWisps && m_wispArea);
         UpdateFarScan(snap);
+        UpdateSpirits(snap);
         m_overlay.Draw(const_cast<PluginSDK::Context*>(ctx()), snap);
         auto* context = const_cast<PluginSDK::Context*>(ctx());
         // A window closed from its gear menu turns its setting off: keep that.
@@ -354,6 +355,7 @@ private:
             m_snap = ctx()->Game.GetSnapshot();
             m_lastFullSnapshot = start;
             MergeFarEntities(m_snap);
+            MergeSpirits(m_snap);
             if (m_farFresh) m_overlay.cache.InvalidatePoi();  // landmarks only the far list had
             m_farFresh = false;
         } else {
@@ -470,6 +472,47 @@ private:
         using RadarCampaignData::Kind;
         const bool entity = s.kind == Kind::Npc || s.kind == Kind::Boss || s.kind == Kind::QuestObject;
         return entity && c.area == s.area ? std::string(s.globs) : std::string{};
+    }
+
+    // Free Azmeri spirits from the game's awake map (RadarSpirits::SpiritTracker): found every 3 s, their
+    // positions re-read each frame and merged with the next entity fetch.
+    void UpdateSpirits(const PluginSDK::Snapshot& snap) {
+        const bool on = m_overlay.cfg.TrackAzmeriSpirits && !snap.IsTown && !snap.IsHideout && snap.State == PluginSDK::GameState::InGame;
+        const RadarFar::ReadFn read = [this](uintptr_t a, void* out, size_t n) { return ctx()->Memory.Read(a, out, n); };
+        const auto areaInstance = [&] {
+            const auto& q = m_overlay.questLog.Get();
+            return RadarFar::AreaInstanceAddress(read, ctx()->Memory.GetPatternAddress("Game States"),
+                                                 q.any ? q.offsets : RadarQuest::ChainOffsets{});
+        };
+        // shortcut: 2 ms a frame like the far scan; the awake map is far smaller, so a pass usually ends at once.
+        m_overlay.spirits.Tick(read, on, snap.AreaChangeCounter, areaInstance, std::chrono::steady_clock::now(),
+                               std::chrono::milliseconds(2));
+    }
+
+    // Adds the tracked free spirits the live list does not have, as awake monsters with no life read.
+    void MergeSpirits(PluginSDK::Snapshot& s) {
+        const auto& found = m_overlay.spirits.Spirits();
+        if (found.empty()) return;
+        const float conv = s.WorldToGridConvertor > 1.f ? s.WorldToGridConvertor : ctx()->Terrain.GetWorldToGridConvertor();
+        if (!(conv > 1.f)) return;
+        std::unordered_set<uint32_t> live;
+        for (const auto& e : s.Entities) live.insert(e.Id);
+        for (const auto& f : found) {
+            if (live.count(f.id)) continue;
+            PluginSDK::Entity e;
+            e.Id = f.id;
+            e.Address = f.address;
+            e.IsValid = true;
+            e.EntityType = PluginSDK::EntityType::Monster;
+            e.Path = f.path;
+            e.WorldX = f.worldX;
+            e.WorldY = f.worldY;
+            e.WorldZ = f.worldZ;
+            e.GridPositionX = f.worldX / conv;
+            e.GridPositionY = f.worldY / conv;
+            e.TerrainHeight = f.terrainZ;
+            s.Entities.push_back(std::move(e));
+        }
     }
 
     // Adds the far scan's entities to the entity list as sleeping ones; the live list wins.

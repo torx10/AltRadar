@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 17;
+    static constexpr int kSchemaVersion = 18;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -32,6 +32,7 @@ public:
         std::vector<std::string_view> moved;  // moved to where a fresh install has them
         std::vector<Rename> renamed;          // plain names, unless the user renamed the rule
         std::vector<std::string_view> unpathed;  // Path (navigable) cleared
+        std::vector<Rename> relabelled;          // stock label, unless the user changed the label (shippedName: the old one)
     };
     static inline const std::vector<StockRuleChange> kStockRuleChanges = {
         {2, {"stock.vaal_strongbox", "stock.ezomyte_strongbox", "stock.ventors_strongbox",
@@ -143,6 +144,16 @@ public:
             {"stock.possessed_vivid", "stock.possessed_primal", "stock.possessed_wild", "stock.possessed_sacred",
              "stock.possessed_abyss", "stock.spirit_touched"},
             {}},
+        // The Azmeri spirit's animal in the label ("Vivid Wolf", "Possessed Owl", "Bear-touched"), as Rite of
+        // Passage names it (data/AzmeriSpirits.h).
+        {18, {}, {}, {}, {}, {},
+            {{"stock.free_wisp_vivid", "Vivid Wisp"}, {"stock.free_wisp_primal", "Primal Wisp"},
+             {"stock.free_wisp_wild", "Wild Wisp"}, {"stock.free_wisp_sacred", "Sacred Wisp"},
+             {"stock.possessed_vivid", "Possessed Vivid"}, {"stock.possessed_primal", "Possessed Primal"},
+             {"stock.possessed_wild", "Possessed Wild"}, {"stock.possessed_sacred", "Possessed Sacred"},
+             {"stock.possessed_chest_vivid", "Possessed Vivid"}, {"stock.possessed_chest_primal", "Possessed Primal"},
+             {"stock.possessed_chest_wild", "Possessed Wild"}, {"stock.possessed_chest_sacred", "Possessed Sacred"},
+             {"stock.spirit_touched", ""}}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
@@ -189,6 +200,14 @@ public:
                                                 [&](const DisplayRule& d) { return d.id == id; });
                         def != defaults.end()) {
                         it->name = def->name;
+                        ++changed;
+                    }
+            for (const auto& [id, shippedLabel] : change.relabelled)
+                if (auto it = findIn(rules, id); it != rules.end() && it->label == shippedLabel)
+                    if (auto def = std::find_if(defaults.begin(), defaults.end(),
+                                                [&](const DisplayRule& d) { return d.id == id; });
+                        def != defaults.end()) {
+                        it->label = def->label;
                         ++changed;
                     }
             for (const auto id : change.unpathed)

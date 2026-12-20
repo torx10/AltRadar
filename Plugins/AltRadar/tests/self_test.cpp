@@ -48,6 +48,7 @@
 #include "data/Expedition.h"
 #include "data/ExpeditionMemory.h"
 #include "data/ExpeditionPlan.h"
+#include "data/AzmeriSpirits.h"
 #include "data/EncounterState.h"
 #include "data/SnipeGameWindow.h"
 #include "data/SnipeMemoryFinder.h"
@@ -965,6 +966,62 @@ static void TestAzmeriSpiritRules() {
     assert(!modMatches(chest, "PossessedChestWolf") && modMatches(stock("stock.possessed_chest_vivid"), "PossessedChestWolf"));
     assert(modMatches(stock("stock.possessed_chest_abyss"), "PossessedChestAbyss") && modMatches(stock("stock.possessed_chest_sacred"), "PossessedChestFox"));
     assert(index("stock.possessed_chest_abyss") < index("stock.vaal_strongbox") && index("stock.possessed_chest_vivid") < index("stock.quest_chest"));
+
+    // Named by animal: the stock labels carry "{spirit}".
+    assert(stock("stock.free_wisp_vivid").label == "Vivid {spirit}" && stock("stock.possessed_wild").label == "Possessed {spirit}");
+    assert(stock("stock.spirit_touched").label == "{spirit}-touched" && stock("stock.possessed_chest_sacred").label == "Possessed {spirit}");
+}
+
+// The spirit's animal for the labels, and free spirits read from the game's awake-entity map.
+static void TestSpiritNames() {
+    using namespace RadarSpirits;
+    assert(AnimalAfter("Metadata/Monsters/TormentedSpirits/TormentedSpiritoftheWolfVivid", "TormentedSpiritofthe") == "Wolf");
+    assert(AnimalAfter("SpiritOfTheMonkeyPossessed", "SpiritOfThe") == "Primate" && AnimalAfter("SpiritOfTheSnakeTouched", "SpiritOfThe") == "Serpent");
+    assert(AnimalAfter("PossessedChestOx", "PossessedChest") == "Ox" && AnimalAfter("nothing here", "SpiritOfThe").empty());
+    assert((SpiritAnimals("Metadata/Monsters/TormentedSpirits/TormentedSpiritoftheRabbitSacred_", {}) == std::vector<std::string>{"Rabbit"}));
+    assert((SpiritAnimals("Metadata/Monsters/TormentedSpirits/Vampire/TormentedSpiritoftheVampire", {}) == std::vector<std::string>{"Abyss"}));
+    // A possessed monster: its animals from the mods, the attribute mod and the player's own charm skipped.
+    assert((SpiritAnimals("Metadata/Monsters/Skeletons/Archer", {"SpiritPossessedDex", "SpiritOfTheWolfPossessed",
+                                                                  "SpiritOfTheOwlPossessedViper", "SpiritOfTheCatPossessedPlayer",
+                                                                  "MonsterFast"})
+            == std::vector<std::string>{"Wolf", "Owl"}));
+    assert((SpiritAnimals("Metadata/Monsters/Skeletons/Archer", {"SpiritOfTheVampirePosessed"}) == std::vector<std::string>{"Abyss"}));
+    assert((SpiritAnimals("Metadata/Chests/StrongBoxes/Arcanist", {"PossessedChestFox", "StrongboxMod"}) == std::vector<std::string>{"Fox"}));
+    assert((SpiritAnimals("Metadata/Monsters/Skeletons/Archer", {"SpiritOfTheBearTouched"}) == std::vector<std::string>{"Bear"}));
+    assert(LabelWithSpirits("Possessed {spirit}", {"Wolf", "Owl"}) == "Possessed Wolf, Owl");
+    assert(LabelWithSpirits("{spirit}-touched", {}) == "Spirit-touched" && LabelWithSpirits("Rare", {"Wolf"}) == "Rare");
+    assert(HasSpiritToken("Vivid {spirit}") && !HasSpiritToken("Vivid Wisp"));
+
+    // The tracker: the awake map at AreaInstance + 0x750, free spirits only, followed each frame.
+    FarScanFake::Memory mem;
+    FarScanFake::World world(mem);
+    world.BuildChain();
+    const uintptr_t area = 0x40000000;
+    world.BuildMap(area, {{"Metadata/Monsters/TormentedSpirits/TormentedSpiritoftheWolfVivid", 7, 1000.f, 500.f},
+                          {"Metadata/Monsters/Skeletons/Archer", 8, 1100.f, 500.f, 1},
+                          {"Metadata/Monsters/TormentedSpirits/TormentedSpiritoftheOwlPrimalPossesedDaemon", 9, 1200.f, 500.f},
+                          {"Metadata/Chests/Barrels/Barrel1", 10, 1300.f, 500.f, -1, 0}},
+                   RadarFar::Offsets::kAwakeMap);
+    const RadarFar::ReadFn read = [&](uintptr_t a, void* out, size_t n) { return mem.Read(a, out, n); };
+    SpiritTracker tracker;
+    const auto t0 = RadarFar::FarEntityScanner::Clock::now();
+    const auto areaFn = [&] { return area; };
+    tracker.Tick(read, true, 1, areaFn, t0, std::chrono::milliseconds(50));  // waits for the area to load
+    assert(tracker.Spirits().empty());
+    tracker.Tick(read, true, 1, areaFn, t0 + std::chrono::seconds(3), std::chrono::seconds(5));
+    std::set<uint32_t> ids;
+    for (const auto& sp : tracker.Spirits()) ids.insert(sp.id);
+    assert((ids == std::set<uint32_t>{7, 9}));  // the daemon too: the radar's rules hide it
+    const auto wolf = *std::find_if(tracker.Spirits().begin(), tracker.Spirits().end(), [](const auto& sp) { return sp.id == 7; });
+    assert(wolf.worldX == 1000.f && wolf.render != 0);
+    mem.Put<float>(wolf.render + RadarFar::Offsets{}.renderWorld, 1234.f);  // it moved
+    tracker.Refresh(read);
+    assert(std::find_if(tracker.Spirits().begin(), tracker.Spirits().end(), [](const auto& sp) { return sp.id == 7; })->worldX == 1234.f);
+    mem.Put<uint64_t>(wolf.address + 8, 0);  // the entity is gone (another one in its place)
+    tracker.Refresh(read);
+    assert(tracker.Spirits().size() == 1 && tracker.Spirits()[0].id == 9);
+    tracker.Tick(read, false, 1, areaFn, t0 + std::chrono::seconds(4), std::chrono::seconds(1));  // turned off
+    assert(tracker.Spirits().empty());
 }
 
 // The player's say on a monolith, and what the map's monoliths are worth together.
@@ -1857,6 +1914,18 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     DisplayRulesStore::Load(pluginDir, fromV16);
     assert(StockIds(fromV16) == StockIds(defaults));
     assert(fromV16[IndexOf(fromV16, "stock.possessed_vivid")].mods.size() == 4);
+
+    // A schema-17 file gets the spirit names in the labels, except a label the user changed.
+    auto v17 = defaults;
+    v17[IndexOf(v17, "stock.free_wisp_vivid")].label = "Vivid Wisp";
+    v17[IndexOf(v17, "stock.possessed_wild")].label = "My wild one";
+    v17[IndexOf(v17, "stock.spirit_touched")].label = "";
+    WriteRulesFile(pluginDir, v17, 17);
+    std::vector<DisplayRule> fromV17;
+    DisplayRulesStore::Load(pluginDir, fromV17);
+    assert(fromV17[IndexOf(fromV17, "stock.free_wisp_vivid")].label == "Vivid {spirit}");
+    assert(fromV17[IndexOf(fromV17, "stock.possessed_wild")].label == "My wild one");
+    assert(fromV17[IndexOf(fromV17, "stock.spirit_touched")].label == "{spirit}-touched");
 }
 
 // Stand-in for PluginSDK::AreaRoom (the SDK header needs Windows).
@@ -4275,6 +4344,7 @@ int main() {
     TestMonolithChoice();
     TestEncounterState();
     TestAzmeriSpiritRules();
+    TestSpiritNames();
     TestWriteFileAtomic(dir);
     TestBrokenUserTargetsAreKept(dir / "plugin1");
     TestBrokenSettingsAreKept(dir / "plugin2");

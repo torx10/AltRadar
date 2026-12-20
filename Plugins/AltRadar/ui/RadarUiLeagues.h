@@ -408,6 +408,10 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
                   "Also shows the deposits outside the network bubble, in the Wildwood, the Flotsam and any map\n"
                   "where a deposit has been seen. Read from the game's far-entity list, at most 2 ms a frame;\n"
                   "Setup > Diagnostics > Far entities shows what it found and its cost.");
+            Check("Find free Azmeri spirits", "spiritTrack", &cfg.TrackAzmeriSpirits,
+                  "Free spirits are untouchable ghosts POE2Fixer does not hand plugins. This reads them from the\n"
+                  "game's own list of nearby entities every 3 seconds (at most 2 ms a frame) and follows each one\n"
+                  "every frame, so the Free Wisp markers show, named by animal (\"Vivid Wolf\").");
         });
         ImGui::BeginDisabled(!cfg.EnablePathFinder);
         Card("##pfWisps", ICON_FA_WIND, "Wisp harvest route",

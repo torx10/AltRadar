@@ -101,10 +101,13 @@ Seven tabs, grouped by what you are doing:
   they cannot be hurt there: pull them out), Expedition rares with the Bond rune (may pass a
   modifier to another rare when they die) and the Abyss spirit (free, or possessing a monster) have
   their own markers, and a possessed monster's label counts its power (one stack per touched
-  monster slain before the possession). Azmeri spirits are shown free (by path, whatever the game
-  types them, though a free spirit has no life), inside a monster (Possessed, by the spirit's mods)
-  and inside a chest (Possessed chest, by its PossessedChest mod, until it is opened), each by
-  wisp kind; the daemons riding possessed monsters stay hidden. A rule can also match the buffs a monster has now, and show
+  monster slain before the possession). Azmeri spirits are shown free, inside a monster (Possessed,
+  by the spirit's mods) and inside a chest (Possessed chest, by its PossessedChest mod, until it is
+  opened), coloured by wisp kind and named by animal as Rite of Passage names them ("Vivid Wolf",
+  "Possessed Owl", "Bear-touched"; a rule label's `{spirit}` is replaced by the animal). POE2Fixer
+  does not hand plugins the free spirits (untouchable ghosts), so **Find free Azmeri spirits**
+  (Leagues, on by default) reads them from the game's own list of nearby entities every 3 seconds
+  and follows each one every frame. The daemons riding possessed monsters stay hidden. A rule can also match the buffs a monster has now, and show
   a buff's stack count after its label (read four times a second, only for monsters every other
   condition of the rule already matched). A free wisp's label shows its empowerment ("Vivid Wisp
   +35"), which grows as it touches monsters; a rule can show any stat this way by its game Id,

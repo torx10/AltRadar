@@ -35,7 +35,8 @@ namespace RadarFar {
 using ReadFn = RadarQuest::ReadFn;
 
 struct Offsets {
-    uint32_t sleepingMap = 0x760;     // AreaInstance: AwakeEntities 0x750, SleepingEntities 0x760 (std::map)
+    uint32_t sleepingMap = 0x760;     // AreaInstance: AwakeEntities 0x750, SleepingEntities 0x760 (std::map); the map walked
+    static constexpr uint32_t kAwakeMap = 0x750;
     uint32_t nodeIsNil = 0x19;        // std::map node: left 0, parent 8, right 0x10, colour 0x18
     uint32_t nodeId = 0x20;
     uint32_t nodeEntity = 0x28;
@@ -94,6 +95,7 @@ struct FarEntity {
     uintptr_t minimapComponent = 0;
     uintptr_t animatedComponent = 0;  // a wisp's kind and size, an Expedition marker's type: in its model
     uintptr_t ompComponent = 0;       // ObjectMagicProperties: an Expedition remnant's mods
+    uintptr_t renderComponent = 0;    // its position, for re-reading it each frame (SpiritTracker)
 };
 
 struct PassStats {
@@ -193,6 +195,10 @@ public:
     using Clock = std::chrono::steady_clock;
     using OutOfTime = std::function<bool()>;
 
+    // The default walks the sleeping map; Offsets with sleepingMap = Offsets::kAwakeMap walks the awake
+    // one (SpiritTracker), and a shorter rescan suits entities that come and go.
+    explicit FarEntityScanner(Offsets o = {}, Clock::duration rescan = std::chrono::seconds(10)) : m_off(o), m_rescan(rescan) {}
+
     // Starts a pass over the area's sleeping map; false (with the reason in Last()) when the map
     // does not look like one.
     bool Begin(const ReadFn& read, uintptr_t areaInstance, std::vector<RadarData::CompiledPattern> landmarks) {
@@ -272,7 +278,7 @@ public:
         }
         const auto deadline = now + budget;
         if (!Step(read, [&] { return Clock::now() >= deadline; })) return TickResult::Idle;
-        m_nextPass = Clock::now() + kRescan;
+        m_nextPass = Clock::now() + m_rescan;
         ++m_passes;
         return TickResult::Finished;
     }
@@ -450,6 +456,7 @@ private:
         f.worldY = world[1];
         f.worldZ = std::isfinite(world[2]) ? world[2] : 0.f;
         f.terrainZ = std::isfinite(tz) ? tz : 0.f;
+        f.renderComponent = render;
         switch (kind) {
             case Kind::Chest: ++m_pass.stats.chests; break;
             case Kind::Shrine: ++m_pass.stats.shrines; break;
@@ -545,6 +552,7 @@ private:
 
     // Fixed: the buffers above are sized for these offsets.
     const Offsets m_off;
+    const Clock::duration m_rescan;
     Kinds m_kinds;
     uint64_t m_areaCounter = UINT64_MAX;
     Clock::time_point m_nextPass{};

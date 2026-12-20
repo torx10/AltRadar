@@ -69,7 +69,7 @@ public:
 
     // The sleeping map at AreaInstance + 0x760, one node per entity (a right-leaning chain: any
     // shape will do for a walk that does not rely on order).
-    void BuildMap(uintptr_t areaInstance, const std::vector<Entity>& entities) {
+    void BuildMap(uintptr_t areaInstance, const std::vector<Entity>& entities, uint32_t mapOffset = 0x760) {
         if (!mem.At(areaInstance, 0x800)) mem.Place(areaInstance, 0x1000);
         const uintptr_t sentinel = mem.Alloc(0x30);
         mem.Put<uint8_t>(sentinel + 0x19, 1);
@@ -83,8 +83,8 @@ public:
         mem.Put<uint64_t>(sentinel, nodes.empty() ? sentinel : nodes.front());
         mem.Put<uint64_t>(sentinel + 8, nodes.empty() ? sentinel : nodes.front());
         mem.Put<uint64_t>(sentinel + 0x10, nodes.empty() ? sentinel : nodes.back());
-        mem.Put<uint64_t>(areaInstance + 0x760, sentinel);
-        mem.Put<uint64_t>(areaInstance + 0x768, nodes.size());
+        mem.Put<uint64_t>(areaInstance + mapOffset, sentinel);
+        mem.Put<uint64_t>(areaInstance + mapOffset + 8, nodes.size());
         lastNodes = nodes;
     }
 

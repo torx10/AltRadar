@@ -10,6 +10,7 @@
 #include "PathOverlay.h"
 #include "SnipeBar.h"
 #include "data/QuestLog.h"
+#include "data/AzmeriSpirits.h"
 #include "data/FarEntityScan.h"
 #include "data/CampaignGuide.h"
 #include "data/CampaignRewards.h"
@@ -583,6 +584,7 @@ public:
     DropMarkers                   drops;
     RadarQuest::QuestLogReader    questLog;  // debug, off by default
     RadarFar::FarEntityScanner    farScan;   // experimental, off by default (RadarConfig::FarEntityScan)
+    RadarSpirits::SpiritTracker   spirits;   // free Azmeri spirits the host leaves out (RadarConfig::TrackAzmeriSpirits)
     ExpeditionOverlay             expedition;
     SnipeBar                      snipe;     // Misc tab, off by default
     // Guarded game-memory reads and the ServerData address, for the Expedition charge count (set by Radar.cpp).

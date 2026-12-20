@@ -70,6 +70,7 @@ struct RadarConfig {
     bool  OwnColours = true;            // AltRadar's palette in its settings; off follows the POE2Fixer theme
     bool  ScaleWispsBySize = true;
     bool  ScanFarWisps = false;   // read sleeping entities where wisps are, so far deposits show (costly)
+    bool  TrackAzmeriSpirits = true;  // free spirits from the game's awake-entity map (data/AzmeriSpirits.h)
     int   EntityUpdateIntervalMs = 33;  // at most this often: full snapshot + entity marker rebuild
     bool  ShowWispCounter = true;
     bool  EnablePathFinder = true;     // draw the way to targets marked Draw Path
@@ -267,6 +268,7 @@ struct RadarConfig {
         OwnColours = j.value("OwnColours", OwnColours);
         ScaleWispsBySize = j.value("ScaleWispsBySize", ScaleWispsBySize);
         ScanFarWisps = j.value("ScanFarWisps", ScanFarWisps);
+        TrackAzmeriSpirits = j.value("TrackAzmeriSpirits", TrackAzmeriSpirits);
         EntityUpdateIntervalMs = std::clamp(j.value("EntityUpdateIntervalMs", EntityUpdateIntervalMs), 0, 250);
         ShowWispCounter = j.value("ShowWispCounter", ShowWispCounter);
         EnablePathFinder = j.value("EnablePathFinder", EnablePathFinder);
@@ -472,6 +474,7 @@ struct RadarConfig {
         j["PlayerNameIncludeSelf"] = PlayerNameIncludeSelf;
         j["ScaleWispsBySize"] = ScaleWispsBySize;
         j["ScanFarWisps"] = ScanFarWisps;
+        j["TrackAzmeriSpirits"] = TrackAzmeriSpirits;
         j["EntityUpdateIntervalMs"] = EntityUpdateIntervalMs;
         j["ShowWispCounter"] = ShowWispCounter;
         j["EnablePathFinder"] = EnablePathFinder;
