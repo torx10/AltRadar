@@ -91,8 +91,8 @@ Seven tabs, grouped by what you are doing:
   rules first (checked before the built-in ones, and the only ones you reorder), then the built-in
   rules in groups (Monsters, Strongboxes and chests, Encounters, Travel and town, Quests and NPCs,
   Players, Hidden from the map), each with a count, All on / All off and Names off / Names on.
-  Each rule's **Show label** draws its text on the map or leaves the marker alone; strongboxes have
-  it off by default. A rule's **When done**
+  Each rule's **Show label** draws its text on the map or leaves the marker alone; strongboxes and the
+  rare affix rules (Slow, Drain, Immune, Hazard, Bond, Amanamu) have it off by default. A rule's **When done**
   says what happens once the game marks a league encounter finished (its minimap icon turns
   inactive): **Dim** shows it greyed with no path (a finished Ritual or Abyss, by default), **Hide**
   stops drawing it (a closed Breach); finished ones stay finished after a trip to your hideout.

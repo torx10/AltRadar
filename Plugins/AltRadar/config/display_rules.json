@@ -2632,7 +2632,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "ShowLabel": false
         },
         {
             "Categories": [
@@ -2666,7 +2667,8 @@
             "Source": "Seeded",
             "States": [],
             "Subtypes": [],
-            "UseRuneshapeColor": false
+            "UseRuneshapeColor": false,
+            "ShowLabel": false
         },
         {
             "Categories": [
@@ -2701,7 +2703,8 @@
             "Mods": [
                 "MonsterTemporalAura",
                 "MonsterHinderAura"
-            ]
+            ],
+            "ShowLabel": false
         },
         {
             "Categories": [
@@ -2737,7 +2740,8 @@
                 "MonsterPreventRecoveryAura",
                 "MonsterManaSiphonAura",
                 "MonsterFlaskRemovalAura"
-            ]
+            ],
+            "ShowLabel": false
         },
         {
             "Categories": [
@@ -2772,7 +2776,8 @@
             "Mods": [
                 "MonsterProximalTangibility",
                 "MonsterImmuneAura"
-            ]
+            ],
+            "ShowLabel": false
         },
         {
             "Categories": [
@@ -2815,7 +2820,8 @@
                 "MonsterFlameBeacons",
                 "MonsterFrostBeacons",
                 "MonsterLightningBeacons"
-            ]
+            ],
+            "ShowLabel": false
         },
         {
             "Categories": [
@@ -3419,5 +3425,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 19
+    "SchemaVersion": 20
 }

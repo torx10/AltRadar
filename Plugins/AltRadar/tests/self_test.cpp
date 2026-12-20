@@ -1931,7 +1931,8 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     // turned off once, keeping their label text, and it round-trips.
     for (const auto& r : defaults) {
         const bool strongbox = r.id.find("strongbox") != std::string::npos || r.id == "stock.legacy_of_the_order";
-        assert(r.showLabel == !strongbox);
+        const bool rare = r.id.rfind("stock.danger_", 0) == 0 || r.id == "stock.expedition_bond" || r.id == "stock.amanamu_rare";
+        assert(r.showLabel == !(strongbox || rare));
     }
     auto v18 = defaults;
     for (auto& r : v18) r.showLabel = true;
@@ -1940,6 +1941,7 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     DisplayRulesStore::Load(pluginDir, fromV18);
     const auto& vaal = fromV18[IndexOf(fromV18, "stock.vaal_strongbox")];
     assert(!vaal.showLabel && vaal.label == "Ixchel's Torment" && fromV18[IndexOf(fromV18, "stock.ritual")].showLabel);
+    assert(!fromV18[IndexOf(fromV18, "stock.danger_slow")].showLabel && fromV18[IndexOf(fromV18, "stock.amanamu_in_void")].showLabel);
     DisplayRule hidden;
     hidden.showLabel = false;
     assert(!IconTables::ParseDisplayRule(IconTables::WriteDisplayRule(hidden)).showLabel);

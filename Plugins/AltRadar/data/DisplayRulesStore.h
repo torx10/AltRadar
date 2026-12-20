@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 19;
+    static constexpr int kSchemaVersion = 20;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -163,6 +163,11 @@ public:
             "stock.arcane_strongbox", "stock.blacksmiths_strongbox", "stock.cartographers_strongbox",
             "stock.corruption_strongbox", "stock.strongbox_large", "stock.strongbox_metadata",
             "stock.abyssal_strongbox"}},
+        // Rares: the marker alone for the affix and faction rules (Slow, Drain, Immune, Hazard, Bond, Amanamu);
+        // "In Void" keeps its label, a warning that the monster cannot be hurt there.
+        {20, {}, {}, {}, {}, {}, {},
+            {"stock.danger_slow", "stock.danger_drain", "stock.danger_immune", "stock.danger_hazard",
+             "stock.expedition_bond", "stock.amanamu_rare"}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {
