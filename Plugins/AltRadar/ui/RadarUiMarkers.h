@@ -1040,6 +1040,25 @@ inline void DrawBuiltInRules(RadarData::IconTables& icons, std::string_view filt
         ImGui::SameLine();
         if (ImGui::SmallButton("All off"))
             for (const size_t i : members[g]) icons.displayRules[i].enabled = false;
+        PluginUi::Tip("Off: the rule no longer decides, so the next rule that matches does. Switching every rule of\n"
+                      "a group off leaves its things undrawn: to keep the markers and drop the text, use Names off.");
+        if (static_cast<Group>(g) != Group::Hidden) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Names off"))
+                for (const size_t i : members[g]) icons.displayRules[i].label.clear();
+            PluginUi::Tip("Keeps the markers (shape, colour, size) and drops their text on the map.");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Names on")) {
+                const auto defaults = RadarData::IconTables::DefaultDisplayRules();
+                for (const size_t i : members[g]) {
+                    auto& rule = icons.displayRules[i];
+                    const auto it = std::find_if(defaults.begin(), defaults.end(),
+                                                 [&](const RadarData::DisplayRule& d) { return d.id == rule.id; });
+                    if (it != defaults.end()) rule.label = it->label;
+                }
+            }
+            PluginUi::Tip("Puts the built-in names back on this group's markers.");
+        }
         for (const size_t i : members[g]) DrawDisplayRuleRow(i, icons, GetRuleSection(icons.displayRules[i]));
         ImGui::PopID();
     }
@@ -1389,7 +1408,10 @@ inline void DrawDisplayRulesTab(RadarData::RadarConfig& cfg, RadarData::IconTabl
     ImGui::InputTextWithHint("##ruleSearch", ICON_FA_MAGNIFYING_GLASS "  Find a rule: strongbox, wisp, rare, a game path...",
                              ui.ruleSearch, IM_ARRAYSIZE(ui.ruleSearch));
     const std::string_view filter = ui.ruleSearch;
-    ImGui::BeginChild("##ruleScroll", ImVec2(0, 0), false, ImGuiWindowFlags_AlwaysVerticalScrollbar);
+    // At least most of a screen tall: with the cards above filling the window, "the rest of it" was a
+    // sliver with nothing below it to scroll to. Taller than what is left, the page scrolls to it.
+    const float listHeight = std::max(ImGui::GetContentRegionAvail().y, std::max(320.f, ImGui::GetIO().DisplaySize.y * 0.6f));
+    ImGui::BeginChild("##ruleScroll", ImVec2(0, listHeight), false, ImGuiWindowFlags_AlwaysVerticalScrollbar);
     DrawOwnRules(icons, filter);
     DrawBuiltInRules(icons, filter);
     ImGui::Spacing();
