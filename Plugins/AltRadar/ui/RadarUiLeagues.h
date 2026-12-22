@@ -364,7 +364,9 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
              "What the map you are in has, known as you enter it.", [&] {
             Check("Map content window", "mapContent", &cfg.MapContentPanel,
                   "Lists the map's Breach, Abyss, Ritual, Expedition, Essences, Azmeri spirit, Delirium and Incursion,\n"
-                  "from the map's own stats and what you have seen in it. Hidden when it has none, and in towns.");
+                  "from the map's own stats and what you have seen in it. Hidden when it has none, and in towns.\n"
+                  "An Abyss counts its pits: closed, of those you have come across, and \"more?\" for those only guessed\n"
+                  "(Show Abyss pits from afar).");
             ImGui::SameLine();
             ImGui::BeginDisabled(!cfg.MapContentPanel);
             Check("Locked", "mapContentLocked", &cfg.MapContentLocked,
@@ -538,7 +540,13 @@ inline bool DrawMapContent(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg,
         PluginSDK::InfoWindow window(ctx->Overlay, o, &cfg.MapContentPanel);
         if (window)
             for (size_t i = 0; i < RadarContent::kKindCount; ++i) {
-                const int n = map.content.CountOf(static_cast<RadarContent::Kind>(i));
+                const auto kind = static_cast<RadarContent::Kind>(i);
+                const int n = map.content.CountOf(kind);
+                if (kind == RadarContent::Kind::Abyss && n > 0)
+                    if (const std::string pits = map.finds.PitLine(cfg.AbyssPitPreview); !pits.empty()) {
+                        ImGui::TextUnformatted(pits.c_str());
+                        continue;
+                    }
                 if (n > 1) ImGui::Text("%s x%d", RadarContent::kKindNames[i], n);
                 else if (n == 1) ImGui::TextUnformatted(RadarContent::kKindNames[i]);
             }

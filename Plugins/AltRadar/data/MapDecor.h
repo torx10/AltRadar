@@ -391,6 +391,11 @@ public:
         return static_cast<size_t>(std::count_if(m_things.begin(), m_things.end(), [](const Thing& t) { return t.done; }));
     }
     size_t RuledOut() const { return m_empty.size(); }
+    // The guesses still open: nothing met there, not reached yet.
+    size_t Unmet(const std::vector<Spot>& guesses, float reach) const {
+        return static_cast<size_t>(std::count_if(guesses.begin(), guesses.end(),
+                                                 [&](const Spot& g) { return !Near(g, reach) && !Empty(g); }));
+    }
 
 private:
     static constexpr float kStoodAt = 20.f;
@@ -444,6 +449,18 @@ public:
     }
     std::vector<Spot> ExpectedChests() const { return m_now.chests.Expected(m_now.supplies, Decor::kSameChest); }
     std::vector<Spot> ExpectedPits() const { return m_now.nodes.Expected(m_now.pits, kSamePit); }
+
+    // The Abyss line of the Map content window: "Abyss: 1 of 3 pits closed", and " (2 more?)" for the pits
+    // only guessed. Empty while no pit has been met or guessed.
+    std::string PitLine(bool guesses) const {
+        const size_t met = m_now.nodes.Count(), more = guesses ? m_now.nodes.Unmet(m_now.pits, kSamePit) : 0;
+        if (met + more == 0) return {};
+        if (met == 0) return "Abyss: " + std::to_string(more) + (more == 1 ? " pit?" : " pits?");
+        std::string line = "Abyss: " + std::to_string(m_now.nodes.Done()) + " of " + std::to_string(met)
+                           + (met == 1 ? " pit closed" : " pits closed");
+        if (more > 0) line += " (" + std::to_string(more) + " more?)";
+        return line;
+    }
 
     Area& Now() { return m_now; }
     const Area& Now() const { return m_now; }

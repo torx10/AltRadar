@@ -134,7 +134,7 @@ Seven tabs, grouped by what you are doing:
   campaign area), the label drawn over the landmark names. A status list shows each target, its distance, and whether a path was found.
   Paths are computed on a worker thread, so they never slow the frame
 - **Leagues** — **Map content**: a window listing what the map has as you enter it (Breach, Abyss, Ritual,
-  Expedition, Essences, Azmeri spirit, Delirium, Incursion), from the area's own stats, and **Show where the Breach
+  Expedition, Essences, Azmeri spirit, Delirium, Incursion), from the area's own stats, with a count of the Abyss pits closed, and **Show where the Breach
   should be**: a faded Breach marker worked out from the terrain tiles before it comes into range ("Breach?" on
   each place when there are a few), with a path to it when the Breach rule's Path is ticked; **Show supply chests from afar** and **Show Abyss pits
   from afar**: faded markers for the Conquerors' supply chests and Abyss pits, told by the props and rubble around

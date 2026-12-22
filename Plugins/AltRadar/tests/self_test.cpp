@@ -530,6 +530,18 @@ static void TestMapDecor() {
     f.Work(anywhere);
     assert(f.ExpectedChests().empty() && f.Now().decor.Size() == 3 && f.Now().chests.Done() == 1);
 
+    // The pit counter.
+    f.Enter("Abyss|4", 4);
+    assert(f.PitLine(true).empty());
+    ring(f.Now().decor, 1, 460.f, 690.f, {0, 60, 120, 180, 240, 300});
+    f.Work(anywhere);
+    assert(f.PitLine(true) == "Abyss: 1 pit?" && f.PitLine(false).empty());
+    f.Now().nodes.See(1000.f, 1000.f, false);
+    assert(f.PitLine(true) == "Abyss: 0 of 1 pit closed (1 more?)");
+    f.Now().nodes.See(462.f, 688.f, true);  // the guessed one, met and closed
+    f.Now().nodes.See(462.f, 688.f, false);  // closed stays closed
+    assert(f.PitLine(true) == "Abyss: 1 of 2 pits closed" && f.PitLine(false) == f.PitLine(true));
+
     // The walk that finds the scenery: each piece once, with nothing but the scenery's own entities looked into.
     FarScanFake::Memory mem;
     FarScanFake::World world(mem);

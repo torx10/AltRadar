@@ -169,28 +169,28 @@ private:
     void UpdateDecor(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const RadarData::RadarConfig& cfg,
                      const RadarQuest::ReadFn& read, const std::function<uintptr_t()>& areaInstance,
                      const PluginSDK::WalkableGridHandle& walkable) {
-        const bool on = ctx && areaInstance && (cfg.SupplyPreview || cfg.AbyssPitPreview) && !snap.IsTown && !snap.IsHideout
-                        && snap.State == PluginSDK::GameState::InGame;
+        const bool playing = ctx && !snap.IsTown && !snap.IsHideout && snap.State == PluginSDK::GameState::InGame;
+        const bool scan = playing && areaInstance && (cfg.SupplyPreview || cfg.AbyssPitPreview);
         chests.clear();
         pits.clear();
-        if (!on) {
+        if (!scan) {
             farDecor.Reset();  // read again once it is back on; what was found stays
             nearDecor.Reset();
-            return;
         }
+        if (!scan && !(playing && cfg.MapContentPanel)) return;  // the window counts the pits met without the scenery
         if (finds.Enter(RadarExpedition::AreaKey(snap.CurrentAreaName, snap.CurrentAreaHash), snap.AreaChangeCounter))
             m_decorNew = finds.Now().decor.Size() > 0;
-        const float conv = snap.WorldToGridConvertor > 1.f ? snap.WorldToGridConvertor : ctx->Terrain.GetWorldToGridConvertor();
-        if (!(conv > 1.f)) return;
         auto& now = finds.Now();
-        for (auto* scan : {&farDecor, &nearDecor}) {
-            scan->SetKinds({false, false, {}, true});
+        const float conv = snap.WorldToGridConvertor > 1.f ? snap.WorldToGridConvertor : ctx->Terrain.GetWorldToGridConvertor();
+        for (auto* walk : {&farDecor, &nearDecor}) {
+            if (!scan || !(conv > 1.f)) break;
+            walk->SetKinds({false, false, {}, true});
             // shortcut: 1 ms a frame each; most passes only see that nothing is new.
-            if (scan->Tick(read, snap.AreaChangeCounter, areaInstance, [] { return std::vector<RadarData::CompiledPattern>{}; },
+            if (walk->Tick(read, snap.AreaChangeCounter, areaInstance, [] { return std::vector<RadarData::CompiledPattern>{}; },
                            Clock::now(), std::chrono::milliseconds(1))
                 != RadarFar::FarEntityScanner::TickResult::Finished)
                 continue;
-            for (const auto& d : scan->Decor()) m_decorNew |= now.decor.Add(d.id, d.model, d.worldX / conv, d.worldY / conv);
+            for (const auto& d : walk->Decor()) m_decorNew |= now.decor.Add(d.id, d.model, d.worldX / conv, d.worldY / conv);
         }
         if (m_decorNew && walkable.Valid()) {
             m_decorNew = false;
