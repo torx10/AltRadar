@@ -23,6 +23,7 @@
 #include "data/PathDismissals.h"
 #include "data/PathService.h"
 #include "data/QuestLog.h"
+#include "data/Incursion.h"
 #include "data/LabelSpots.h"
 #include "data/MapContent.h"
 #include "data/MemoryDiff.h"
@@ -653,6 +654,57 @@ struct PatchedGame {
         return area;
     }
 };
+
+static void TestIncursion() {
+    using namespace RadarIncursion;
+    const std::string base = "Metadata/MiscellaneousObjects/LeagueIncursionNew/";
+    assert(PedestalNumber(base + "IncursionPedestalCrystal_4") == 4 && PedestalNumber(base + "IncursionPedestalCrystal_12@7") == 12);
+    assert(PedestalNumber(base + "IncursionPedestalEncounter") == 0 && IsAltar(base + "IncursionPedestalEncounter"));
+    assert(std::string(BenchDoes(base + "IncursionBenchModifySoulcoreAlchemyLab")) == "Make rare, 4 modifiers");
+    assert(!BenchDoes(base + "IncursionBenchNew") && !BenchDoes(base + "IncursionPedestalCrystal_1"));
+
+    // None done and none queued, then in order; crystal 6 not seen yet by its neighbours still counts.
+    std::vector<Pedestal> p;
+    assert(Line(Work(p), false).empty());
+    for (const int n : {1, 2, 3, 6}) p.push_back({n, 0.f, 0.f, 0.f, true, 0, 0});
+    assert(Work(p).next == 0 && Line(Work(p), false) == "Incursion 0/6");
+    p[2].queued = 1;
+    assert(Work(p).next == 3);  // the only one queued
+    p[1].activated = 1;
+    p[0].queued = 2;
+    assert(Work(p).next == 3 && Line(Work(p), false) == "Incursion 1/6");  // 3 follows the last done, 1 comes later
+    p[2].activated = 2;
+    assert(Work(p).next == 1 && !Work(p).Complete());
+    assert(Line(Work(p), true) == "Incursion open");
+    p = {{1, 0.f, 0.f, 0.f, true, 1, 0}, {2, 0.f, 0.f, 0.f, true, 2, 1}};
+    assert(Work(p).Complete() && Work(p).next == 0);
+    p = {{1, 0.f, 0.f, 0.f, false, 0, 0}};
+    assert(Line(Work(p), false).empty());  // seen but not readable
+
+    // The names, where they are expected and moved by a patch; a long name lives behind a pointer.
+    for (const uint32_t moved : {0u, 0x18u}) {
+        FarScanFake::Memory m;
+        const auto read = [&](uintptr_t a, void* out, size_t n) { return m.Read(a, out, n); };
+        const uintptr_t component = m.Alloc(0x200), definition = m.Alloc(0x40), states = m.Alloc(3 * kStateStride), text = m.Alloc(0x40);
+        m.Put<uint64_t>(component + kDefinitionOffset + moved, definition);
+        m.Put<uint64_t>(definition + kDefinitionStates, states);
+        const char* names[] = {"activated", "a_rather_long_state_name", "queued"};
+        for (int i = 0; i < 3; ++i) {
+            const uintptr_t at = states + static_cast<uintptr_t>(i) * kStateStride;
+            const size_t n = std::strlen(names[i]);
+            if (n >= 16) m.Put<uint64_t>(at, text);
+            std::memcpy(m.At(n >= 16 ? text : at, n), names[i], n);
+            m.Put<uint64_t>(at + 0x10, n);
+            m.Put<uint64_t>(at + 0x18, n >= 16 ? 31 : 15);
+        }
+        const auto got = StateNames(read, component, 3, {"activated", "queued"});
+        assert(got.size() == 3 && got[1] == names[1] && got[2] == "queued");
+        assert(StateNames(read, component, 3, {"open"}).empty());  // another object's states
+        assert(StateNames(read, component, 5, {"queued"}).empty() && StateNames(read, component, 0, {"queued"}).empty());
+        m.Put<uint8_t>(states + 1, 7);  // not text
+        assert(StateNames(read, component, 3, {"queued"}).empty());
+    }
+}
 
 static void TestLabelSpots() {
     RadarData::LabelSpots s;
@@ -1932,7 +1984,8 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.PathBeacons = false;
     cfg.WispRouteColor = ImVec4(0.25f, 0.5f, 0.75f, 1.f);
     cfg.MapContentPanel = cfg.BreachPreview = cfg.SupplyPreview = cfg.AbyssPitPreview = false;
-    cfg.MapContentLocked = true;
+    cfg.MapContentLocked = cfg.IncursionPath = true;
+    cfg.IncursionCrystals = cfg.IncursionBenches = false;
     cfg.OffsetRepair = cfg.KeepLabelsApart = cfg.RuneShapeMarkCarried = false;
     cfg.PathToExits = true;
     cfg.ExitPathColor = ImVec4(1.f, 0.5f, 0.25f, 1.f);
@@ -1947,6 +2000,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
     assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
     assert(!back.MapContentPanel && !back.BreachPreview && !back.SupplyPreview && !back.AbyssPitPreview && back.MapContentLocked);
+    assert(back.IncursionPath && !back.IncursionCrystals && !back.IncursionBenches);
     assert(!back.KeepLabelsApart && !back.RuneShapeMarkCarried);
     assert(!back.OffsetRepair && RadarConfig{}.OffsetRepair);
     assert(!back.OwnColours && RadarConfig{}.OwnColours);
@@ -4873,6 +4927,7 @@ int main() {
     TestMapDecor();
     TestOffsetRepair();
     TestLabelSpots();
+    TestIncursion();
     TestFarChestKeeping();
     TestExpeditionData();
     TestExpeditionMemory();

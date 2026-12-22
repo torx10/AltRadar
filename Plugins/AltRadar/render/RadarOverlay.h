@@ -7,6 +7,7 @@
 #include "MapProjection.h"
 #include "DropMarkers.h"
 #include "ExpeditionOverlay.h"
+#include "IncursionOverlay.h"
 #include "MapContentOverlay.h"
 #include "PathOverlay.h"
 #include "SnipeBar.h"
@@ -619,6 +620,7 @@ public:
     std::function<uintptr_t()>    serverData;
     std::function<uintptr_t()>    areaInstance;
     RadarRepair::OffsetRepair     offsetRepair;  // proves the plugin's own memory offsets, and finds them again after a patch
+    IncursionOverlay              incursion;   // the crystals and altar, and the Temple's workbenches
     MapContentOverlay             mapContent;  // the encounters this map has and where its Breaches should be
 
     // The campaign guide's state for the character in game (data/CampaignGuide.h).
@@ -977,6 +979,10 @@ public:
                  [&] { return MapContentOverlay::Nearest(mapContent.chests, snap); });
         expected(MapContentOverlay::kAbyssRule, 2, "Abyss pit (expected)",
                  [&] { return MapContentOverlay::Nearest(mapContent.pits, snap); });
+        if (cfg.IncursionCrystals && cfg.IncursionPath)
+            if (const auto* next = incursion.Next())
+                out.push_back({0x3000000000000000ull | static_cast<uint64_t>(next->number), next->gx, next->gy,
+                               IM_COL32(255, 205, 90, 255), "Next Incursion crystal"});
         if (cfg.DropPath && cfg.ValuableDrops) {
             if (const auto* best = drops.Best())
                 out.push_back({0x5000000000000000ull | (best->key & 0x0FFFFFFFFFFFFFFFull), best->gridX, best->gridY,
@@ -1286,6 +1292,7 @@ public:
             RadarData::mapLabels.Begin(cfg.KeepLabelsApart);
             mapContent.Draw(dl, ctx, snap, icons, cfg.LargeMapMarkerScale, &largeMapProj);
             cache.entities.Draw(ctx, snap, dl, cfg.LargeMapMarkerScale, &largeMapProj);
+            incursion.Draw(dl, ctx, snap, cfg, &largeMapProj);
             drops.Draw(ctx, snap, dl, cfg, &largeMapProj);
             DrawRuneShapeSdkOverlay(dl, ctx, snap, cfg, icons, &runeIcons, &largeMapProj);
             perf.Record(RadarPerf::OverlayPerfTiming::Section::EntityDraw,
@@ -1336,6 +1343,7 @@ public:
             } else {
                 perf.MarkSkipped(RadarPerf::OverlayPerfTiming::Section::EntityDraw);
             }
+            incursion.Draw(dl, ctx, snap, cfg, nullptr);
             drops.Draw(ctx, snap, dl, cfg);
             if (cfg.ShowImportantPOI) {
                 cache.pois.UpdateScreenPositions(ctx, snap);

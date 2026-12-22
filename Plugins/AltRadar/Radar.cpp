@@ -296,11 +296,12 @@ public:
         UpdateSpirits(snap);
         m_overlay.mapContent.Update(const_cast<PluginSDK::Context*>(ctx()), snap, m_overlay.cfg, m_overlay.memoryRead,
                                     m_overlay.areaInstance, m_overlay.walkable);
+        m_overlay.incursion.Update(const_cast<PluginSDK::Context*>(ctx()), snap, m_overlay.cfg, m_overlay.memoryRead);
         m_overlay.Draw(const_cast<PluginSDK::Context*>(ctx()), snap);
         auto* context = const_cast<PluginSDK::Context*>(ctx());
         // A window closed from its gear menu turns its setting off: keep that.
         if (RadarUi::DrawWispCounter(context, m_overlay.cfg, m_overlay.cache.entities.wispCounts, snap)
-            | (m_overlay.ShouldDraw(snap) && RadarUi::DrawMapContent(context, m_overlay.cfg, m_overlay.mapContent, snap))
+            | (m_overlay.ShouldDraw(snap) && RadarUi::DrawMapContent(context, m_overlay.cfg, m_overlay.mapContent, m_overlay.incursion.line, snap))
             | RadarUi::DrawCampaignPanel(m_overlay, context, snap)
             | RadarUi::DrawExpeditionInfo(context, m_overlay.cfg, m_overlay.expedition, snap)
             | RadarUi::DrawExpeditionRewards(context, m_overlay.cfg, m_overlay.expedition, snap))

@@ -22,7 +22,7 @@ POE2Fixer offers new versions as they come out. What changed is in the
 | **Markers** | What is drawn and how: monsters, strongboxes, dangerous rare modifiers, Azmeri spirits, league encounters. See what is around you and show, hide or path to it. Valuable ground items by price |
 | **Landmarks** | Bosses, exits, quest places and rooms for every campaign area and endgame map; add your own |
 | **Paths** | The walking route to landmarks, exits, encounters and drops, on both maps and on the ground |
-| **Leagues** | What the map contains as you enter it, where its Breach, supply chests and Abyss pits should be, an Expedition planner, Runeshape weights, Azmeri wisps and a route through them |
+| **Leagues** | What the map contains as you enter it, where its Breach, supply chests and Abyss pits should be, the order of Incursion crystals, an Expedition planner, Runeshape weights, Azmeri wisps and a route through them |
 | **Campaign** | A step-by-step guide through Acts 1–6 that follows your quest log, with paths and permanent rewards (off by default) |
 | **Misc** | A timing bar for Snipe |
 | **Setup** | Hotkeys, presets, the look, and diagnostics |

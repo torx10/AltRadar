@@ -386,6 +386,16 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
                   "will be wrong. A pit you have seen stays marked until it is closed. It looks like the Abyss rule on\n"
                   "the Markers tab; tick Path there to be led to the nearest.");
         });
+        Card("##mIncursion", ICON_FA_GEM, "Incursion", nullptr, [&] {
+            Check("Show the crystals' order", "incursionCrystals", &cfg.IncursionCrystals,
+                  "Numbers the crystals around the altar on both maps: green once done, a gold ring and a line to the\n"
+                  "next one, and how many are done at the altar.");
+            ImGui::BeginDisabled(!cfg.IncursionCrystals);
+            Check("Path to the next crystal", "incursionPath", &cfg.IncursionPath);
+            ImGui::EndDisabled();
+            Check("Name the Temple's workbenches", "incursionBenches", &cfg.IncursionBenches,
+                  "What each one does, on the large map.");
+        });
         Card("##mRuneshape", ICON_FA_GEM, "Expedition and Runeshape",
              "Rune weights come from POE2Fixer (Radar > RuneShape); a plugin cannot change them.", [&] {
             Check("Show weights on the map", "runeWeights", &cfg.RuneShapeShowWeights);
@@ -535,7 +545,7 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
 
 // The encounters this map has, in a window with the host's gear menu. Returns true when it was closed.
 inline bool DrawMapContent(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg, const RadarRender::MapContentOverlay& map,
-                           const PluginSDK::Snapshot& snap) {
+                           const std::string& incursion, const PluginSDK::Snapshot& snap) {
     if (!ctx || !cfg.MapContentPanel || !map.inMap || !map.content.Any()) return false;
     const auto o = InfoWindowFor("mapContent", "Map content", cfg.MapContentLocked, snap, 0.18f);
     ImGui::SetNextWindowBgAlpha(0.6f);
@@ -550,6 +560,10 @@ inline bool DrawMapContent(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg,
                         ImGui::TextUnformatted(pits.c_str());
                         continue;
                     }
+                if (kind == RadarContent::Kind::Incursion && !incursion.empty()) {
+                    ImGui::TextUnformatted(incursion.c_str());
+                    continue;
+                }
                 if (n > 1) ImGui::Text("%s x%d", RadarContent::kKindNames[i], n);
                 else if (n == 1) ImGui::TextUnformatted(RadarContent::kKindNames[i]);
             }

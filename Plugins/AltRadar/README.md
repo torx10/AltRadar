@@ -96,6 +96,9 @@ markers before the real thing comes into range:
 
 Tick Path on the matching marker rule to be led to them.
 
+**Incursion** numbers the crystals around the altar on both maps: green once done, a gold ring and a line to the next, and
+the count at the altar, with an optional path to the next one. In the Temple, the large map says what each workbench does.
+
 **Expedition and Runeshape** has weights on the map, a minimum weight, a path to the best Runeshape and the Expedition marker.
 **Mark runes worth carrying** writes Opulent or Power by a monolith that can carry it on to the ones after it. **Rune
 weights here** lists each Runeshape in the area with every recipe's weight, rune count and price. The per-rune weights are

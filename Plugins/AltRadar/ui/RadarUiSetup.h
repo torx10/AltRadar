@@ -597,6 +597,15 @@ inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, Plu
     for (const auto& s : mc.chests) add("  supplies expected at cell %.0f,%.0f", s.x, s.y);
     for (const auto& s : mc.pits) add("  pit expected at cell %.0f,%.0f", s.x, s.y);
 
+    out += "\n[incursion]\n";
+    const auto& inc = overlay.incursion;
+    add("crystals %s, path %s, benches %s; %zu crystals, altar %s, open %s, next %d, benches %zu, states not readable %d",
+        yes(cfg.IncursionCrystals), yes(cfg.IncursionPath), yes(cfg.IncursionBenches), inc.pedestals.size(), yes(inc.altar.has_value()),
+        yes(inc.open), inc.progress.next, inc.benches.size(), inc.unreadable);
+    for (const auto& p : inc.pedestals)
+        add("  crystal %d at cell %.0f,%.0f: %s, activated %d, queued %d", p.number, p.gx, p.gy, p.known ? "read" : "NOT READ",
+            static_cast<int>(p.activated), static_cast<int>(p.queued));
+
     out += "\n[exits]\n";
     int exits = 0;
     for (const auto& e : snap.Entities) {

@@ -107,6 +107,9 @@ struct RadarConfig {
     bool  WispCounterLocked = false;
     bool  MapContentPanel = true;      // window: the encounters this map has (data/MapContent.h)
     bool  MapContentLocked = false;
+    bool  IncursionCrystals = true;    // the crystals' order and count (data/Incursion.h)
+    bool  IncursionPath = false;       // a path to the next one
+    bool  IncursionBenches = true;     // what each Temple workbench does
     bool  BreachPreview = true;        // where a Breach should be, before it comes into range
     bool  SupplyPreview = true;        // the same for the Conquerors' supply chests and Abyss pits, told by
     bool  AbyssPitPreview = true;      // the scenery around them (data/MapDecor.h)
@@ -302,6 +305,9 @@ struct RadarConfig {
         WispCounterLocked = j.value("WispCounterLocked", WispCounterLocked);
         MapContentPanel = j.value("MapContentPanel", MapContentPanel);
         MapContentLocked = j.value("MapContentLocked", MapContentLocked);
+        IncursionCrystals = j.value("IncursionCrystals", IncursionCrystals);
+        IncursionPath = j.value("IncursionPath", IncursionPath);
+        IncursionBenches = j.value("IncursionBenches", IncursionBenches);
         BreachPreview = j.value("BreachPreview", BreachPreview);
         SupplyPreview = j.value("SupplyPreview", SupplyPreview);
         AbyssPitPreview = j.value("AbyssPitPreview", AbyssPitPreview);
@@ -515,6 +521,9 @@ struct RadarConfig {
         j["WispCounterLocked"] = WispCounterLocked;
         j["MapContentPanel"] = MapContentPanel;
         j["MapContentLocked"] = MapContentLocked;
+        j["IncursionCrystals"] = IncursionCrystals;
+        j["IncursionPath"] = IncursionPath;
+        j["IncursionBenches"] = IncursionBenches;
         j["BreachPreview"] = BreachPreview;
         j["SupplyPreview"] = SupplyPreview;
         j["AbyssPitPreview"] = AbyssPitPreview;
