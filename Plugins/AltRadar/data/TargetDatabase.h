@@ -182,6 +182,7 @@ public:
         0x2d7b6cb8c7269fadull,  // 2026-12-13: and its entity: / minimap: landmarks
         0xab17f95316a9ba1bull,  // 2026-12-14: Mud Burrow's "To the Devourer" corridor tile is the Devourer
         0xea4e4d8d3e8e8316ull,  // 2026-12-22: the Artificer's Orb pillar and The Fair Marylene
+        0xcd0416f1824c8dd6ull,  // 2026-12-22: the optional places of Acts 5 and 6
     };
 
     static uint64_t ActsTextHash(std::string_view text) {

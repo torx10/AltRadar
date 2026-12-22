@@ -447,7 +447,8 @@ inline bool AdvancePast(Progress& p, const std::function<bool(std::string_view a
 
 // How well a landmark name names what the guide looks for: 2 the same, 1 one contains the other,
 // 0 neither. Case, a leading "The" and a "(reward)" note are ignored ("Beira of the Rotten (10%
-// Cold Res)" is "Beira of the Rotten"; "Encampment" is part of "Clearfell Encampment").
+// Cold Res)" is "Beira of the Rotten"; "Encampment" is part of "Clearfell Encampment"). A name that
+// is only the owner in the other one is not part of it ("Asala" and "Asala's Ambition").
 inline std::string NameKey(std::string_view name) {
     std::string out;
     int depth = 0;
@@ -472,7 +473,10 @@ inline int NameMatch(std::string_view landmark, std::string_view wanted) {
     if (a == b) return 2;
     const std::string& shorter = a.size() < b.size() ? a : b;
     const std::string& longer = a.size() < b.size() ? b : a;
-    return shorter.size() >= 4 && longer.find(shorter) != std::string::npos ? 1 : 0;
+    if (shorter.size() < 4) return 0;
+    for (size_t at = longer.find(shorter); at != std::string::npos; at = longer.find(shorter, at + 1))
+        if (longer.compare(at + shorter.size(), 2, "'s") != 0) return 1;
+    return 0;
 }
 
 // config/campaign.json: each character's progress, by character name.

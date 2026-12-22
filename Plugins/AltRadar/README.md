@@ -133,7 +133,9 @@ The rune table comes from the game (`scripts/gen_rune_data.py` after a patch).
 Off by default: a guide through Acts 1–6 with the next step in a small window, its rewards and a path to it.
 
 - *The route*: Acts 1–4 follow domistae's 0.5.5 route (via FurkanCodes/POE2Radar), checked against the 1.0 game data, with
-  tips for finding the way. Acts 5–6 follow the game's own quest objectives.
+  tips for finding the way. Acts 5–6 follow the game's own quest objectives, with about 50 optional places added: the
+  free unique in Asala's Dream, the statue puzzle, the chess board, the bells and so on, each with its reward, how to get
+  it and a mark on the map, for most as soon as the area loads. They tick themselves off when looted and the mark goes away.
 - *Which steps*: the main story only, also side steps worth a reward (the default), or everything. Chapters switch on and
   off. Paths are vermillion for the main story, pink for a reward, grey for skippable steps; all can be changed.
 - *Moving on*: by itself and forward only, from the quest flags, the areas and waypoints your character has been to, a boss

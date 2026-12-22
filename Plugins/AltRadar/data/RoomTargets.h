@@ -28,6 +28,20 @@ struct RoomTarget {
     TargetEntry look;               // name, enabled, icon and colours; expectedCount 0 = all, N = nearest N
 };
 
+// The rooms a room: landmark marks (CompiledPattern::rooms): any of its names, at most `count`
+// (at least one), nearest first.
+template <class Room>
+std::vector<const Room*> SelectRoomLandmarks(const std::vector<Room>& rooms, const std::vector<std::string>& names,
+                                             int count, float px, float py) {
+    std::vector<const Room*> out;
+    for (const auto& room : rooms)
+        if (std::any_of(names.begin(), names.end(), [&](const std::string& n) { return room.Matches(n); })) out.push_back(&room);
+    const auto distSq = [&](const Room* r) { return (r->GridX - px) * (r->GridX - px) + (r->GridY - py) * (r->GridY - py); };
+    std::sort(out.begin(), out.end(), [&](const Room* a, const Room* b) { return distSq(a) < distSq(b); });
+    out.resize(std::min(out.size(), static_cast<size_t>(std::max(count, 1))));
+    return out;
+}
+
 // The rooms one room target marks: every room whose name matches the pattern, or with count > 0
 // the count rooms nearest to (px, py). Room is PluginSDK::AreaRoom; a template so the self-test
 // can pass a stand-in without the host SDK.

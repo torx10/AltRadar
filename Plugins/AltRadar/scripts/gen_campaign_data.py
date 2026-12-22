@@ -390,7 +390,7 @@ class CuePage(html.parser.HTMLParser):
             if self.mode == 'zone':
                 self.zone = text
             else:
-                self.cues.setdefault(self.zone, []).append(re.sub(r'^Visual cue\s*', '', text))
+                self.cues.setdefault(self.zone, []).append(re.sub(r'^Visual cue\s*', '', text, flags=re.I))
             self.mode = None
 
     def handle_data(self, d):
@@ -450,6 +450,11 @@ REWARD_FLAGS = {
     'act3.jungle-ruins.kill-mighty-silverfist-2-skill-points': 'QuadrillaBossSkillBookUsed',
     'act3.chimeral-wetlands.return-2nd-ascendancy': 'AscendancyPoints2',
     'act3.trial-of-chaos.2nd-ascendancy': 'AscendancyPoints2',
+    # Aggorat's heart, and Act 4's Mist-shrouded Tome (Tujen) and Tattoo of Hinekora: the flags
+    # QuestStaticRewards gives the two weapon set points on.
+    'act3.aggorat.stab-with-dagger-2-skill-points': 'SacrificialHeartDestroyed',
+    'act4.journey-s-end.talk-to-tujen-in-town-for-reward-2-skill-points': 'A4BlindBeastSkillBookUsed',
+    'act4.trial-of-the-ancestors.talk-to-navali-and-hinekora-2-skill-points': 'A4Tattoo4Used',
     'act4.halls-of-the-dead.tawhoa-s-test-tattoo': 'Tattoo1_2Used',
     'act4.halls-of-the-dead.tasalio-s-test-tattoo': 'Tattoo2_2Used',
     'act4.halls-of-the-dead.ngamahu-s-test-tattoo': 'Tattoo3_2Used',
@@ -645,8 +650,164 @@ QUEST_REWARDS = {
     ('Act5TrarthanGladiator', 'Use the Book of Specialisation'): ('+2 Skill Points', 'CyclopsBoss-InterludePart1SkillBookUsed'),
     ('Act5DenOfPleasure', 'Use the Book of Specialisation'): ('+2 Skill Points', 'DwarvenPipeBoss-InterludePart2SkillBookUsed'),
     ('A6Beast', 'Defeat Oriana, the Fractured'): ('+2 Skill Points', 'Oriana-InterludePart3SkillBookUsed'),
-    ('A6Beast', 'Defeat the Beast'): ('+2 Skill Points', 'BeastKilled-InterludeFinalSkillBookUsed'),
+    # What Elwynian hands over (QuestRewardOffers Act5IceCistern, Act5BlightedCore).
+    ('Act5WaterWheel', 'Take the Reward from Elwynian'): ('Mysterious Vial', None),
+    ('Act5BlightedGraveyard', 'Take a Reward from Elwynian'): ('Skill Gem Lv14', None),
 }
+
+# What the objectives leave out, by step id: (label, reward, how to), None keeps what is there.
+QUEST_EXTRAS = {
+    'act5.act5undercroftrafe.locate-the-forbidden-treasure-in-the-cisterns':
+        ("Rafe's Stash", 'Spirit Gem Lv13', 'A hidden wall switch near the Cisterns waypoint opens it. If it does nothing, follow '
+                                            "Rafe's other leads first."),
+    'act5.act5undercroftrafe.find-the-deranged-man': ('Makeshift Prison', None, 'Free Rafe from the cell and hear him out.'),
+    'act6.a6beast.defeat-oriana-the-fractured':
+        (None, None, 'The Book of Specialisation drops after her speech, not when she dies. Right-click it.'),
+}
+
+# The optional places of Acts 5-6, which no quest objective names: rewards and what to do from
+# domistae's 1.0 act pages, names and minimap icons from the game (Sikaka/POE2Radar's
+# CampaignPoiData.json), flags from QuestFlags. (area, the main or quest step it goes before,
+# landmark name, what to do, reward, how to, flags that mark it done.) A place whose loot is random
+# has no reward, so only the "everything" detail walks to it.
+#
+# Not here: the Blind Beast's Sulphite Potion (Act 4), which exilecompass lists as +10% Lightning
+# Resistance. In 1.0 its quest (Act4KillGoblinBeast) has no states and the potion's flag no reward
+# in QuestStaticRewards or PassiveSkillQuestStaticRewards.
+LOOT_STEPS = [
+    ('G5_1', 'Defeat Odyg, the Watch Sergeant', 'Naval Boatshed', "Kill Admiral Korvan in the Naval Boatshed for the Festering Seafarer's Key",
+     'Key for The Fair Marylene', '', ['Act5HarbourCannoneerDefeated']),
+    ('G5_1', 'Defeat Odyg, the Watch Sergeant', 'The Fair Marylene', 'Open the Locked Trunk on The Fair Marylene, a ship at the docks',
+     'Ruby, Sapphire and Emerald jewels', "Needs the Festering Seafarer's Key from the Naval Boatshed.", ['Act5HarbourFaustusChestRewardPickedUp']),
+    ('G5_2', 'Enter the Cisterns', "Smugglers' Cellar", "Loot the three Smugglers' Cellars", '3 rare items',
+     'Each is down a ladder next to a checkpoint.', ['Act5SlumsBasementLandmarksComplete']),
+    ('G5_2', 'Enter the Cisterns', 'The Fallen Sister', 'Kill Constance, Disgraced Nun, in the Humble Convent', '', '',
+     ['SlumsNunLandmarkDefeated', 'Act5RareNunRewardPickedUp']),
+    ('G5_2', 'Enter the Cisterns', 'Wretched Men', 'Kill the rare pack among the cages', '', '', ['Act5SlumsCagedLandmarkComplete']),
+    ('G5_2', 'Enter the Cisterns', 'Ursea, Matron of the Slumborn', 'Kill Ursea, Matron of the Slumborn', 'Support Gem Lv4',
+     'In the Orphanage. Kill her exploding children first.', ['SlumsBossDefeated']),
+    ('G5_3_1', 'Enter the Plaza of Patrons', 'Obscure Filth', 'Kill the Ravenous Mimic', '', '',
+     ['Act5CisternCockroachRareKilled', 'Act5CockroachManRewardPickedUp']),
+    ('G5_3_1', 'Enter the Plaza of Patrons', "Smugglers' Stash", "Loot the two Smugglers' Stashes", '',
+     'Rooms sealed behind running water: a switch on a wall nearby turns it off.', ['Act5CisternSmugglersStashesLooted']),
+    ('G5_3_1', 'Enter the Plaza of Patrons', 'Stolen Fineries', 'Loot the Stolen Fineries', '', '', ['Act5CisternStolenArtChestLooted']),
+    ('G5_5', 'Enter the Eternal Pantheon', "Sculptor's Courtyard", 'Kill Gnaeus, the Fell Sculptor', '', '',
+     ['Act5PlazaSculptorRareKilled', 'Act5SculptorRewardPickedUp']),
+    ('G5_5', 'Enter the Eternal Pantheon', 'The Profane Colossus', 'Kill The Profane Colossus', '',
+     'At the fountain by the Eternal Pantheon. Takes extra fire damage.', ['G5_5FountainBossKilled']),
+    ('G5_6', 'Locate Thrax, Cyclops of Trarthus', 'Cassius', 'Take the gear of Cassius, the Wounded', 'Full set of gear',
+     'Pinned to a wall.', ['A5GladiatorTakenOffer3']),
+    ('G5_6', 'Locate Thrax, Cyclops of Trarthus', 'Caged Beasts', 'Kill the three caged beasts', 'Skill Gem Lv13', '',
+     ['GladiatorArenaRareDropTaken']),
+    ('G5_7', 'Enter the Hallowed Tombs', 'Virtuous Statues', 'Solve the ring of statues: raise all eight staves', 'Random unique accessory',
+     'Using a statue flips it and both next to it. Call a lowered one 1 and use 1, 3, 4, 6, 7 clockwise: only it changes. '
+     'Three lowered in a row: use the middle one.', ['Act5TemplesStatuePuzzleRewardPickedUp', 'Act5TemplesPuzzleChestOpened']),
+    ('G5_7', 'Enter the Hallowed Tombs', 'Shrine of the Dark Brother', 'Kill Severian, Cleric of Sin', '',
+     'A switch on the altar at the end of the long hall opens the way down.', ['Act5TemplesSinClericKilled']),
+    ('G5_7', 'Enter the Hallowed Tombs', 'Phanos, Last Disciple of Auria', 'Kill Phanos, Last Disciple of Auria', 'Currency',
+     'Resists fire.', ['G5_7FallenGodBossKilled']),
+    ('G5_8_1', 'Enter the Gardens of Cecilia', 'Noble Gravestones', 'Open the sarcophagus among the Noble Gravestones', "Artificer's Orb",
+     'Monsters spawn when it opens.', ['Act5BlightedGraveyardAmbushRewardPickedUp']),
+    ('G5_8_1', 'Enter the Gardens of Cecilia', 'Sanguar Tomb', 'Kill the Sanguar Acolyte in the Sanguar Tomb', 'Amulet',
+     'Summon Varric, then use the Blood Basin.', ['G5_8_1VampireLandmarkAmuletPickedUp', 'G5_8_1SealedVampireComplete']),
+    ('G5_8_1', 'Enter the Gardens of Cecilia', "Groundskeeper's Cottage", 'Kill Derian, Plagued Groundskeeper', '', '',
+     ['Act5BlightedGraveyardCaretakerRareDead', 'Act5GroundskeeperRewardPickedUp']),
+    ('G5_8_2', 'Find the Source of the Blight', 'Luminous Nest', 'Kill the Furious Broodmother in the Luminous Nest', 'Support Gem Lv5', '',
+     ['Act5BlightedParasiteRewardPickedUp']),
+    ('G5_8_2', 'Find the Source of the Blight', 'Guarded Tombs', 'Open the Guarded Tombs', '', '', ['Act5BlightedCryptSarcophagusLooted']),
+    ('G5_9', 'Enter the Fallen Estates', 'Chess Board', 'Loot the two chests of the unfinished chess match',
+     'Greater Mind Rune, Greater Body Rune', '', ['Act5GardensChessRewardPickedUp']),
+    ('G5_9', 'Enter the Fallen Estates', 'The Paintress', 'Kill Anatolia, the Dawn Artist', 'Prismatic Ring', '', ['Act5GardensRareDropTaken']),
+    ('G5_9', 'Enter the Fallen Estates', 'Hedge Maze', "Loot Cecilia's Hedge Maze", '', 'The chests in the corners hold the rares.',
+     ['Act5GardensMazeComplete', 'Act5HedgeMazeRewardPickedUp']),
+    ('G5_9', 'Enter the Fallen Estates', 'Abundant Greenery', 'Clear the overgrown greenhouse', '', '',
+     ['Act5GardensGreenhouseComplete', 'Act5GreenhouseRewardPickedUp']),
+    ('G5_10', 'Enter the Estate of the High Templar', 'Wine Cellar', 'Loot the Wine Cellar', '',
+     'Down the stairs by a checkpoint, a chest in the far corner.', ['Act5EstatesWineCellarComplete', 'Act5WineCellarRewardPickedUp']),
+    ('G5_10', 'Enter the Estate of the High Templar', 'Barren Courtyard', 'Kill the rare archer in the Barren Courtyard', '', '',
+     ['Act5RareArcherRewardPickedUp']),
+    ('G5_11', 'Meet Elwynian in the Dining Room', 'Gemcutting Device', 'Use the Gemcutting Device', "Gemcutter's Prism",
+     'Ground floor, by a checkpoint.', ['DominusEstateGemCraftingReward', 'A5DominusEstateGemCraftingBenchUsed']),
+    ('G5_11', 'Meet Elwynian in the Dining Room', 'Flaunted Wealth', 'Break the glass of the Flaunted Wealth display',
+     'Exalted, Regal and Alchemy Orbs', 'Ground floor. Keep clicking the glass until it breaks.', []),
+    ('G5_11', 'Meet Elwynian in the Dining Room', 'Bedchamber', "Loot the wardrobe in Dominus' Bedchamber", '',
+     'Upper floor. The golden bust there opens a hidden room.', ['Act5DominusEstateWardrobeLooted']),
+    ('G5_11', 'Meet Elwynian in the Dining Room', 'Inert Device', 'Clear the room of the old map device', '', '',
+     ['Act5DominusEstateMapDeviceRoomComplete']),
+    ('G5_12', 'Enter the Cradle of the Nine', 'Forbidden Treasure', "Loot the Smuggler's Stash", '',
+     'At the opposite end from the Cradle entrance.', ['Act5UndercroftSmugglersStashLooted']),
+    ('G5_12', 'Enter the Cradle of the Nine', 'Shuddering Pit', 'Kill the Writhing Terror in the Shuddering Pit', '', '',
+     ['Act5UndercroftSpiderAmbushComplete', 'Act5SpiderAmbushRewardPickedUp']),
+    ('G5_12', 'Enter the Cradle of the Nine', 'Pottery Storage', 'Break the Suspicious Vase and kill Bloodbilge', '', '',
+     ['Act5UndercroftVaseMonsterLandmarkComplete', 'Act5VaseMonsterRewardPickedUp']),
+    ('G5_4', 'Locate Armando, the Showman', "Madam's Quarters", 'Kill Madam Valora', '', '',
+     ['Act5DenOfPleasureRareComplete', 'Act5DominatrixRewardPickedUp']),
+    ('G5_13', 'Reach the Sarcophagus', 'The Library', "Take the Twilight Doctrine in the Children's Library and use it", 'Experience',
+     'In a lower bookshelf.', ['Act5CradleLibraryScrollUsed']),
+    ('G5_13', 'Reach the Sarcophagus', 'Private Study', "Loot the two chests in Oriana's Private Study", '', '', ['Act5CradleOrianasOfficeLooted']),
+    ('G5_13', 'Reach the Sarcophagus', "Headmaster's Office", 'Kill Rector Austerus', '', '',
+     ['Act5CradleHeadmasterKilled', 'Act5HeadmasterRewardPickedUp']),
+    ('G5_14', 'Defeat Nero, Pontifex of Utopia', 'Ornate Reserves', 'Click the four display cases of the Ornate Reserves',
+     'Exalted and Regal Orbs', '', ['Act5ProcessionCurrencyTaken']),
+    ('G5_14', 'Enter the Noble Terraces', 'Display of Heresy', 'Kill Sicarius, Hand of Truth', '', '',
+     ['Act5ProcessionAssassinKilled', 'Act5TwilightAssassinRewardPickedUp']),
+    ('G5_15', 'Defeat Magnus, Gavel of the Saviour', 'Felicitous Toll', 'Ring the bell of Felicity', 'Orbs of Alchemy', '',
+     ['Act5NobleTerracesAlchemyBellUsed']),
+    ('G5_15', 'Defeat Magnus, Gavel of the Saviour', 'Hopeful Toll', 'Ring the bell of Hope', 'Orbs of Chance', '',
+     ['Act5NobleTerracesChanceBellUsed']),
+    ('G5_15', 'Defeat Magnus, Gavel of the Saviour', 'Auspicious Toll', 'Ring the bell of Auspice', 'Greater Regal Orbs', '',
+     ['Act5NobleTerracesRegalBellUsed']),
+    ('G5_16', 'Defeat Lumerius, the Saviour', 'Twilight Tithings', 'Loot the three Twilight Tithings rooms', '',
+     'Easy-to-miss doors in the plaza walls.', ['Act5SquareOfTheSaviourLandmarkChestsLooted']),
+    ('G6_2', 'Defeat Asala, the Divine Sekhema', 'Court of Sacred Waters', 'Speak to Kaladi, the Water Priestess, and pick a unique item',
+     'A unique item of your choice', 'The way in is beside a waterfall, near a checkpoint.',
+     ['G6_2UniqueGiftTaken', 'Act6AsalasDreamWaterfallRewardTaken']),
+    ('G6_2', 'Defeat Asala, the Divine Sekhema', "Asala's Ambition", 'Wake and kill the Reverent Warden', '', 'Walk up to the statue.',
+     ['Act6AsalasDreamAmbushComplete', 'Act6IvoryLegionRewardPickedUp']),
+    ('G6_3', 'Defeat Doryani, the Prodigium', "Doryani's Failure", 'Kill the Discarded Prototype', '', 'A round chamber; not always there.',
+     ['Act6DoryanisDreamRareDead', 'Act6DoryanisWatcherRewardPickedUp']),
+    ('G6_4', 'Defeat Tavakai, the Ngakuramakoi', "Tavakai's Desperation", 'Kill the Shell of Akoya', 'Jade Amulet', '',
+     ['Act6JadeAkoyaRewardPickedUp']),
+    ('G6_6_1', 'Enter the Nexus of Nightmare', '', 'Fight the two Essences on the way', '2 Essences', '', ['G6_6_1_EssencesCompleted']),
+    ('G6_6_2', 'Defeat the Beast', '', 'Open the two Strongboxes', '2 Strongboxes', 'In the second and third parts of the zone.',
+     ['G6_6_2_StrongboxesCompleted']),
+]
+
+# The campaign's last two points are not the Beast's drop but Doryani's reward in the Ziggurat
+# Refuge (QuestRewardOffers A6BeastQuest).
+LAST_BOOK = ('act6.a6beast.use-the-book-of-specialisation', 'G_Endgame_Town',
+             'Speak to Doryani again, take the Book of Specialisation and use it', '+2 Skill Points',
+             'Easy to miss: follow Doryani down the stairs and talk to him again.', 'BeastKilled-InterludeFinalSkillBookUsed')
+
+
+def add_loot(act, route, flag_row):
+    """Puts one act's LOOT_STEPS into its route, each before the step it names (its last one of that
+    text in the area), and the QUEST_EXTRAS on the steps they name."""
+    by_id = {o['id']: o for o in route}
+    for sid, (label, reward, how) in QUEST_EXTRAS.items():
+        if not sid.startswith(f'act{act}.'):
+            continue
+        o = by_id[sid]
+        if label:
+            o['target']['label'] = label
+        if reward:
+            o['rewards'] = [reward]
+        o['target']['guidance'] = how
+    for area, before, label, text, reward, how, done in LOOT_STEPS:
+        if not area.startswith(f'G{act}_'):
+            continue
+        assert all(f in flag_row for f in done), (label, done)
+        at = max(i for i, o in enumerate(route) if o['text'] == before and area in o['target']['allowedAreaCodes'])
+        boss = text == f'Kill {label}'
+        route.insert(at, dict(id=f'act{act}.loot.{slug(label or text)}', areaName='', text=text, optional=True,
+                              target=dict(kind='Boss' if boss else 'QuestObject' if label else 'NonSpatial', label=label,
+                                          allowedAreaCodes=[area], guidance=how),
+                              rewards=[reward] if reward else [], doneFlags=done, rewardFlag=None))
+    if act == '6':
+        sid, area, text, reward, how, flag = LAST_BOOK
+        route.append(dict(id=sid, areaName='', text=text, optional=True,
+                          target=dict(kind='NonSpatial', allowedAreaCodes=[area], guidance=how),
+                          rewards=[reward], doneFlags=[flag], rewardFlag=flag))
 
 # Main quests done inside another one, by the objective they follow: Act 6's three Dreams are freed
 # while finding a way into Oriana's (in any order; listed as Quest has them).
@@ -848,6 +1009,7 @@ def quest_objectives(csvdir, act, flag_names):
     assert not missing, f'quest rewards with no objective: {sorted(missing)}'
     unknown = {f for steps in QUEST_STEPS.values() for _, _, done in steps for f in done} - set(flag_row)
     assert not unknown, f'hand-made steps with unknown flags: {sorted(unknown)}'
+    add_loot(act, route, flag_row)
     return route, names
 
 
@@ -868,7 +1030,7 @@ def main(objdir, csvdir, dst, domistae):
     area_bosses = {a['Id']: nums(a['Bosses_MonsterVarietiesKeys']) for a in areas}
     by_name = {}
     for a in areas:  # campaign areas only, so "Clearfell" is not a map of the same name
-        if a['Act'] in ('1', '2', '3', '4', '6') and not a['Id'].startswith(('Map', 'Hideout')):
+        if a['Act'] in ('1', '2', '3', '4', '5', '6') and not a['Id'].startswith(('Map', 'Hideout')):
             by_name.setdefault(norm(a['Name']), a['Id'])
 
     # NPC display name -> their game paths (NPCs.csv), so a "Talk to Zarka" step can lead to Zarka:
@@ -1007,7 +1169,7 @@ def main(objdir, csvdir, dst, domistae):
 
     # Each zone's visual cue, by its name on the act page (a zone visited twice has it once).
     tips = {}
-    for page in ('act1', 'act2', 'act3', 'act4', 'interludes'):
+    for page in ('act1', 'act2', 'act3', 'act4', *(('act5', 'act6') if release else ('interludes',))):
         parser = CuePage()
         parser.feed(open(f'{domistae}/poe2_{page}_guide.html', encoding='utf-8').read())
         for zone, cues in parser.cues.items():

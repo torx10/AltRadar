@@ -1978,6 +1978,13 @@ static void TestEntityLandmarkPatterns() {
     assert(!MatchMinimapIcon(icon, "G3_8_Parasite"));
     assert(!MatchMinimapIcon(CompilePattern("Metadata/Terrain/Arena"), "Arena"));
 
+    const auto room = CompilePattern("room:Metadata/Rooms/Maze_01.arm|Metadata/Rooms/Maze_0*.arm|minimap:G5_9_Maze");
+    assert(room.entityOnly && room.rooms.size() == 2 && room.rooms[0] == "Metadata/Rooms/Maze_01.arm");
+    assert(room.minimapIcon == "g5_9_maze" && MatchMinimapIcon(room, "G5_9_MazeActive"));
+    assert(!MatchPattern(room, "Metadata/Rooms/Maze_01.arm"));  // never a tile or an entity path
+    assert(CompilePattern("Room:A").rooms.size() == 1 && CompilePattern("room:A").minimapIcon.empty());
+    assert(CompilePattern("room:").rooms.empty() && !MatchPattern(CompilePattern("room:"), "anything"));
+
     const auto tile = CompilePattern("Metadata/Terrain/Arena.tdtx:[]");
     assert(!tile.entityOnly && tile.alternatives.empty());
 }
@@ -2606,6 +2613,11 @@ static void TestSelectRoomTargets() {
     assert(nearest.size() == 2 && nearest[0]->GridX == 10 && nearest[1]->GridX == 50);
     assert(SelectRoomTargets(rooms, "Breach", 9, 0, 0).size() == 3);  // more than exist
     assert(SelectRoomTargets(rooms, "Delirium", 0, 0, 0).empty());
+    // A room: landmark: any of its names, ExpectedCount of them, the nearest first.
+    const auto two = SelectRoomLandmarks(rooms, {"Breach_01", "Breach_03", "Ritual"}, 2, 0, 0);
+    assert(two.size() == 2 && two[0]->GridX == 5 && two[1]->GridX == 50);
+    assert(SelectRoomLandmarks(rooms, {"Breach"}, 0, 0, 0).size() == 1);  // at least one
+    assert(SelectRoomLandmarks(rooms, {}, 3, 0, 0).empty() && SelectRoomLandmarks(rooms, {"Delirium"}, 3, 0, 0).empty());
 }
 
 static RoomTarget MakeRoom(const char* name, const char* pattern, const char* category, const char* area) {
@@ -2715,7 +2727,7 @@ static void TestBuiltInAreasFillGaps(const fs::path& pluginDir) {
     assert(has(names("G1_1"), "Mine") && !has(names("G1_1"), "Encampment"));
     assert(has(names("G5_1"), "The Hideaway") && has(names("G5_1"), "Odyg, the Watch Sergeant"));
     assert(has(names("G6_6_2"), "The Beast (Phase 2)"));
-    assert(has(names("G5_1"), "The Fair Marylene") && has(names("G2_8"), "Artificer's Orb pillar"));
+    assert(has(names("G5_1"), "The Fair Marylene (3 Jewels)") && has(names("G2_8"), "Artificer's Orb pillar"));
 }
 
 // An acts.json a release wrote is replaced by the current list; one edited by hand is kept. The
@@ -4762,6 +4774,50 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             const size_t asala = idx("act6.a6asala.enter-asala-s-dream");
             assert(asala == idx("act6.a6beast.find-a-way-to-access-oriana-s-dream") + 1);
             assert(idx("act6.a6tavakai.speak-to-tavakai") < idx("act6.a6beast.enter-oriana-s-dream"));
+            // The last two points are Doryani's book in the Ziggurat Refuge, not the Beast's drop.
+            const size_t last = idx("act6.a6beast.use-the-book-of-specialisation");
+            assert(last == n - 1 && std::string_view(kSteps[last].area) == "G_Endgame_Town");
+            assert(kSteps[last].rewardFlag == static_cast<int>(RadarQuest::FlagRow("BeastKilled-InterludeFinalSkillBookUsed")));
+            assert(!*kSteps[idx("act6.a6beast.defeat-the-beast")].rewards);
+            // Every quest skill point is counted from the flag of its own book or quest item.
+            for (const auto& s : kSteps) {
+                RewardTotals one;
+                if (AddPermanent(s.rewards, one) && one.QuestPoints() > 0) assert(s.rewardFlag >= 0);
+            }
+            assert(kSteps[idx("act4.trial-of-the-ancestors.talk-to-navali-and-hinekora-2-skill-points")].rewardFlag
+                   == static_cast<int>(RadarQuest::FlagRow("A4Tattoo4Used")));
+            // The optional places of Acts 5-6: a known reward is worth going for, random loot is
+            // skippable; each is marked in its own area, and the mark goes with the quest flag.
+            {
+                TargetDatabase db;
+                db.Load(pluginDir);
+                int loot = 0;
+                for (const auto& s : kSteps) {
+                    if (std::string_view(s.id).find(".loot.") == std::string_view::npos) continue;
+                    ++loot;
+                    assert(s.priority == (*s.rewards ? Priority::Useful : Priority::Skippable));
+                    RewardTotals one;
+                    assert(!AddPermanent(s.rewards, one));  // nothing permanent among them
+                    if (!*s.label) continue;
+                    const auto marks = db.GetTargetsForArea(s.area, s.area);
+                    const auto mark = std::find_if(marks.begin(), marks.end(), [&](const auto* t) { return NameMatch(t->name, s.label) == 2; });
+                    assert(mark != marks.end());
+                    if (s.doneFlags[0] < 0) continue;  // the Flaunted Wealth: ticked by hand
+                    assert(LandmarkPathEnds(s.area, (*mark)->name));
+                    Progress p;
+                    assert(!NamesAny((*mark)->name, FinishedLandmarkNames(s.area, p, {})));
+                    assert(TickFlagged(p, [&](int row) { return row == s.doneFlags[0]; }));
+                    assert(NamesAny((*mark)->name, FinishedLandmarkNames(s.area, p, {})));
+                }
+                assert(loot == 50);
+                assert(idx("act5.loot.the-fair-marylene") == idx("act5.loot.naval-boatshed") + 1);
+                assert(idx("act5.loot.the-fair-marylene") < static_cast<int>(odyg));
+                assert(idx("act6.loot.court-of-sacred-waters") < idx("act6.a6asala.defeat-asala-the-divine-sekhema"));
+            }
+            // Asala's Ambition is not Asala.
+            assert(NameMatch("Asala's Ambition", "Asala") == 0 && NameMatch("Asala, the Divine Sekhema", "Asala") == 1);
+            assert(NameMatch("Clearfell Encampment", "Encampment") == 1);
+            assert(NameMatch("The Executioner (Executioner's Block)", "The Executioner") == 2);
             // A character in maps: the Beast's flag puts the whole campaign behind it.
             Progress maps;
             const size_t beast = idx("act6.a6beast.defeat-the-beast");
@@ -4873,11 +4929,11 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
         {
             const int crowbell = kSteps[idx("act1.hunting-grounds.defeat-crowbell")].rewardFlag;
             const int trial1 = kSteps[idx("act2.trial-of-the-sekhemas.1st-ascendancy")].rewardFlag;
-            const size_t dagger = idx("act3.aggorat.stab-with-dagger-2-skill-points");
-            assert(crowbell >= 0 && trial1 >= 0 && kSteps[dagger].rewardFlag < 0);
+            const size_t medallion = idx("act2.valley-of-the-titans.find-medallion-relic-altar-place-both-relics-1-charm-slot-choose-buff");
+            assert(crowbell >= 0 && trial1 >= 0 && kSteps[medallion].rewardFlag < 0);
             int mapped = 0;
             for (const auto& st : kSteps) mapped += st.rewardFlag >= 0;
-            assert(mapped == 24);  // 6 of them in Acts 5-6
+            assert(mapped == 27);  // 6 of them in Acts 5-6
             const std::set<int> set = {crowbell, trial1};
             const std::function<bool(int)> flagged = [&](int row) { return set.count(row) > 0; };
             RewardTotals flagGot, flagAll;
@@ -4886,11 +4942,11 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             RewardTotals act1Got, act1All;
             SumRewards(act1Done, 0, act1Got, act1All, [](int) { return false; });
             assert(act1Got.QuestPoints() == 0 && act1Got.spirit == 0 && act1Got.life == 0);  // every Act 1 reward has its flag
-            Progress daggerDone;
-            daggerDone.ticked.push_back(kSteps[dagger].id);
+            Progress medallionDone;
+            medallionDone.ticked.push_back(kSteps[medallion].id);
             RewardTotals stepGot, stepAll;
-            SumRewards(daggerDone, 2, stepGot, stepAll, [](int) { return false; });
-            assert(stepGot.QuestPoints() == 2);  // no flag of its own: by step
+            SumRewards(medallionDone, 1, stepGot, stepAll, [](int) { return false; });
+            assert(stepGot.charmSlots == 1);  // no flag of its own: by step
             RewardTotals noLogGot, noLogAll;
             SumRewards(act1Done, 0, noLogGot, noLogAll);  // no quest log: by step, as before
             assert(noLogGot.QuestPoints() == 4);

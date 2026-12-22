@@ -468,6 +468,7 @@ struct PoiDrawCache {
         // Like GameHelper2, an entity: or minimap: landmark is one spot: its marker object and its
         // encounter monster are alternatives for the same place, so the first match wins.
         std::vector<bool> placedEntityLandmark(targets.size(), false);
+        const std::vector<int> roomPoi = AddRoomLandmarks(ctx, snap, targets, compiled, icons, placedEntityLandmark);
         const bool wantIcons = WantsMinimapIcons(compiled);
         for (const auto& e : snap.Entities) {
             if (!e.IsValid) continue;
@@ -478,10 +479,35 @@ struct PoiDrawCache {
             for (size_t i = 0; i < targets.size(); ++i) {
                 if (placedEntityLandmark[i] || !EntityMatches(compiled[i], cand, e, iconId)) continue;
                 if (compiled[i].entityOnly) placedEntityLandmark[i] = true;
-                pois.push_back(MakePoi(*targets[i], icons, e.GridPositionX, e.GridPositionY,
-                                       e.TerrainHeight, false));
+                auto p = MakePoi(*targets[i], icons, e.GridPositionX, e.GridPositionY, e.TerrainHeight, false);
+                if (roomPoi[i] >= 0) pois[static_cast<size_t>(roomPoi[i])] = std::move(p);  // the exact spot
+                else pois.push_back(std::move(p));
             }
         }
+    }
+
+    // room: landmarks, up to ExpectedCount rooms each. Returns for each landmark the index in `pois`
+    // of its only room, which its minimap icon then places exactly, else -1. One with several
+    // rooms is `placed`: a single icon says nothing about the others.
+    std::vector<int> AddRoomLandmarks(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap,
+                                      const std::vector<const RadarData::TargetEntry*>& targets,
+                                      const std::vector<RadarData::CompiledPattern>& compiled,
+                                      const RadarData::IconTables& icons, std::vector<bool>& placed) {
+        std::vector<int> only(targets.size(), -1);
+        if (std::none_of(compiled.begin(), compiled.end(), [](const auto& p) { return !p.rooms.empty(); })) return only;
+        const auto rooms = ctx->Terrain.GetAreaRooms();
+        if (!rooms.Ready) return only;
+        for (size_t i = 0; i < targets.size(); ++i) {
+            const auto found = RadarData::SelectRoomLandmarks(rooms.Rooms, compiled[i].rooms, targets[i]->expectedCount,
+                                                              snap.Player.GridPositionX, snap.Player.GridPositionY);
+            if (found.size() == 1) only[i] = static_cast<int>(pois.size());
+            if (found.size() > 1) placed[i] = true;
+            for (const auto* room : found)
+                pois.push_back(MakePoi(*targets[i], icons, room->GridX, room->GridY,
+                                       ctx->Terrain.GetTerrainHeight(static_cast<int>(room->GridX), static_cast<int>(room->GridY)),
+                                       false));
+        }
+        return only;
     }
 
     // A marker at the centre of each room matched by the area's room targets.

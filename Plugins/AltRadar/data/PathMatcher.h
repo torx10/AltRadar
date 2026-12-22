@@ -74,7 +74,9 @@ inline std::string CanonicalTerrainPath(std::string_view path) {
 
 // A landmark path: a tile path, or "entity:A|B" (entity paths, any of them) or "minimap:Name"
 // (an entity whose minimap icon, MinimapIcons.dat Id, is Name, NameActive or NameInactive), the
-// forms GameHelper2's landmark list uses for landmarks on generic terrain.
+// forms GameHelper2's landmark list uses for landmarks on generic terrain; or "room:A|B|minimap:Name"
+// (rooms of the area layout, '*' allowed, known as soon as the area loads, and optionally the icon
+// that gives the exact spot once it is in range, or the only spot when the host lists no rooms).
 struct CompiledPattern {
     std::string normalized;
     std::string tileSuffix;
@@ -82,6 +84,7 @@ struct CompiledPattern {
     bool        entityOnly = false;               // never a tile; may be a sleeping (far) entity
     std::vector<CompiledPattern> alternatives;    // entity: paths
     std::string minimapIcon;                      // minimap: name, lower case
+    std::vector<std::string> rooms;               // room: names (PluginSDK::AreaRoom::Matches)
 };
 
 struct CompiledCandidate {
@@ -103,6 +106,16 @@ inline CompiledPattern CompilePattern(std::string_view path) {
         for (std::string_view rest = path.substr(7); !rest.empty();) {
             const size_t bar = rest.find('|');
             if (const auto part = rest.substr(0, bar); !part.empty()) p.alternatives.push_back(CompilePattern(part));
+            rest = bar == std::string_view::npos ? std::string_view{} : rest.substr(bar + 1);
+        }
+        return p;
+    }
+    if (StartsWithLower(path, "room:")) {
+        p.entityOnly = true;
+        for (std::string_view rest = path.substr(5); !rest.empty();) {
+            const size_t bar = rest.find('|');
+            if (const auto part = rest.substr(0, bar); StartsWithLower(part, "minimap:")) p.minimapIcon = NormalizePathLower(part.substr(8));
+            else if (!part.empty()) p.rooms.emplace_back(part);
             rest = bar == std::string_view::npos ? std::string_view{} : rest.substr(bar + 1);
         }
         return p;
