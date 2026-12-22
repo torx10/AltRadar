@@ -133,7 +133,10 @@ Seven tabs, grouped by what you are doing:
   radar can see, labelled with where it leads ("To: The Grelwood"; "Exit" when that is not a
   campaign area), the label drawn over the landmark names. A status list shows each target, its distance, and whether a path was found.
   Paths are computed on a worker thread, so they never slow the frame
-- **Leagues** — Expedition and Runeshape (weights on the map, minimum weight, a path to the best
+- **Leagues** — **Map content**: a window listing what the map has as you enter it (Breach, Abyss, Ritual,
+  Expedition, Essences, Azmeri spirit, Delirium, Incursion), from the area's own stats, and **Show where the Breach
+  should be**: a faded Breach marker worked out from the terrain tiles before it comes into range ("Breach?" on
+  each place when there are a few), with a path to it when the Breach rule's Path is ticked; then Expedition and Runeshape (weights on the map, minimum weight, a path to the best
   Runeshape, the Expedition marker; **Rune weights here** lists each Runeshape in the area with its best weight and every
   recipe's weight, rune count and price; the per-rune weights themselves are set in POE2Fixer, Radar
   → RuneShape, which plugins can read the results of but not change) and the **Azmeri wisps**: deposits by kind (Vivid, Primal, Wild, Sacred) sized by deposit,

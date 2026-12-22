@@ -7,6 +7,7 @@
 #include "MapProjection.h"
 #include "DropMarkers.h"
 #include "ExpeditionOverlay.h"
+#include "MapContentOverlay.h"
 #include "PathOverlay.h"
 #include "SnipeBar.h"
 #include "data/QuestLog.h"
@@ -590,6 +591,8 @@ public:
     // Guarded game-memory reads and the ServerData address, for the Expedition charge count (set by Radar.cpp).
     RadarExpedition::ReadFn       memoryRead;
     std::function<uintptr_t()>    serverData;
+    std::function<uintptr_t()>    areaInstance;
+    MapContentOverlay             mapContent;  // the encounters this map has and where its Breaches should be
 
     // The campaign guide's state for the character in game (data/CampaignGuide.h).
     struct CampaignState {
@@ -927,6 +930,17 @@ public:
         for (const auto& h : cache.entities.pathHits)  // marker rules with Path ticked
             out.push_back({0x6000000000000000ull | (static_cast<uint64_t>(h.ruleIndex & 0xFFFFFF) << 32) | h.id,
                            h.gridX, h.gridY, h.color, h.label});
+        // The Breach rule's Path also leads to one still out of range, while none is in it.
+        if (const auto* rule = MapContentOverlay::BreachRule(icons); rule && rule->navigable) {
+            const bool live = std::any_of(cache.entities.pathHits.begin(), cache.entities.pathHits.end(), [&](const auto& h) {
+                const auto i = static_cast<size_t>(h.ruleIndex);
+                return i < icons.displayRules.size() && &icons.displayRules[i] == rule;
+            });
+            if (const auto spot = live ? std::nullopt : mapContent.PathTo(snap))
+                out.push_back({0x1000000000000000ull | (static_cast<uint64_t>(std::lround(spot->x)) << 20)
+                                   | static_cast<uint64_t>(std::lround(spot->y)),
+                               spot->x, spot->y, rule->markerColor.ToImU32(), "Breach (expected)"});
+        }
         if (cfg.DropPath && cfg.ValuableDrops) {
             if (const auto* best = drops.Best())
                 out.push_back({0x5000000000000000ull | (best->key & 0x0FFFFFFFFFFFFFFFull), best->gridX, best->gridY,
@@ -1233,6 +1247,7 @@ public:
             paths.Draw(dl, ctx, snap, cfg, &largeMapProj);  // under the markers
             expedition.Draw(dl, ctx, snap, cfg, &largeMapProj);
             const auto entityDrawStart = std::chrono::steady_clock::now();
+            mapContent.Draw(dl, ctx, snap, icons, cfg.LargeMapMarkerScale, &largeMapProj);
             cache.entities.Draw(ctx, snap, dl, cfg.LargeMapMarkerScale, &largeMapProj);
             drops.Draw(ctx, snap, dl, cfg, &largeMapProj);
             DrawRuneShapeSdkOverlay(dl, ctx, snap, cfg, icons, &runeIcons, &largeMapProj);
@@ -1272,6 +1287,7 @@ public:
             expedition.Draw(dl, ctx, snap, cfg, nullptr);
             if (cfg.DrawMiniMapEntities) {
                 const auto entityDrawStart = std::chrono::steady_clock::now();
+                mapContent.Draw(dl, ctx, snap, icons, cfg.MiniMapMarkerScale, nullptr);
                 cache.entities.Draw(ctx, snap, dl, cfg.MiniMapMarkerScale);
                 DrawRuneShapeSdkOverlay(dl, ctx, snap, cfg, icons, &runeIcons);
                 perf.Record(RadarPerf::OverlayPerfTiming::Section::EntityDraw,

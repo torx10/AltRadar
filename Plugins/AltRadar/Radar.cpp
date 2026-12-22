@@ -276,11 +276,15 @@ public:
         m_overlay.snipe.Draw(const_cast<PluginSDK::Context*>(ctx()), snap, ImGui::GetBackgroundDrawList(), m_overlay.cfg);
         if (!m_overlay.memoryRead) {
             m_overlay.memoryRead = [this](uintptr_t a, void* out, size_t n) { return ctx()->Memory.Read(a, out, n); };
-            m_overlay.serverData = [this]() -> uintptr_t {
+            m_overlay.areaInstance = [this]() -> uintptr_t {
                 const auto& q = m_overlay.questLog.Get();  // its offsets once it has proven them, else the defaults
+                return RadarFar::AreaInstanceAddress(m_overlay.memoryRead, ctx()->Memory.GetPatternAddress("Game States"),
+                                                     q.any ? q.offsets : RadarQuest::ChainOffsets{});
+            };
+            m_overlay.serverData = [this]() -> uintptr_t {
+                const auto& q = m_overlay.questLog.Get();
                 const auto o = q.any ? q.offsets : RadarQuest::ChainOffsets{};
-                const uintptr_t area = RadarFar::AreaInstanceAddress(m_overlay.memoryRead,
-                                                                     ctx()->Memory.GetPatternAddress("Game States"), o);
+                const uintptr_t area = m_overlay.areaInstance();
                 uint64_t sd = 0;  // PlayerInfo is inline in AreaInstance; its first qword is ServerData
                 return area && m_overlay.memoryRead(area + o.serverData, &sd, sizeof(sd)) && RadarQuest::PlausiblePtr(sd)
                            ? static_cast<uintptr_t>(sd) : 0;
@@ -290,10 +294,13 @@ public:
         SetSleepingScan(m_overlay.cfg.ScanFarWisps && m_wispArea);
         UpdateFarScan(snap);
         UpdateSpirits(snap);
+        m_overlay.mapContent.Update(const_cast<PluginSDK::Context*>(ctx()), snap, m_overlay.cfg, m_overlay.memoryRead,
+                                    m_overlay.areaInstance);
         m_overlay.Draw(const_cast<PluginSDK::Context*>(ctx()), snap);
         auto* context = const_cast<PluginSDK::Context*>(ctx());
         // A window closed from its gear menu turns its setting off: keep that.
         if (RadarUi::DrawWispCounter(context, m_overlay.cfg, m_overlay.cache.entities.wispCounts, snap)
+            | (m_overlay.ShouldDraw(snap) && RadarUi::DrawMapContent(context, m_overlay.cfg, m_overlay.mapContent, snap))
             | RadarUi::DrawCampaignPanel(m_overlay, context, snap)
             | RadarUi::DrawExpeditionInfo(context, m_overlay.cfg, m_overlay.expedition, snap)
             | RadarUi::DrawExpeditionRewards(context, m_overlay.cfg, m_overlay.expedition, snap))

@@ -23,6 +23,7 @@
 #include "data/PathDismissals.h"
 #include "data/PathService.h"
 #include "data/QuestLog.h"
+#include "data/MapContent.h"
 #include "data/MemoryDiff.h"
 #include "data/ExitDestination.h"
 #include "data/CampaignGuide.h"
@@ -312,6 +313,135 @@ static void TestPathDismissals() {
     assert(d.Hidden(1, 100.f, 100.f));
     d.Enter("", true);
     assert(!d.Hidden(1, 100.f, 100.f));
+}
+
+// A Breach stands on a lone 3x3 block of forced-blank tiles.
+static void TestBreachTiles() {
+    using namespace RadarContent;
+    assert(std::is_sorted(std::begin(kForcedBlankTiles), std::end(kForcedBlankTiles)));
+    assert(IsForcedBlank("metadata/terrain/woods/canopy/canopyforcedblank") && !IsForcedBlank("metadata/terrain/blank"));
+    const auto block = [](BreachTileFinder& f, const char* path, int cx, int cy, int w = 3, int h = 3) {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) f.Add(path, (cx - 1 + x) * 23.f, (cy - 1 + y) * 23.f);  // the tile's corner
+    };
+    const char* const canopy = "Metadata/Terrain/Woods/Canopy/CanopyForcedBlank.tdtx:0-y:0";
+    BreachTileFinder plain;
+    block(plain, canopy, 10, 20);
+    block(plain, canopy, 30, 20, 4, 3);  // a larger patch is another feature
+    block(plain, canopy, 40, 40, 2, 3);  // a smaller one too
+    block(plain, "Metadata/Terrain/Woods/Canopy/CanopyFill.tdtx:0-y:0", 50, 50);
+    const auto found = plain.Find();
+    assert(found.size() == 1 && found[0].x == 10.5f * 23 && found[0].y == 20.5f * 23);
+
+    const char* const halls = "Metadata/Terrain/Islands/Tiles/HallsOfTheDead/halls_forced_blank.tdtx:0-y:0";
+    const char* const hallsBlank = "Metadata/Terrain/Islands/Tiles/HallsOfTheDead/halls_blank.tdtx:0-y:0";
+    BreachTileFinder dead;
+    block(dead, halls, 10, 10);
+    block(dead, hallsBlank, 10, 8, 3, 1);  // rows above and below (block() starts one up and left)
+    block(dead, hallsBlank, 10, 9, 3, 1);
+    assert(dead.Find().empty());           // blank on one side only
+    block(dead, hallsBlank, 10, 13, 3, 1);
+    assert(dead.Find().size() == 1);
+    BreachTileFinder deadSides;
+    block(deadSides, halls, 10, 10);
+    block(deadSides, hallsBlank, 9, 10, 1, 3);
+    block(deadSides, hallsBlank, 13, 10, 1, 3);
+    assert(deadSides.Find().size() == 1);
+
+    BreachTileFinder rift;
+    rift.Add("Metadata/Terrain/Maps/SinterRift/Tiles/Any_01.tdtx:0-y:0", 0.f, 0.f);
+    block(rift, canopy, 10, 10);
+    block(rift, canopy, 30, 10);
+    assert(rift.Find().size() == 2);
+    block(rift, "Metadata/Terrain/Blank.tdtx:0-y:0", 33, 10);
+    assert(rift.Find().size() == 1 && rift.Find()[0].x == 10.5f * 23);
+}
+
+static void TestMapContent() {
+    using namespace RadarContent;
+    for (const auto& s : kContentStats) assert(RadarData::StatKeyOf(s.id) != 0);  // real stats of the patch
+    const auto key = [](const char* id) { return RadarData::StatKeyOf(id); };
+
+    // The area's stat vector, read whole or not at all.
+    std::map<uintptr_t, std::vector<uint8_t>> mem;
+    const uintptr_t area = 0x10000000, data = 0x20000000;
+    const RadarQuest::ReadFn read = [&](uintptr_t a, void* out, size_t n) {
+        for (const auto& [at, bytes] : mem)
+            if (a >= at && a + n <= at + bytes.size()) {
+                std::memcpy(out, bytes.data() + (a - at), n);
+                return true;
+            }
+        return false;
+    };
+    const int32_t pairs[] = {key("map_contains_breach"), 1, key("map_contains_additional_breaches"), 1, key("map_no_essences"), 0};
+    const auto vec = [&](uint64_t first, uint64_t last, uint64_t end) {
+        const uint64_t v[3] = {first, last, end};
+        mem[area].assign(0x200, 0);
+        std::memcpy(mem[area].data() + kAreaStatsOffset, v, sizeof(v));
+    };
+    mem[data].resize(sizeof(pairs));
+    std::memcpy(mem[data].data(), pairs, sizeof(pairs));
+    vec(data, data + sizeof(pairs), data + sizeof(pairs));
+    const auto stats = ReadAreaStats(read, area);
+    assert(stats.size() == 3 && stats[1].second == 1);
+    vec(data, data + 12, data + 24);  // not whole pairs
+    assert(ReadAreaStats(read, area).empty());
+    vec(data, data + 8 * 5000, data + 8 * 5000);
+    assert(ReadAreaStats(read, area).empty());
+    vec(data, data + 48, data + 48);  // past what can be read
+    assert(ReadAreaStats(read, area).empty() && ReadAreaStats(read, 0).empty() && ReadAreaStats({}, area).empty());
+
+    MapContent c;
+    c.Enter("Bluff|1", 1);
+    assert(!c.Any() && c.Previews().empty());
+    c.SetPlaces({{100.f, 100.f}, {500.f, 100.f}, {900.f, 100.f}});
+    assert(c.Previews().empty());  // no Breach in the map: blank floor is just that
+    c.ObserveStats(stats);
+    c.ObserveStats(stats);  // read again, not more Breaches
+    assert(c.CountOf(Kind::Breach) == 2 && !c.Has(Kind::Essence) && !c.Has(Kind::Abyss));
+    assert(c.Previews().size() == 3 && !c.Previews()[0].sure);  // 3 places for 2
+    // Reached with nothing there, twice: not a Breach, which settles the other two.
+    c.ObservePlayer(510.f, 100.f);
+    assert(c.Previews().size() == 3);
+    c.ObservePlayer(510.f, 100.f);
+    assert(c.Previews().size() == 2 && c.Previews()[0].sure && c.Previews()[1].sure);
+    c.SetPlaces({{100.f, 100.f}, {500.f, 100.f}, {900.f, 100.f}});  // the tiles read again
+    assert(c.Previews().size() == 2);
+    // One seen: only the other is still expected, and standing at the seen one rules nothing out.
+    c.ObserveEntity("Metadata/MiscellaneousObjects/Brequel/BrequelInitiator", 102.f, 99.f);
+    c.ObservePlayer(100.f, 100.f);
+    c.ObservePlayer(100.f, 100.f);
+    assert(c.CountOf(Kind::Breach) == 2 && c.Previews().size() == 1 && c.Previews()[0].at.x == 900.f);
+    // Kept across the hideout; another map starts empty.
+    c.Enter("Bluff|2", 2);
+    assert(!c.Any() && c.Previews().empty());
+    c.Enter("Bluff|1", 3);
+    assert(c.CountOf(Kind::Breach) == 2 && c.Previews().size() == 1);
+    c.Enter("", 4);
+    c.ObserveStat("map_atlas_node_has_ritual", 1);
+    assert(c.Has(Kind::Ritual));
+    c.Enter("", 4);
+    assert(c.Has(Kind::Ritual));
+    c.Enter("", 5);  // no area hash: a new area by the counter
+    assert(!c.Any());
+
+    // A Stronghold takes the Breach's place, and stands elsewhere.
+    c.ObserveStat("map_contains_breach", 1);
+    c.ObserveStat("map_brequel_force_established_encounter", 1);
+    c.SetPlaces({{100.f, 100.f}});
+    assert(c.CountOf(Kind::Stronghold) == 1 && !c.Has(Kind::Breach) && c.Previews().empty());
+    // A stat that rules a kind out wins over one that adds it, but not over seeing it.
+    c.ObserveStat("map_extra_monoliths", 2);
+    assert(c.Has(Kind::Essence));
+    c.ObserveStat("map_no_essences", 1);
+    assert(!c.Has(Kind::Essence));
+    c.ObserveEntity("Metadata/MiscellaneousObjects/Monolith", 1.f, 1.f);
+    assert(c.Has(Kind::Essence));
+    // Too many places to mean anything.
+    c.Enter("Bluff|9", 6);
+    c.ObserveStat("map_contains_breach", 1);
+    c.SetPlaces({{0, 100}, {200, 100}, {400, 100}, {600, 100}, {800, 100}});
+    assert(c.Previews().empty() && c.Has(Kind::Breach));
 }
 
 static void TestExpeditionData() {
@@ -1463,6 +1593,8 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.PathGroundRange = 120;
     cfg.PathBeacons = false;
     cfg.WispRouteColor = ImVec4(0.25f, 0.5f, 0.75f, 1.f);
+    cfg.MapContentPanel = cfg.BreachPreview = false;
+    cfg.MapContentLocked = true;
     cfg.PathToExits = true;
     cfg.ExitPathColor = ImVec4(1.f, 0.5f, 0.25f, 1.f);
     cfg.CampaignRewardColor = ImVec4(0.1f, 0.2f, 0.3f, 1.f);
@@ -1475,6 +1607,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     assert(back.PathLineWidth == 2.5f && back.PathArrowSpacing == 40 && back.PathArrowSpeed == 0);
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
     assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
+    assert(!back.MapContentPanel && !back.BreachPreview && back.MapContentLocked);
     assert(!back.OwnColours && RadarConfig{}.OwnColours);
     assert(back.MiniMapMarkerScale == 0.7f && back.LargeMapMarkerScale == 1.8f);
     assert(back.CampaignRewardColor.z == 0.3f && back.CampaignMainColor.x == RadarConfig{}.CampaignMainColor.x);
@@ -4394,6 +4527,8 @@ int main() {
     TestSpentWisps();
     TestRiverbankTargets();
     TestPathDismissals();
+    TestBreachTiles();
+    TestMapContent();
     TestFarChestKeeping();
     TestExpeditionData();
     TestExpeditionMemory();

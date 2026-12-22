@@ -105,6 +105,9 @@ struct RadarConfig {
     // through them to the game.
     bool  CampaignPanelLocked = false;
     bool  WispCounterLocked = false;
+    bool  MapContentPanel = true;      // window: the encounters this map has (data/MapContent.h)
+    bool  MapContentLocked = false;
+    bool  BreachPreview = true;        // where a Breach should be, before it comes into range
     ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
     ImVec4 ExitPathColor{90.f / 255.f, 200.f / 255.f, 255.f / 255.f, 1.f};
     bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
@@ -292,6 +295,9 @@ struct RadarConfig {
         RadarHidePanels = j.value("RadarHidePanels", RadarHidePanels);
         CampaignPanelLocked = j.value("CampaignPanelLocked", CampaignPanelLocked);
         WispCounterLocked = j.value("WispCounterLocked", WispCounterLocked);
+        MapContentPanel = j.value("MapContentPanel", MapContentPanel);
+        MapContentLocked = j.value("MapContentLocked", MapContentLocked);
+        BreachPreview = j.value("BreachPreview", BreachPreview);
         QuestLogDebug = j.value("QuestLogDebug", QuestLogDebug);
         CampaignEnabled = j.value("CampaignEnabled", CampaignEnabled);
         // "CampaignChapters" held Acts 1-4 and the Interludes: Acts 5 and 6 start shown.
@@ -497,6 +503,9 @@ struct RadarConfig {
         j["RadarHidePanels"] = RadarHidePanels;
         j["CampaignPanelLocked"] = CampaignPanelLocked;
         j["WispCounterLocked"] = WispCounterLocked;
+        j["MapContentPanel"] = MapContentPanel;
+        j["MapContentLocked"] = MapContentLocked;
+        j["BreachPreview"] = BreachPreview;
         j["QuestLogDebug"] = QuestLogDebug;
         j["CampaignEnabled"] = CampaignEnabled;
         j["CampaignActs"] = CampaignChapters;

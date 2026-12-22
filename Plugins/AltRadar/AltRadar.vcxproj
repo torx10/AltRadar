@@ -105,6 +105,9 @@
     <ClInclude Include="data\DisplayRulesStore.h" />
     <ClInclude Include="data\FileIo.h" />
     <ClInclude Include="data\MemoryDiff.h" />
+    <ClInclude Include="data\MapContent.h" />
+    <ClInclude Include="data\BreachTiles.h" />
+    <ClInclude Include="render\MapContentOverlay.h" />
     <ClInclude Include="data\PathArrows.h" />
     <ClInclude Include="data\PathDismissals.h" />
     <ClInclude Include="data\PathField.h" />

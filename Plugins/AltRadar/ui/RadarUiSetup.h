@@ -554,6 +554,19 @@ inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, Plu
     for (const auto& t : st.targets)
         add("  %-40s %6.0f cells  %s", t.name.c_str(), t.distance, t.hidden ? "hidden" : t.found ? "path" : "NO PATH");
 
+    out += "\n[map content]\n";
+    const auto& mc = overlay.mapContent;
+    add("window %s, Breach preview %s, in a map %s, %zu area stats read, stat numbers %s", yes(cfg.MapContentPanel),
+        yes(cfg.BreachPreview), yes(mc.inMap), mc.stats.size(), mc.statsStale ? "MOVED BY A PATCH (not used)" : "ok");
+    for (size_t i = 0; i < RadarContent::kKindCount; ++i)
+        if (const int n = mc.content.CountOf(static_cast<RadarContent::Kind>(i))) add("  %s: %d", RadarContent::kKindNames[i], n);
+    for (const auto& s : RadarContent::kContentStats)
+        for (const auto& [key, value] : mc.stats)
+            if (key != 0 && key == RadarData::StatKeyOf(s.id)) add("  %s = %d", std::string(s.id).c_str(), value);
+    add("  Breaches seen %d, terrain tiles read %zu, possible places %zu", mc.content.BreachesSeen(), mc.tiles,
+        mc.content.Places().size());
+    for (const auto& p : mc.previews) add("  expected at cell %.0f,%.0f%s", p.at.x, p.at.y, p.sure ? "" : " (one of these)");
+
     out += "\n[exits]\n";
     int exits = 0;
     for (const auto& e : snap.Entities) {

@@ -1,9 +1,10 @@
 #pragma once
 
 // Leagues tab (Expedition and Runeshape, the Expedition planner, Azmeri wisps, each with its path)
-// and the wisp counter and Expedition windows.
+// and the map content, wisp counter and Expedition windows.
 
 #include "render/ExpeditionOverlay.h"
+#include "render/MapContentOverlay.h"
 #include "ui/RadarUiMarkers.h"
 
 #include <set>
@@ -359,6 +360,22 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
                            const RadarRender::ExpeditionOverlay& expedition) {
     using namespace PluginUi;
     TwoColumns("##leagueCols", [&] {
+        Card("##mMapContent", ICON_FA_MAP, "Map content",
+             "What the map you are in has, known as you enter it.", [&] {
+            Check("Map content window", "mapContent", &cfg.MapContentPanel,
+                  "Lists the map's Breach, Abyss, Ritual, Expedition, Essences, Azmeri spirit, Delirium and Incursion,\n"
+                  "from the map's own stats and what you have seen in it. Hidden when it has none, and in towns.");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!cfg.MapContentPanel);
+            Check("Locked", "mapContentLocked", &cfg.MapContentLocked,
+                  "Unlocked: drag the window by its title bar to where you want it.\n"
+                  "Locked: it stays put, has no title bar, and clicks go through it to the game.");
+            ImGui::EndDisabled();
+            Check("Show where the Breach should be", "breachPreview", &cfg.BreachPreview,
+                  "A faded Breach marker before the Breach comes into range, worked out from the map's terrain.\n"
+                  "\"Breach?\" marks each possible place when there are a few. It looks like the Breach rule on the\n"
+                  "Markers tab; tick Path there to be led to it.");
+        });
         Card("##mRuneshape", ICON_FA_GEM, "Expedition and Runeshape",
              "Rune weights come from POE2Fixer (Radar > RuneShape); a plugin cannot change them.", [&] {
             Check("Show weights on the map", "runeWeights", &cfg.RuneShapeShowWeights);
@@ -501,6 +518,24 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
             ImGui::PopID();
         }
     });
+}
+
+// The encounters this map has, in a window with the host's gear menu. Returns true when it was closed.
+inline bool DrawMapContent(PluginSDK::Context* ctx, RadarData::RadarConfig& cfg, const RadarRender::MapContentOverlay& map,
+                           const PluginSDK::Snapshot& snap) {
+    if (!ctx || !cfg.MapContentPanel || !map.inMap || !map.content.Any()) return false;
+    const auto o = InfoWindowFor("mapContent", "Map content", cfg.MapContentLocked, snap, 0.18f);
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    {
+        PluginSDK::InfoWindow window(ctx->Overlay, o, &cfg.MapContentPanel);
+        if (window)
+            for (size_t i = 0; i < RadarContent::kKindCount; ++i) {
+                const int n = map.content.CountOf(static_cast<RadarContent::Kind>(i));
+                if (n > 1) ImGui::Text("%s x%d", RadarContent::kKindNames[i], n);
+                else if (n == 1) ImGui::TextUnformatted(RadarContent::kKindNames[i]);
+            }
+    }
+    return !cfg.MapContentPanel;
 }
 
 // Wisp deposits by kind, in a window with the host's gear menu. Returns true when it was closed.
