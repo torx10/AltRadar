@@ -107,6 +107,7 @@ struct RadarConfig {
     bool  WispCounterLocked = false;
     bool  MapContentPanel = true;      // window: the encounters this map has (data/MapContent.h)
     bool  MapContentLocked = false;
+    bool  HeadingLines = false;        // lines to where rares and bosses are going (data/Heading.h)
     bool  IncursionCrystals = true;    // the crystals' order and count (data/Incursion.h)
     bool  IncursionPath = false;       // a path to the next one
     bool  IncursionBenches = true;     // what each Temple workbench does
@@ -305,6 +306,7 @@ struct RadarConfig {
         WispCounterLocked = j.value("WispCounterLocked", WispCounterLocked);
         MapContentPanel = j.value("MapContentPanel", MapContentPanel);
         MapContentLocked = j.value("MapContentLocked", MapContentLocked);
+        HeadingLines = j.value("HeadingLines", HeadingLines);
         IncursionCrystals = j.value("IncursionCrystals", IncursionCrystals);
         IncursionPath = j.value("IncursionPath", IncursionPath);
         IncursionBenches = j.value("IncursionBenches", IncursionBenches);
@@ -521,6 +523,7 @@ struct RadarConfig {
         j["WispCounterLocked"] = WispCounterLocked;
         j["MapContentPanel"] = MapContentPanel;
         j["MapContentLocked"] = MapContentLocked;
+        j["HeadingLines"] = HeadingLines;
         j["IncursionCrystals"] = IncursionCrystals;
         j["IncursionPath"] = IncursionPath;
         j["IncursionBenches"] = IncursionBenches;

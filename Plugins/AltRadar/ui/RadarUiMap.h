@@ -18,6 +18,9 @@ inline void DrawMapTab(RadarData::RadarConfig& cfg) {
             Check("Edge arrows on the minimap", "edgeMini", &cfg.EdgeIndicatorMinimap,
                   "An arrow at the map's edge for a marked target outside the minimap.");
             Check("Edge arrows on the large map", "edgeLarge", &cfg.EdgeIndicatorLargemap);
+            Check("Lines to where rares and bosses are going", "headingLines", &cfg.HeadingLines,
+                  "From each of the 12 nearest rare and unique monsters: red with a dot to the target of the skill it is\n"
+                  "using, yellow with a ring to where it is walking.");
             Check("Keep labels apart", "labelsApart", &cfg.KeepLabelsApart,
                   "A name that would cover another on the map moves to the nearest free line above or below.");
             const LabelColumn col({"Markers on the minimap", "Markers on the large map"});

@@ -28,6 +28,8 @@ anything that quietly stops a feature.
 - **Far chests and rares** (experimental, off by default): strongboxes, magic or better chests, shrines and rare or unique
   monsters from the game's far-entity list, faded because the server is not updating them. Setup → Diagnostics → Far
   entities shows what it found and what it cost.
+- **Lines to where rares and bosses are going** (off by default): red to the target of the skill it is using, yellow to where
+  it is walking, for the 12 nearest.
 - **Keep labels apart**: a name that would cover another moves to the nearest free line.
 
 ### Markers

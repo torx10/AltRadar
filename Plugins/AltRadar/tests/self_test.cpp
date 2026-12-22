@@ -23,6 +23,7 @@
 #include "data/PathDismissals.h"
 #include "data/PathService.h"
 #include "data/QuestLog.h"
+#include "data/Heading.h"
 #include "data/Incursion.h"
 #include "data/LabelSpots.h"
 #include "data/MapContent.h"
@@ -654,6 +655,21 @@ struct PatchedGame {
         return area;
     }
 };
+
+static void TestHeading() {
+    using namespace RadarData;
+    struct Node { int X, Y; };
+    int asked = 0;
+    const auto route = [&] { ++asked; return std::vector<Node>{{100, 100}, {0, 0}, {900, 100}, {110, 100}, {130, 100}}; };
+    const auto is = [](const std::optional<Heading>& h, int x, bool skill) { return h && h->x == x && h->y == 100 && h->skill == skill; };
+    assert(is(HeadingOf({true, kActionUsingSkill | kActionMoving, 140, 100}, 100.f, 100.f, route), 140, true) && asked == 0);
+    // Not the monster's own cell, nothing impossible: the first point after those.
+    assert(is(HeadingOf({true, 0x1080, 140, 100}, 100.f, 100.f, route), 110, false));
+    assert(is(HeadingOf({true, kActionUsingSkill | kActionMoving, 100, 101}, 100.f, 100.f, route), 110, false));  // a skill on itself
+    assert(!HeadingOf({true, 0, 140, 100}, 100.f, 100.f, route) && asked == 2);  // standing still: its old route is not read
+    assert(is(HeadingOf({}, 100.f, 100.f, route), 110, false));  // the action not readable
+    assert(!HeadingOf({}, 100.f, 100.f, [] { return std::vector<Node>{}; }));
+}
 
 static void TestIncursion() {
     using namespace RadarIncursion;
@@ -2018,7 +2034,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.PathBeacons = false;
     cfg.WispRouteColor = ImVec4(0.25f, 0.5f, 0.75f, 1.f);
     cfg.MapContentPanel = cfg.BreachPreview = cfg.SupplyPreview = cfg.AbyssPitPreview = false;
-    cfg.MapContentLocked = cfg.IncursionPath = true;
+    cfg.MapContentLocked = cfg.IncursionPath = cfg.HeadingLines = true;
     cfg.IncursionCrystals = cfg.IncursionBenches = false;
     cfg.OffsetRepair = cfg.KeepLabelsApart = cfg.RuneShapeMarkCarried = false;
     cfg.PathToExits = true;
@@ -2034,7 +2050,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
     assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
     assert(!back.MapContentPanel && !back.BreachPreview && !back.SupplyPreview && !back.AbyssPitPreview && back.MapContentLocked);
-    assert(back.IncursionPath && !back.IncursionCrystals && !back.IncursionBenches);
+    assert(back.HeadingLines && back.IncursionPath && !back.IncursionCrystals && !back.IncursionBenches);
     assert(!back.KeepLabelsApart && !back.RuneShapeMarkCarried);
     assert(!back.OffsetRepair && RadarConfig{}.OffsetRepair);
     assert(!back.OwnColours && RadarConfig{}.OwnColours);
@@ -4962,6 +4978,7 @@ int main() {
     TestOffsetRepair();
     TestLabelSpots();
     TestIncursion();
+    TestHeading();
     TestFarChestKeeping();
     TestExpeditionData();
     TestExpeditionMemory();

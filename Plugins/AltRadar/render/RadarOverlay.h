@@ -7,6 +7,7 @@
 #include "MapProjection.h"
 #include "DropMarkers.h"
 #include "ExpeditionOverlay.h"
+#include "HeadingLines.h"
 #include "IncursionOverlay.h"
 #include "MapContentOverlay.h"
 #include "PathOverlay.h"
@@ -620,6 +621,7 @@ public:
     std::function<uintptr_t()>    serverData;
     std::function<uintptr_t()>    areaInstance;
     RadarRepair::OffsetRepair     offsetRepair;  // proves the plugin's own memory offsets, and finds them again after a patch
+    HeadingLines                  headings;    // where rares and bosses are going
     IncursionOverlay              incursion;   // the crystals and altar, and the Temple's workbenches
     MapContentOverlay             mapContent;  // the encounters this map has and where its Breaches should be
 
@@ -1291,6 +1293,7 @@ public:
             const auto entityDrawStart = std::chrono::steady_clock::now();
             RadarData::mapLabels.Begin(cfg.KeepLabelsApart);
             mapContent.Draw(dl, ctx, snap, icons, cfg.LargeMapMarkerScale, &largeMapProj);
+            headings.Draw(dl, ctx, snap, cfg, &largeMapProj);  // under the markers
             cache.entities.Draw(ctx, snap, dl, cfg.LargeMapMarkerScale, &largeMapProj);
             incursion.Draw(dl, ctx, snap, cfg, &largeMapProj);
             drops.Draw(ctx, snap, dl, cfg, &largeMapProj);
@@ -1333,6 +1336,7 @@ public:
             if (cfg.DrawMiniMapEntities) {
                 const auto entityDrawStart = std::chrono::steady_clock::now();
                 mapContent.Draw(dl, ctx, snap, icons, cfg.MiniMapMarkerScale, nullptr);
+                headings.Draw(dl, ctx, snap, cfg, nullptr);
                 cache.entities.Draw(ctx, snap, dl, cfg.MiniMapMarkerScale);
                 DrawRuneShapeSdkOverlay(dl, ctx, snap, cfg, icons, &runeIcons);
                 perf.Record(RadarPerf::OverlayPerfTiming::Section::EntityDraw,
