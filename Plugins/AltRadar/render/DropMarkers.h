@@ -154,7 +154,7 @@ struct DropMarkers {
                              radius, fill);
             if (!cfg.DropLabels || (!large && !top) || m.label.empty()) continue;
             const ImVec2 size = ImGui::CalcTextSize(m.label.c_str());
-            const ImVec2 at(scr.sx + radius + 4.f, scr.sy - size.y * 0.5f);
+            const ImVec2 at = LabelAt(ImVec2(scr.sx + radius + 4.f, scr.sy - size.y * 0.5f), m.label.c_str());
             dl->AddRectFilled(ImVec2(at.x - 3.f, at.y - 1.f), ImVec2(at.x + size.x + 3.f, at.y + size.y + 1.f),
                               IM_COL32(0, 0, 0, 170), 3.f);
             dl->AddText(nullptr, font, at, fill, m.label.c_str());

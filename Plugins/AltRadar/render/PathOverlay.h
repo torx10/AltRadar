@@ -6,6 +6,7 @@
 
 #include "MapProjection.h"
 #include "data/ExpeditionMemory.h"
+#include "data/LabelSpots.h"
 #include "data/PathArrows.h"
 #include "data/PathDismissals.h"
 #include "data/PathService.h"
@@ -379,7 +380,8 @@ private:
             const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.f, text.c_str());
             // Above the pillar in the world; on the maps above the landmark name an exit usually has.
             const float lift = view == View::World ? 100.f : size * 1.9f;
-            const ImVec2 at(std::floor(s.x - extent.x * 0.5f), std::floor(s.y - lift - extent.y));
+            ImVec2 at(std::floor(s.x - extent.x * 0.5f), std::floor(s.y - lift - extent.y));
+            if (view != View::World) at.y = std::floor(RadarData::mapLabels.Place(at.x, at.y, extent.x, extent.y));
             const float pad = std::floor(size * 0.25f);
             dl->AddRectFilled(ImVec2(at.x - pad, at.y - pad * 0.5f), ImVec2(at.x + extent.x + pad, at.y + extent.y + pad * 0.5f),
                               IM_COL32(0, 0, 0, 200), pad);

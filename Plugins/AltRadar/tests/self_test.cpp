@@ -23,6 +23,7 @@
 #include "data/PathDismissals.h"
 #include "data/PathService.h"
 #include "data/QuestLog.h"
+#include "data/LabelSpots.h"
 #include "data/MapContent.h"
 #include "data/MemoryDiff.h"
 #include "data/ExitDestination.h"
@@ -652,6 +653,26 @@ struct PatchedGame {
         return area;
     }
 };
+
+static void TestLabelSpots() {
+    RadarData::LabelSpots s;
+    s.Begin(true);
+    assert(s.Place(100.f, 100.f, 60.f, 13.f) == 100.f);
+    assert(s.Place(130.f, 104.f, 60.f, 13.f) == 118.f);   // over the first: a line down
+    assert(s.Place(300.f, 104.f, 60.f, 13.f) == 104.f);   // beside them
+    assert(s.Place(159.f, 100.f, 10.f, 13.f) == 100.f);   // only touching
+    s.Begin(true);
+    std::set<float> lines;
+    for (int i = 0; i < 7; ++i) lines.insert(s.Place(10.f, 50.f, 40.f, 13.f));
+    assert(lines.size() == 7);  // seven on one spot, seven lines
+    assert(s.Place(10.f, 50.f, 40.f, 13.f) == 50.f);  // nowhere left: its own place
+    s.Begin(false);
+    assert(s.Place(10.f, 50.f, 40.f, 13.f) == 50.f && s.Place(10.f, 50.f, 40.f, 13.f) == 50.f);
+
+    using namespace RadarExpedition;
+    assert(CarriedMark(RuneSetOf("Cold, Opulent")) == "Opulent" && CarriedMark(RuneSetOf("Power, Opulent")) == "Opulent, Power");
+    assert(CarriedMark(RuneSetOf("Cold, Time")).empty() && CarriedMark(0).empty() && CarriedMark(RuneSetOf("No such rune")).empty());
+}
 
 static void TestOffsetRepair() {
     using namespace RadarRepair;
@@ -1912,7 +1933,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.WispRouteColor = ImVec4(0.25f, 0.5f, 0.75f, 1.f);
     cfg.MapContentPanel = cfg.BreachPreview = cfg.SupplyPreview = cfg.AbyssPitPreview = false;
     cfg.MapContentLocked = true;
-    cfg.OffsetRepair = false;
+    cfg.OffsetRepair = cfg.KeepLabelsApart = cfg.RuneShapeMarkCarried = false;
     cfg.PathToExits = true;
     cfg.ExitPathColor = ImVec4(1.f, 0.5f, 0.25f, 1.f);
     cfg.CampaignRewardColor = ImVec4(0.1f, 0.2f, 0.3f, 1.f);
@@ -1926,6 +1947,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
     assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
     assert(!back.MapContentPanel && !back.BreachPreview && !back.SupplyPreview && !back.AbyssPitPreview && back.MapContentLocked);
+    assert(!back.KeepLabelsApart && !back.RuneShapeMarkCarried);
     assert(!back.OffsetRepair && RadarConfig{}.OffsetRepair);
     assert(!back.OwnColours && RadarConfig{}.OwnColours);
     assert(back.MiniMapMarkerScale == 0.7f && back.LargeMapMarkerScale == 1.8f);
@@ -4850,6 +4872,7 @@ int main() {
     TestMapContent();
     TestMapDecor();
     TestOffsetRepair();
+    TestLabelSpots();
     TestFarChestKeeping();
     TestExpeditionData();
     TestExpeditionMemory();

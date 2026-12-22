@@ -2,6 +2,7 @@
 
 // Draws the marker shapes (circle, diamond, skull, chest...) into an ImGui draw list.
 
+#include "data/LabelSpots.h"
 #include "data/RadarTypes.h"
 
 #include <cmath>
@@ -10,6 +11,13 @@
 #include <algorithm>
 
 namespace RadarRender {
+
+// A map label's place, moved off the labels already drawn (data/LabelSpots.h).
+inline ImVec2 LabelAt(ImVec2 at, const char* text, float fontScale = 1.f) {
+    const ImVec2 size = ImGui::CalcTextSize(text);
+    at.y = RadarData::mapLabels.Place(at.x, at.y, size.x * fontScale, size.y * fontScale);
+    return at;
+}
 
 inline ImVec2 MarkerPoint(const ImVec2& center, float radius, float nx, float ny) {
     return ImVec2(center.x + radius * nx, center.y + radius * ny);

@@ -175,7 +175,7 @@ private:
             DrawEntityMarker(dl, rule->markerShape, x, scr.sy, size, faded.ToImU32());
             if (!rule->showLabel || rule->label.empty()) continue;
             const std::string label = p.sure ? rule->label : rule->label + "?";
-            dl->AddText(ImVec2(x + size + 4.f, scr.sy - size - 2.f), faded.ToImU32(), label.c_str());
+            dl->AddText(LabelAt(ImVec2(x + size + 4.f, scr.sy - size - 2.f), label.c_str()), faded.ToImU32(), label.c_str());
         }
     }
 

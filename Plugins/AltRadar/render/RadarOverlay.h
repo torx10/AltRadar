@@ -304,6 +304,31 @@ inline void DrawRuneshapeWeightBadge(ImDrawList* dl, float x, float y,
     dl->AddText(ImVec2(textX, y + (badgeH - textSize.y) * 0.5f), weightColor, weightText.c_str());
 }
 
+// "Opulent" or "Power" under a monolith with a reward that carries that rune on to the ones after it.
+// The rewards are read again every second or so, not every frame.
+inline void DrawCarriedRunes(ImDrawList* dl, PluginSDK::Context* ctx, uint64_t entityId, float x, float y) {
+    using Clock = std::chrono::steady_clock;
+    struct Known {
+        Clock::time_point at{};
+        std::string text;
+    };
+    static std::unordered_map<uint64_t, Known> known;
+    const auto now = Clock::now();
+    if (known.size() > 200) known.clear();
+    Known& k = known[entityId];
+    if (k.at == Clock::time_point{} || now - k.at >= std::chrono::seconds(1)) {
+        k.at = now;
+        RadarExpedition::RuneSet carried = 0;
+        for (const auto& w : ctx->Runeshape.Rewards(entityId)) carried |= RadarExpedition::RuneSetOf(w.propagatingRunes);
+        k.text = RadarExpedition::CarriedMark(carried);
+    }
+    if (k.text.empty()) return;
+    const ImVec2 size = ImGui::CalcTextSize(k.text.c_str());
+    const ImVec2 at = LabelAt(ImVec2(x - size.x * 0.5f, y + 10.f), k.text.c_str());
+    dl->AddRectFilled(ImVec2(at.x - 3.f, at.y - 1.f), ImVec2(at.x + size.x + 3.f, at.y + size.y + 1.f), IM_COL32(0, 0, 0, 170), 3.f);
+    dl->AddText(at, IM_COL32(120, 220, 255, 255), k.text.c_str());
+}
+
 inline void DrawRuneShapeSdkOverlay(ImDrawList* dl, PluginSDK::Context* ctx,
                                     const PluginSDK::Snapshot& snap,
                                     const RadarData::RadarConfig& cfg,
@@ -357,6 +382,7 @@ inline void DrawRuneShapeSdkOverlay(ImDrawList* dl, PluginSDK::Context* ctx,
         if (!scr.valid) continue;
 
         const float drawX = scr.sx + (snap.LargeMap.IsVisible ? kLargeMapMarkerOffsetX : 0.0f);
+        if (cfg.RuneShapeMarkCarried) DrawCarriedRunes(dl, ctx, runeshape.entityId, drawX, scr.sy);
         if (cfg.RuneShapeShowWeights) {
             if (runeshape.comboWeight < cfg.RuneShapeMinimumWeight) continue;
             DrawRuneshapeWeightBadge(dl, drawX + 8.f, scr.sy - 20.f, runeshape, iconCache,
@@ -371,7 +397,7 @@ inline void DrawRuneShapeSdkOverlay(ImDrawList* dl, PluginSDK::Context* ctx,
                            * (snap.LargeMap.IsVisible && largeMapProj ? cfg.LargeMapMarkerScale : cfg.MiniMapMarkerScale);
         DrawEntityMarker(dl, expeditionRule->markerShape, drawX, scr.sy, size, glyphColor);
         if (!expeditionRule->label.empty())
-            dl->AddText(ImVec2(drawX + size + 4.f, scr.sy - size - 2.f),
+            dl->AddText(LabelAt(ImVec2(drawX + size + 4.f, scr.sy - size - 2.f), expeditionRule->label.c_str()),
                         glyphColor, expeditionRule->label.c_str());
     }
 }
@@ -882,10 +908,12 @@ public:
         if (snap.LargeMap.IsVisible) {
             const MapLayerProjection largeMapProj = BuildLargeMapLayerProjection(ctx, snap, cfg);
             MapClipScope clip(dl, snap.LargeMap, false);
+            RadarData::mapLabels.Begin(cfg.KeepLabelsApart);
             paths.Draw(dl, ctx, snap, cfg, &largeMapProj);
             paths.DrawLabels(dl, ctx, snap, cfg, &largeMapProj);
         } else if (snap.MiniMap.IsVisible) {
             MapClipScope clip(dl, snap.MiniMap, true);
+            RadarData::mapLabels.Begin(cfg.KeepLabelsApart);
             if (cfg.PathInWorld && !GroundCoveredByPanel(ctx, snap)) paths.DrawWorld(dl, ctx, snap, cfg);
             paths.Draw(dl, ctx, snap, cfg, nullptr);
             paths.DrawLabels(dl, ctx, snap, cfg, nullptr);
@@ -1255,6 +1283,7 @@ public:
             paths.Draw(dl, ctx, snap, cfg, &largeMapProj);  // under the markers
             expedition.Draw(dl, ctx, snap, cfg, &largeMapProj);
             const auto entityDrawStart = std::chrono::steady_clock::now();
+            RadarData::mapLabels.Begin(cfg.KeepLabelsApart);
             mapContent.Draw(dl, ctx, snap, icons, cfg.LargeMapMarkerScale, &largeMapProj);
             cache.entities.Draw(ctx, snap, dl, cfg.LargeMapMarkerScale, &largeMapProj);
             drops.Draw(ctx, snap, dl, cfg, &largeMapProj);
@@ -1293,6 +1322,7 @@ public:
             if (!GroundCoveredByPanel(ctx, snap)) expedition.DrawWorld(dl, ctx, snap, cfg);
             paths.Draw(dl, ctx, snap, cfg, nullptr);
             expedition.Draw(dl, ctx, snap, cfg, nullptr);
+            RadarData::mapLabels.Begin(cfg.KeepLabelsApart);
             if (cfg.DrawMiniMapEntities) {
                 const auto entityDrawStart = std::chrono::steady_clock::now();
                 mapContent.Draw(dl, ctx, snap, icons, cfg.MiniMapMarkerScale, nullptr);

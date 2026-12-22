@@ -118,6 +118,16 @@ inline int RuneIndex(std::string_view name) {
 
 inline RuneSet Bit(int rune) { return RuneSet{1} << (rune & 63); }
 
+// The runes worth carrying on, as marked on the map: Opulent, and Power, which lifts the others.
+inline std::string CarriedMark(RuneSet carried) {
+    std::string out;
+    for (const char* name : {"Opulent", "Power"}) {
+        const int rune = RuneIndex(name);
+        if (rune != kAnyRune && (carried & Bit(rune))) out += (out.empty() ? "" : ", ") + std::string(name);
+    }
+    return out;
+}
+
 // The host's list of names, "Cold, Time", as a set.
 inline RuneSet RuneSetOf(std::string_view list) {
     RuneSet out = 0;

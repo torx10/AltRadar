@@ -208,6 +208,8 @@ struct RadarConfig {
     bool  DrawPoiIcons = false;
     bool  EnablePOIBackground = true;
     bool  RuneShapeShowWeights = false;
+    bool  RuneShapeMarkCarried = true;  // "Opulent", "Power" by a monolith that can carry it on
+    bool  KeepLabelsApart = true;       // map labels move off each other (data/LabelSpots.h)
     int   RuneShapeMinimumWeight = 0;
     bool  EdgeIndicatorMinimap = true;
     bool  EdgeIndicatorLargemap = true;
@@ -422,6 +424,8 @@ struct RadarConfig {
         ShowImportantPOI = j.value("ShowImportantPOI", ShowImportantPOI);
         DrawPoiIcons = j.value("DrawPoiIcons", DrawPoiIcons);
         EnablePOIBackground = j.value("EnablePOIBackground", EnablePOIBackground);
+        RuneShapeMarkCarried = j.value("RuneShapeMarkCarried", RuneShapeMarkCarried);
+        KeepLabelsApart = j.value("KeepLabelsApart", KeepLabelsApart);
         RuneShapeShowWeights = j.value("RuneShapeShowWeights", RuneShapeShowWeights);
         // RuneShapeShowPath: the same option under an older name.
         RuneShapePathToBest = j.value("RuneShapePathToBest", j.value("RuneShapeShowPath", RuneShapePathToBest));
@@ -607,6 +611,8 @@ struct RadarConfig {
             j["SnipeBarTextColor"] = colour(l.TextColor);
         }
         j["RuneShapePathToBest"] = RuneShapePathToBest;
+        j["RuneShapeMarkCarried"] = RuneShapeMarkCarried;
+        j["KeepLabelsApart"] = KeepLabelsApart;
         j["RuneShapeShowWeights"] = RuneShapeShowWeights;
         j["RuneShapeMinimumWeight"] = RuneShapeMinimumWeight;
         j["EdgeIndicatorMinimap"] = EdgeIndicatorMinimap;

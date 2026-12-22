@@ -106,6 +106,7 @@
     <ClInclude Include="data\FileIo.h" />
     <ClInclude Include="data\MemoryDiff.h" />
     <ClInclude Include="data\MapContent.h" />
+    <ClInclude Include="data\LabelSpots.h" />
     <ClInclude Include="data\MapDecor.h" />
     <ClInclude Include="data\OffsetRepair.h" />
     <ClInclude Include="data\BreachTiles.h" />

@@ -18,6 +18,8 @@ inline void DrawMapTab(RadarData::RadarConfig& cfg) {
             Check("Edge arrows on the minimap", "edgeMini", &cfg.EdgeIndicatorMinimap,
                   "An arrow at the map's edge for a marked target outside the minimap.");
             Check("Edge arrows on the large map", "edgeLarge", &cfg.EdgeIndicatorLargemap);
+            Check("Keep labels apart", "labelsApart", &cfg.KeepLabelsApart,
+                  "A name that would cover another on the map moves to the nearest free line above or below.");
             const LabelColumn col({"Markers on the minimap", "Markers on the large map"});
             SliderFloatRow(col, "Markers on the minimap", "##miniScale", &cfg.MiniMapMarkerScale, 0.5f, 2.5f, "%.1fx",
                            "Every marker's size on the minimap, times the size its rule gives it.");

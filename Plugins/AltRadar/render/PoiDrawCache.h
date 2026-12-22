@@ -528,12 +528,12 @@ struct PoiDrawCache {
             const char* label = p.name.c_str();
             ImVec2 ts = ImGui::CalcTextSize(label);
             constexpr float kLabelOffsetX = 10.f;
-            ImVec2 pos(drawX - ts.x * 0.5f + kLabelOffsetX, p.screenY - ts.y - 8.f);
+            const ImVec2 pos = LabelAt(ImVec2(drawX - ts.x * 0.5f + kLabelOffsetX, p.screenY - ts.y - 8.f), label);
             if (cfg.EnablePOIBackground)
                 dl->AddRectFilled(ImVec2(pos.x - 2, pos.y - 1),
                                   ImVec2(pos.x + ts.x + 2, pos.y + ts.y + 1),
                                   p.bgColor.ToImU32());
-            dl->AddLine(ImVec2(drawX, p.screenY), ImVec2(pos.x + ts.x * 0.5f, pos.y + ts.y),
+            dl->AddLine(ImVec2(drawX, p.screenY), ImVec2(pos.x + ts.x * 0.5f, pos.y > p.screenY ? pos.y : pos.y + ts.y),
                         IM_COL32(255, 255, 255, 180), 1.f);
             dl->AddText(pos, nameCol, label);
         }

@@ -442,7 +442,7 @@ struct EntityDrawCache {
             DrawEntityMarker(dl, c.markerShape, drawX, scr.sy, size, c.markerColor);
             if (!c.label.empty())
                 dl->AddText(nullptr, ImGui::GetFontSize() * c.labelScale,
-                            ImVec2(drawX + size + 4.f, scr.sy - size - 2.f),
+                            LabelAt(ImVec2(drawX + size + 4.f, scr.sy - size - 2.f), c.label.c_str(), c.labelScale),
                             c.markerColor, c.label.c_str());
         }
     }

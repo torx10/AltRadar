@@ -389,6 +389,9 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
         Card("##mRuneshape", ICON_FA_GEM, "Expedition and Runeshape",
              "Rune weights come from POE2Fixer (Radar > RuneShape); a plugin cannot change them.", [&] {
             Check("Show weights on the map", "runeWeights", &cfg.RuneShapeShowWeights);
+            Check("Mark runes worth carrying", "runeCarried", &cfg.RuneShapeMarkCarried,
+                  "Writes Opulent or Power by a monolith with a reward that carries that rune on to the monoliths\n"
+                  "after it: Opulent makes them worth more, Power lifts the other runes.");
             const LabelColumn col({"Minimum weight", "Marker", "Colour", "Size"});
             SliderIntRow(col, "Minimum weight", "##runeMinWeight", &cfg.RuneShapeMinimumWeight, -100, 100, "%d",
                          "Runeshapes below this weight get no weight label and no path.");
