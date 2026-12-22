@@ -112,6 +112,7 @@ struct RadarConfig {
     bool  AbyssPitPreview = true;      // the scenery around them (data/MapDecor.h)
     ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
     ImVec4 ExitPathColor{90.f / 255.f, 200.f / 255.f, 255.f / 255.f, 1.f};
+    bool  OffsetRepair = true;         // check the plugin's own memory offsets, find moved ones (data/OffsetRepair.h)
     bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
     bool  CampaignEnabled = false;     // the campaign guide (data/CampaignGuide.h)
     int   CampaignChapters = 0x7F;     // bit per chapter (RadarCampaign::kChapterNames)
@@ -302,6 +303,7 @@ struct RadarConfig {
         BreachPreview = j.value("BreachPreview", BreachPreview);
         SupplyPreview = j.value("SupplyPreview", SupplyPreview);
         AbyssPitPreview = j.value("AbyssPitPreview", AbyssPitPreview);
+        OffsetRepair = j.value("OffsetRepair", OffsetRepair);
         QuestLogDebug = j.value("QuestLogDebug", QuestLogDebug);
         CampaignEnabled = j.value("CampaignEnabled", CampaignEnabled);
         // "CampaignChapters" held Acts 1-4 and the Interludes: Acts 5 and 6 start shown.
@@ -512,6 +514,7 @@ struct RadarConfig {
         j["BreachPreview"] = BreachPreview;
         j["SupplyPreview"] = SupplyPreview;
         j["AbyssPitPreview"] = AbyssPitPreview;
+        j["OffsetRepair"] = OffsetRepair;
         j["QuestLogDebug"] = QuestLogDebug;
         j["CampaignEnabled"] = CampaignEnabled;
         j["CampaignActs"] = CampaignChapters;

@@ -36,6 +36,7 @@
 #include "data/OffsetLibrary.h"
 #include "data/PathMatcher.h"
 #include "data/FarEntityScan.h"
+#include "data/OffsetRepair.h"
 #include "tests/far_scan_fake.h"
 #include "data/RadarConfig.h"
 #include "data/RadarStatus.h"
@@ -590,6 +591,173 @@ static void TestMapDecor() {
         s.SetKinds({false, false, {}, true});
         if (!s.Begin(bad, 0x40000000, {})) continue;
         assert(s.Step(bad, {}) && !s.Active() && s.Decor().size() <= area.size());
+    }
+}
+
+// A game patch: what POE2Fixer says of the entities near you proves the plugin's own offsets, finds the ones
+// that moved, and switches off what cannot be found.
+struct PatchedGame {
+    FarScanFake::Memory mem;
+    FarScanFake::World world{mem};
+    uintptr_t root = 0, player = 0x7A000000;
+    RadarRepair::Evidence evidence;
+    RadarFar::ReadFn read = [this](uintptr_t a, void* out, size_t n) { return mem.Read(a, out, n); };
+
+    PatchedGame(RadarFar::Offsets off, uint32_t awakeMap, uint32_t farMap, RadarQuest::ChainOffsets chain, uint32_t statsAt) {
+        world.off = off;
+        root = world.BuildChain(0x10000000, chain);
+        std::vector<FarScanFake::Entity> near_, far_;
+        for (uint32_t i = 0; i < 16; ++i) {
+            FarScanFake::Entity e;
+            e.path = i % 2 ? "Metadata/Chests/Chest1" : "Metadata/MiscellaneousObjects/Doodad";
+            e.id = 100 + i;
+            e.x = 1000.f + 37.f * static_cast<float>(i);
+            e.y = 2000.f - 11.f * static_cast<float>(i);
+            e.height = -20.f - static_cast<float>(i);
+            if (i % 2) e.opened = i % 4 == 1, e.rarity = static_cast<int>(i % 3);
+            e.model = "Metadata/Terrain/Doodads/Woods/Tree" + std::to_string(i) + ".ao";
+            near_.push_back(e);
+            e.id = 5000 + i;
+            e.x += 9000.f;
+            far_.push_back(e);
+        }
+        world.BuildMap(0x40000000, near_, awakeMap);
+        world.BuildMap(0x40000000, far_, farMap);
+        mem.Put<uint64_t>(0x40000000 + 0xC00, player);
+        const int32_t stats[] = {41, 1, 77, 25, 1300, 40};
+        const uintptr_t list = mem.Alloc(sizeof(stats));
+        std::memcpy(mem.At(list, sizeof(stats)), stats, sizeof(stats));
+        for (const uint32_t k : {0u, 8u, 16u}) mem.Put<uint64_t>(0x40000000 + statsAt + k, k ? list + sizeof(stats) : list);
+        evidence.root = root;
+        evidence.player = player;
+        evidence.areaMods = {{77, 25}, {1300, 40}};
+        for (const auto& e : near_) {
+            auto& b = world.built[e.id];
+            evidence.things.push_back({e.id, b.entity, e.path, b.components["Render"], b.components["Chest"],
+                                       b.components["ObjectMagicProperties"], b.components["Animated"], e.x, e.y, e.height,
+                                       std::max(e.rarity, 0), e.opened > 0});
+        }
+    }
+    // One round, in an area of its own; returns the area's number.
+    uint64_t Round(RadarRepair::OffsetRepair& r, RadarRepair::OffsetRepair::Clock::time_point& now, const RadarFar::ReadFn& with) {
+        static uint64_t area = 0;
+        assert(!r.Due(++area, now));
+        now += std::chrono::seconds(2);
+        assert(r.Due(area, now));
+        r.Begin(evidence, nullptr, now);
+        assert(r.Working());
+        int steps = 0;
+        while (!r.Step(with, now)) assert(++steps < 200);
+        assert(!r.Working());
+        return area;
+    }
+};
+
+static void TestOffsetRepair() {
+    using namespace RadarRepair;
+    using Clock = OffsetRepair::Clock;
+    const auto all = [](const OffsetRepair& r, State want) {
+        for (size_t i = 0; i < kFieldCount; ++i)
+            if (r.Get(static_cast<Field>(i)) != want) return false;
+        return true;
+    };
+    const RadarFar::Offsets published;
+    {   // No patch: everything proven where it was, and nothing more to do in this area.
+        PatchedGame g(published, 0x750, 0x760, {}, 0x148);
+        OffsetRepair r;
+        auto now = Clock::now();
+        assert(all(r, State::Unchecked) && r.EntitiesReadable());
+        const uint64_t area = g.Round(r, now, g.read);
+        assert(all(r, State::Same) && r.Entities(false) == published && r.Entities(true).sleepingMap == 0x750);
+        assert(!r.Due(area, now + std::chrono::hours(1)) && !r.Due(area + 1000, now) && r.Due(area + 1000, now + std::chrono::seconds(2)));
+    }
+    RadarFar::Offsets moved = published;
+    moved.sleepingMap = 0x7A8;
+    moved.renderWorld = 0x150;
+    moved.renderTerrainZ = 0x1C8;
+    moved.chestOpened = 0x178;
+    moved.ompRarity = 0x15C;
+    moved.animatedModel = 0x468;
+    moved.modelRecord = 0x20;
+    RadarQuest::ChainOffsets chain;
+    chain.inGameState = 0xA0;
+    chain.areaInstance = 0x2B8;
+    {   // Everything moved at once: found again, and the walk reads the far entities with it.
+        PatchedGame g(moved, 0x798, 0x7A8, chain, 0x170);
+        OffsetRepair r;
+        auto now = Clock::now();
+        g.Round(r, now, g.read);
+        for (const Field f : {Field::AreaInstance, Field::EntityMaps, Field::Position, Field::Height, Field::ChestOpened, Field::Rarity,
+                              Field::Model, Field::AreaStats})
+            assert(r.Get(f) == State::Moved);
+        assert(r.Get(Field::Entity) == State::Same && r.Entities(false) == moved && r.Entities(true).sleepingMap == 0x798);
+        assert(r.Chain() == chain && r.AreaStats() == 0x170);
+        RadarFar::FarEntityScanner scan;
+        assert(!scan.Begin(g.read, 0x40000000, {}));
+        scan.SetOffsets(r.Entities(false));
+        assert(scan.Begin(g.read, RadarFar::AreaInstanceAddress(g.read, g.root, r.Chain()), {}) && scan.Step(g.read, {}));
+        assert(scan.Last().chests > 0 && scan.Results()[0].worldX >= 10000.f && scan.Results()[0].terrainZ < -19.f);
+        g.Round(r, now, g.read);  // stays found
+        assert(r.Get(Field::Position) == State::Moved && r.Entities(false) == moved);
+    }
+    {   // Most things walked on since POE2Fixer looked: the offset is still right.
+        PatchedGame g(published, 0x750, 0x760, {}, 0x148);
+        for (size_t i = 4; i < g.evidence.things.size(); ++i) g.evidence.things[i].x += 50.f;
+        OffsetRepair r;
+        auto now = Clock::now();
+        g.Round(r, now, g.read);
+        assert(r.Get(Field::Position) == State::Same && r.Entities(false).renderWorld == 0x138);
+    }
+    {   // Moved out of reach: off after the second look, back on once it is right again.
+        RadarFar::Offsets gone = published;
+        gone.renderWorld = 0x430;
+        PatchedGame g(gone, 0x750, 0x760, {}, 0x148);
+        OffsetRepair r;
+        auto now = Clock::now();
+        g.Round(r, now, g.read);
+        assert(!r.Lost(Field::Position));
+        g.Round(r, now, g.read);
+        assert(r.Lost(Field::Position) && !r.EntitiesReadable() && !r.Lost(Field::EntityMaps));
+        PatchedGame back(published, 0x750, 0x760, {}, 0x148);
+        back.Round(r, now, back.read);
+        assert(r.EntitiesReadable() && r.Get(Field::Position) == State::Same);
+    }
+    {   // No opened chest and nothing rare about: nothing proven, nothing switched off. Too few things: no round.
+        PatchedGame g(published, 0x750, 0x760, {}, 0x148);
+        std::erase_if(g.evidence.things, [](const Thing& t) { return t.opened || t.rarity > 0; });
+        g.evidence.areaMods.clear();
+        OffsetRepair r;
+        auto now = Clock::now();
+        g.Round(r, now, g.read);
+        g.Round(r, now, g.read);
+        assert(r.Get(Field::ChestOpened) == State::Unchecked && r.Get(Field::Rarity) == State::Unchecked);
+        assert(r.Get(Field::AreaStats) == State::Unchecked && r.EntitiesReadable());
+        OffsetRepair none;
+        none.Begin({}, nullptr, now);
+        assert(!none.Working());
+    }
+    {   // Nothing readable at all, then garbage: every round ends, and nothing is made up.
+        PatchedGame g(published, 0x750, 0x760, {}, 0x148);
+        OffsetRepair r;
+        auto now = Clock::now();
+        const RadarFar::ReadFn nothing = [](uintptr_t, void*, size_t) { return false; };
+        g.Round(r, now, nothing);
+        g.Round(r, now, nothing);
+        assert(r.Lost(Field::AreaInstance) && !r.EntitiesReadable());
+        for (uint32_t seed = 1; seed <= 60; ++seed) {
+            PatchedGame junk(seed % 2 ? moved : published, 0x750, 0x760, {}, 0x148);
+            uint32_t x = seed;
+            const auto next = [&] { return (x = x * 1664525u + 1013904223u) >> 8; };
+            std::vector<uintptr_t> at;
+            for (const auto& [a, bytes] : junk.mem.blocks) at.push_back(a);
+            for (int i = 0; i < 200; ++i) {
+                const uintptr_t a = at[next() % at.size()];
+                const size_t size = junk.mem.blocks[a].size();
+                if (size >= 8) junk.mem.Put<uint64_t>(a + (next() % (size / 8)) * 8, next() % 3 ? at[next() % at.size()] : next());
+            }
+            OffsetRepair s;
+            junk.Round(s, now, junk.read);
+        }
     }
 }
 
@@ -1744,6 +1912,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.WispRouteColor = ImVec4(0.25f, 0.5f, 0.75f, 1.f);
     cfg.MapContentPanel = cfg.BreachPreview = cfg.SupplyPreview = cfg.AbyssPitPreview = false;
     cfg.MapContentLocked = true;
+    cfg.OffsetRepair = false;
     cfg.PathToExits = true;
     cfg.ExitPathColor = ImVec4(1.f, 0.5f, 0.25f, 1.f);
     cfg.CampaignRewardColor = ImVec4(0.1f, 0.2f, 0.3f, 1.f);
@@ -1757,6 +1926,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
     assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
     assert(!back.MapContentPanel && !back.BreachPreview && !back.SupplyPreview && !back.AbyssPitPreview && back.MapContentLocked);
+    assert(!back.OffsetRepair && RadarConfig{}.OffsetRepair);
     assert(!back.OwnColours && RadarConfig{}.OwnColours);
     assert(back.MiniMapMarkerScale == 0.7f && back.LargeMapMarkerScale == 1.8f);
     assert(back.CampaignRewardColor.z == 0.3f && back.CampaignMainColor.x == RadarConfig{}.CampaignMainColor.x);
@@ -4679,6 +4849,7 @@ int main() {
     TestBreachTiles();
     TestMapContent();
     TestMapDecor();
+    TestOffsetRepair();
     TestFarChestKeeping();
     TestExpeditionData();
     TestExpeditionMemory();

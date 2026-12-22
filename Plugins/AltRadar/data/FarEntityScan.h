@@ -53,6 +53,7 @@ struct Offsets {
     uint32_t animatedModel = 0x440;   // Animated: the model object, -> its file record, whose name is a std::wstring
     uint32_t modelRecord = 0x18;
     uint32_t recordName = 0x08;
+    bool operator==(const Offsets&) const = default;
 };
 
 inline constexpr uint32_t kDecorationId = 0x40000000;  // ids from here on are decorations
@@ -205,6 +206,32 @@ inline uintptr_t AreaInstanceAddress(const ReadFn& read, uintptr_t root, const R
     return static_cast<uintptr_t>(cur);
 }
 
+// An MSVC std::wstring's 0x20 bytes: 8 characters or more live behind a pointer, fewer inline.
+inline std::wstring DecodeWideString(const ReadFn& read, const uint8_t* s) {
+    uint64_t size = 0, capacity = 0;
+    std::memcpy(&size, s + 0x10, sizeof(size));
+    std::memcpy(&capacity, s + 0x18, sizeof(capacity));
+    if (size == 0 || size > 300 || capacity < size) return {};
+    std::wstring out(static_cast<size_t>(size), L'\0');
+    std::vector<uint16_t> units(static_cast<size_t>(size));
+    if (capacity < 8) {
+        std::memcpy(units.data(), s, static_cast<size_t>(size) * 2);
+    } else {
+        uint64_t p = 0;
+        std::memcpy(&p, s, sizeof(p));
+        if (!PlausiblePtr(p) || !read(static_cast<uintptr_t>(p), units.data(), units.size() * 2)) return {};
+    }
+    for (size_t i = 0; i < units.size(); ++i) {
+        if (units[i] < 0x20 || units[i] > 0x7E) return {};  // metadata paths are ASCII
+        out[i] = static_cast<wchar_t>(units[i]);
+    }
+    return out;
+}
+inline std::string ReadWideString(const ReadFn& read, uintptr_t at) {
+    uint8_t s[0x20] = {};
+    return read(at, s, sizeof(s)) ? RadarData::NarrowPath(DecodeWideString(read, s)) : std::string{};
+}
+
 class FarEntityScanner {
 public:
     using Clock = std::chrono::steady_clock;
@@ -325,6 +352,17 @@ public:
         m_nextPass = {};
     }
     Kinds GetKinds() const { return m_kinds; }
+
+    // Offsets found again after a game patch (data/OffsetRepair.h): a new pass at once. The entity's own
+    // header and its details are read into buffers sized for the published offsets, so those never change.
+    void SetOffsets(const Offsets& o) {
+        if (o == m_off) return;
+        m_off = o;
+        m_cacheArea = 0;
+        Reset();
+        m_nextPass = {};
+    }
+    const Offsets& GetOffsets() const { return m_off; }
 
 private:
     struct Archetype {  // component indices, shared by every entity with the same lookup
@@ -550,26 +588,8 @@ private:
         m_pass.kept.push_back(std::move(f));
     }
 
-    // An MSVC std::wstring: 8 characters or more live behind a pointer, fewer inline.
     std::wstring ReadPath(const ReadFn& read, const uint8_t* s) {
-        uint64_t size = 0, capacity = 0;
-        std::memcpy(&size, s + 0x10, sizeof(size));
-        std::memcpy(&capacity, s + 0x18, sizeof(capacity));
-        if (size == 0 || size > 300 || capacity < size) return {};
-        std::wstring out(static_cast<size_t>(size), L'\0');
-        std::vector<uint16_t> units(static_cast<size_t>(size));
-        if (capacity < 8) {
-            std::memcpy(units.data(), s, static_cast<size_t>(size) * 2);
-        } else {
-            uint64_t p = 0;
-            std::memcpy(&p, s, sizeof(p));
-            if (!PlausiblePtr(p) || !Read(read, static_cast<uintptr_t>(p), units.data(), units.size() * 2)) return {};
-        }
-        for (size_t i = 0; i < units.size(); ++i) {
-            if (units[i] < 0x20 || units[i] > 0x7E) return {};  // metadata paths are ASCII
-            out[i] = static_cast<wchar_t>(units[i]);
-        }
-        return out;
+        return DecodeWideString([&](uintptr_t a, void* out, size_t n) { return Read(read, a, out, n); }, s);
     }
 
     // The MinimapIcons.dat Id: the component points at its row, whose first field is the UTF-16 Id.
@@ -632,8 +652,7 @@ private:
         return it->second;
     }
 
-    // Fixed: the buffers above are sized for these offsets.
-    const Offsets m_off;
+    Offsets m_off;
     const Clock::duration m_rescan;
     Kinds m_kinds;
     uint64_t m_areaCounter = UINT64_MAX;

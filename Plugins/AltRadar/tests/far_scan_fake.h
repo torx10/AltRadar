@@ -50,21 +50,29 @@ struct Entity {
     int opened = -1;     // Chest, when >= 0
     std::string icon;    // MinimapIcon Id, when set
     std::string model;   // Animated's model file, when set
+    float height = -5.f;
 };
 
 class World {
 public:
     explicit World(Memory& m) : mem(m) {}
 
+    RadarFar::Offsets off;  // where the components keep their values
+    struct Built {
+        uintptr_t entity = 0;
+        std::map<std::string, uintptr_t> components;
+    };
+    std::map<uint32_t, Built> built;  // by entity id
+
     // Game States -> GameState -> +0x90 InGameState -> +0x290 AreaInstance, as RadarQuest::ChainOffsets.
-    uintptr_t BuildChain(uintptr_t root = 0x10000000) {
+    uintptr_t BuildChain(uintptr_t root = 0x10000000, RadarQuest::ChainOffsets o = {}) {
         mem.Place(root, 8);
         mem.Place(0x20000000, 0x100);
-        mem.Place(0x30000000, 0x300);
+        mem.Place(0x30000000, 0x400);
         if (!mem.At(0x40000000, 0x800)) mem.Place(0x40000000, 0x1000);
         mem.Put<uint64_t>(root, 0x20000000);
-        mem.Put<uint64_t>(0x20000000 + 0x90, 0x30000000);
-        mem.Put<uint64_t>(0x30000000 + 0x290, 0x40000000);
+        mem.Put<uint64_t>(0x20000000 + o.inGameState, 0x30000000);
+        mem.Put<uint64_t>(0x30000000 + o.areaInstance, 0x40000000);
         return root;
     }
 
@@ -138,14 +146,15 @@ private:
         for (size_t i = 0; i < comps.size(); ++i) {
             const uintptr_t c = mem.Alloc(0x500);
             mem.Put<uint64_t>(list + i * 8, c);
+            built[e.id].components[comps[i]] = c;
             if (comps[i] == "Render") {
-                mem.Put<float>(c + 0x138, e.x);
-                mem.Put<float>(c + 0x13C, e.y);
-                mem.Put<float>(c + 0x1B0, -5.f);
+                mem.Put<float>(c + off.renderWorld, e.x);
+                mem.Put<float>(c + off.renderWorld + 4, e.y);
+                mem.Put<float>(c + off.renderTerrainZ, e.height);
             } else if (comps[i] == "Chest") {
-                mem.Put<uint8_t>(c + 0x168, static_cast<uint8_t>(e.opened));
+                mem.Put<uint8_t>(c + off.chestOpened, static_cast<uint8_t>(e.opened));
             } else if (comps[i] == "ObjectMagicProperties") {
-                mem.Put<int32_t>(c + 0x144, e.rarity);
+                mem.Put<int32_t>(c + off.ompRarity, e.rarity);
             } else if (comps[i] == "MinimapIcon") {
                 const uintptr_t row = mem.Alloc(8), id = mem.Alloc(e.icon.size() * 2 + 2);
                 for (size_t k = 0; k < e.icon.size(); ++k) mem.Put<uint16_t>(id + k * 2, static_cast<uint16_t>(e.icon[k]));
@@ -162,11 +171,11 @@ private:
                     mem.Put<uint64_t>(record + 0x20, e.model.size() | 7);
                 }
                 const uintptr_t object = mem.Alloc(0x40);
-                mem.Put<uint64_t>(object + 0x18, record);
-                mem.Put<uint64_t>(c + 0x440, object);
+                mem.Put<uint64_t>(object + off.modelRecord, record);
+                mem.Put<uint64_t>(c + off.animatedModel, object);
             }
         }
-        const uintptr_t entity = mem.Alloc(0x20);
+        const uintptr_t entity = built[e.id].entity = mem.Alloc(0x20);
         mem.Put<uint64_t>(entity + 0x08, details);
         mem.Put<uint64_t>(entity + 0x10, list);
         mem.Put<uint64_t>(entity + 0x18, list + comps.size() * 8);

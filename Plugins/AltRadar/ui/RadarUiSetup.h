@@ -185,6 +185,18 @@ inline std::vector<std::string> FarScanSummary(const RadarFar::FarEntityScanner&
     return out;
 }
 
+// What the plugin's own memory offsets are proven to be (data/OffsetRepair.h), a row each.
+inline std::vector<std::string> OffsetRepairSummary(const RadarRepair::OffsetRepair& repair, bool on) {
+    if (!on) return {"not checked: the published offsets are used as they are"};
+    std::vector<std::string> out{"rounds " + std::to_string(repair.Rounds())};
+    for (size_t i = 0; i < RadarRepair::kFieldCount; ++i) {
+        const auto f = static_cast<RadarRepair::Field>(i);
+        out.push_back("  " + std::string(RadarRepair::kFieldNames[i]) + ": " + RadarRepair::kStateNames[static_cast<size_t>(repair.Get(f))]
+                      + " (" + repair.Describe(f) + ")");
+    }
+    return out;
+}
+
 inline void DrawFarScanDiagnostics(const RadarRender::RadarOverlay& overlay) {
     using namespace PluginUi;
     for (const auto& row : FarScanSummary(overlay.farScan)) ImGui::TextDisabled("%s", row.c_str());
@@ -614,6 +626,9 @@ inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, Plu
     const auto& q = overlay.questLog.Get();
     add("status %s%s%s, records %zu, flags %zu, offsets corrected %s", RadarQuest::StatusName(q.last.status),
         q.last.why.empty() ? "" : " - ", q.last.why.c_str(), q.last.records, q.rows.size(), yes(q.corrected));
+
+    out += "\n[memory offsets]\n";
+    for (const auto& row : OffsetRepairSummary(overlay.offsetRepair, cfg.OffsetRepair)) add("%s", row.c_str());
 
     out += "\n[far entities]\n";
     for (const auto& row : FarScanSummary(overlay.farScan)) add("%s", row.c_str());
@@ -1412,6 +1427,15 @@ inline void DrawDiagnostics(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
     if (Disclosure("Quest log reader (experimental)", "diagQuest")) {
         ImGui::Indent(indent);
         DrawQuestLogDiagnostics(cfg, overlay, ctx);
+        ImGui::Unindent(indent);
+    }
+    if (Disclosure("Memory offsets", "diagRepair")) {
+        ImGui::Indent(indent);
+        Check("Check and repair memory offsets", "offsetRepair", &cfg.OffsetRepair,
+              "Compares what the plugin reads by itself (far entities, spirits, supply chests, Abyss pits, the map's\n"
+              "stats) with what POE2Fixer reports. After a game patch it looks for what moved, and switches off what\n"
+              "it cannot find. Untick to use the published offsets as they are, whatever the check says.");
+        for (const auto& row : OffsetRepairSummary(overlay.offsetRepair, cfg.OffsetRepair)) ImGui::TextDisabled("%s", row.c_str());
         ImGui::Unindent(indent);
     }
     if (Disclosure("Far entities (experimental)", "diagFar")) {

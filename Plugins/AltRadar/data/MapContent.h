@@ -63,9 +63,9 @@ inline constexpr uint32_t kAreaStatsOffset = 0x148;
 
 // Every stat of the area, hidden ones included; the host only gives the lines the game shows. Empty
 // when the memory does not look like such a vector.
-inline StatPairs ReadAreaStats(const RadarQuest::ReadFn& read, uintptr_t areaInstance) {
+inline StatPairs ReadAreaStats(const RadarQuest::ReadFn& read, uintptr_t areaInstance, uint32_t offset = kAreaStatsOffset) {
     uint64_t v[3] = {};  // first, last, end of storage
-    if (!read || !areaInstance || !read(areaInstance + kAreaStatsOffset, v, sizeof(v))) return {};
+    if (!read || !areaInstance || !read(areaInstance + offset, v, sizeof(v))) return {};
     if (!RadarQuest::PlausiblePtr(v[0]) || v[1] <= v[0] || v[2] < v[1]) return {};
     const uint64_t bytes = v[1] - v[0];
     if (bytes % 8 != 0 || bytes / 8 > 4096) return {};

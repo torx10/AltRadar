@@ -238,7 +238,14 @@ guarded reads) and shows each quest's current step from the game's own quest tab
 quest service, so the offsets are borrowed (immo-poe, GameHelper2) and can stop matching after a
 patch; every hop is checked, a read only counts when the tutorial flags line up, and a failure is
 shown rather than guessed. Regenerate the tables with `scripts/gen_quest_data.py` after a quest patch.
-Its **Find where the game keeps something** tool (debug) looks for lists nobody has decoded, such
+
+The far entities, free spirits, supply chests, Abyss pits and the map's hidden stats are read the same way, with borrowed
+offsets that a patch can move. **Memory offsets** (Setup → Diagnostics) checks each one against what POE2Fixer reports
+of the entities near you, looks close by for one that moved, and switches off only what needs one it cannot find,
+trying again every few seconds (`data/OffsetRepair.h`). POE2Fixer itself has to be up to date for that. Untick it to use the
+published offsets as they are.
+
+The quest log's **Find where the game keeps something** tool (debug) looks for lists nobody has decoded, such
 as a character's unlocked waypoints or the quests the game completes without a quest flag: it
 snapshots the memory around the quest flags and the lists it points to, again 2 seconds later to
 learn what changes by itself, then after you do the thing in game, and reports only what changed

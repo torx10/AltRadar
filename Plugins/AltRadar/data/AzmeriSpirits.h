@@ -123,6 +123,7 @@ public:
         Refresh(read);
     }
 
+    void SetOffsets(const RadarFar::Offsets& awake) { m_scan.SetOffsets(awake); }
     const std::vector<Spirit>& Spirits() const { return m_spirits; }
     const RadarFar::PassStats& LastPass() const { return m_scan.Last(); }
 
@@ -134,7 +135,7 @@ public:
                                            uint64_t details = 0;
                                            float world[3] = {};
                                            if (!read(s.address + 8, &details, sizeof(details)) || details != s.details
-                                               || !s.render || !read(s.render + RadarFar::Offsets{}.renderWorld, world, sizeof(world)))
+                                               || !s.render || !read(s.render + m_scan.GetOffsets().renderWorld, world, sizeof(world)))
                                                return true;
                                            if (!std::isfinite(world[0]) || !std::isfinite(world[1]) || world[0] < 0.f || world[1] < 0.f)
                                                return true;

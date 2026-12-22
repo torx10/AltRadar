@@ -11,6 +11,7 @@
 #include "data/FarEntityScan.h"
 #include "data/IconTables.h"
 #include "data/MapContent.h"
+#include "data/OffsetRepair.h"
 #include "data/RadarConfig.h"
 #include "plugin_sdk/PluginSDK.h"
 
@@ -55,6 +56,18 @@ public:
     }
     static constexpr std::string_view kBreachRule = "stock.breach", kSupplyRule = "stock.conquerors_supplies",
                                       kAbyssRule = "stock.abyss";
+
+    // Offsets found again after a game patch, and what to leave out while they are not.
+    void Use(const RadarRepair::OffsetRepair& repair, bool on) {
+        const RadarFar::Offsets published;
+        farDecor.SetOffsets(on ? repair.Entities(false) : published);
+        nearDecor.SetOffsets(on ? repair.Entities(true) : RadarFar::Offsets{.sleepingMap = RadarFar::Offsets::kAwakeMap});
+        const uint32_t at = on ? repair.AreaStats() : RadarContent::kAreaStatsOffset;
+        if (at != m_statsOffset) m_statsAt = {};
+        m_statsOffset = at;
+        m_decorReadable = !on || (repair.EntitiesReadable() && !repair.Lost(RadarRepair::Field::Model));
+        m_statsReadable = !on || (!repair.Lost(RadarRepair::Field::AreaInstance) && !repair.Lost(RadarRepair::Field::AreaStats));
+    }
 
     void Update(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const RadarData::RadarConfig& cfg,
                 const RadarQuest::ReadFn& read, const std::function<uintptr_t()>& areaInstance,
@@ -170,7 +183,7 @@ private:
                      const RadarQuest::ReadFn& read, const std::function<uintptr_t()>& areaInstance,
                      const PluginSDK::WalkableGridHandle& walkable) {
         const bool playing = ctx && !snap.IsTown && !snap.IsHideout && snap.State == PluginSDK::GameState::InGame;
-        const bool scan = playing && areaInstance && (cfg.SupplyPreview || cfg.AbyssPitPreview);
+        const bool scan = playing && areaInstance && m_decorReadable && (cfg.SupplyPreview || cfg.AbyssPitPreview);
         chests.clear();
         pits.clear();
         if (!scan) {
@@ -231,12 +244,14 @@ private:
             const int key = RadarData::StatKeyOf(m.statId);
             statsStale |= key != 0 && m.statRowIndex != 0 && static_cast<uint32_t>(key) != m.statRowIndex;
         }
-        stats = RadarContent::ReadAreaStats(read, areaInstance ? areaInstance() : 0);
+        stats = RadarContent::ReadAreaStats(read, areaInstance && m_statsReadable ? areaInstance() : 0, m_statsOffset);
         if (!statsStale) content.ObserveStats(stats);
     }
 
     uint64_t m_area = UINT64_MAX;
     uint64_t m_entitiesTime = UINT64_MAX, m_lookTime = UINT64_MAX;
+    uint32_t m_statsOffset = RadarContent::kAreaStatsOffset;
+    bool m_decorReadable = true, m_statsReadable = true;
     bool m_decorNew = false;  // scenery read since the chests and pits were last worked out
     Clock::time_point m_statsAt{}, m_tilesAt{}, m_entitiesAt{};
     int m_tileReads = 0;

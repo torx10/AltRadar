@@ -277,9 +277,8 @@ public:
         if (!m_overlay.memoryRead) {
             m_overlay.memoryRead = [this](uintptr_t a, void* out, size_t n) { return ctx()->Memory.Read(a, out, n); };
             m_overlay.areaInstance = [this]() -> uintptr_t {
-                const auto& q = m_overlay.questLog.Get();  // its offsets once it has proven them, else the defaults
                 return RadarFar::AreaInstanceAddress(m_overlay.memoryRead, ctx()->Memory.GetPatternAddress("Game States"),
-                                                     q.any ? q.offsets : RadarQuest::ChainOffsets{});
+                                                     AreaChain());
             };
             m_overlay.serverData = [this]() -> uintptr_t {
                 const auto& q = m_overlay.questLog.Get();
@@ -290,6 +289,7 @@ public:
                            ? static_cast<uintptr_t>(sd) : 0;
             };
         }
+        UpdateOffsetRepair(snap);
         UpdateWispArea(snap);
         SetSleepingScan(m_overlay.cfg.ScanFarWisps && m_wispArea);
         UpdateFarScan(snap);
@@ -338,6 +338,8 @@ private:
     bool     m_sleepingScan = false;
     bool     m_farFresh = false;  // the far scan's results changed: merge them on the next frame
     uint64_t m_farLoggedArea = UINT64_MAX;
+    bool m_repairOn = true;
+    std::string m_repairLogged;
     RadarFar::SpentWisps m_spentWisps;
     RadarFar::OpenedChests m_openedChests;
     uint64_t m_liveSeenTime = UINT64_MAX;  // the entity list they last saw
@@ -403,6 +405,76 @@ private:
         m_sleepingScan = on;
     }
 
+    // The way to the area in memory: the quest log's once it has proven it, else what the repair found.
+    RadarQuest::ChainOffsets AreaChain() const {
+        const auto& q = m_overlay.questLog.Get();
+        if (q.any) return q.offsets;
+        return m_overlay.cfg.OffsetRepair ? m_overlay.offsetRepair.Chain() : RadarQuest::ChainOffsets{};
+    }
+
+    // Proves the plugin's own offsets against what POE2Fixer reports of the entities near you, and finds
+    // the ones a game patch moved (data/OffsetRepair.h). Once an area, a small piece each frame.
+    void UpdateOffsetRepair(const PluginSDK::Snapshot& snap) {
+        auto& repair = m_overlay.offsetRepair;
+        const bool on = m_overlay.cfg.OffsetRepair;
+        if (!on && m_repairOn) repair.Reset();
+        m_repairOn = on;
+        const auto now = std::chrono::steady_clock::now();
+        if (on && snap.State == PluginSDK::GameState::InGame) {
+            if (repair.Due(snap.AreaChangeCounter, now)) {
+                const auto& q = m_overlay.questLog.Get();
+                repair.Begin(RepairEvidence(), q.any ? &q.offsets : nullptr, now);
+            } else if (repair.Working() && repair.Step(m_overlay.memoryRead, now)) {
+                std::string line;
+                for (size_t i = 0; i < RadarRepair::kFieldCount; ++i) {
+                    const auto f = static_cast<RadarRepair::Field>(i);
+                    if (const auto s = repair.Get(f); s == RadarRepair::State::Moved || s == RadarRepair::State::Lost)
+                        line += std::string(line.empty() ? "" : "; ") + RadarRepair::kFieldNames[i] + " "
+                                + RadarRepair::kStateNames[static_cast<size_t>(s)] + " (" + repair.Describe(f) + ")";
+                }
+                if (line != m_repairLogged) RadarData::RadarLog::Instance().Info("Memory offsets: " + (line.empty() ? "ok" : line));
+                m_repairLogged = line;
+            }
+        }
+        m_overlay.mapContent.Use(repair, on);
+    }
+
+    // Straight from POE2Fixer: m_snap also holds entities the plugin read with the offsets in question.
+    RadarRepair::Evidence RepairEvidence() {
+        const auto fresh = ctx()->Game.GetSnapshot();
+        RadarRepair::Evidence e;
+        e.root = ctx()->Memory.GetPatternAddress("Game States");
+        e.player = fresh.Player.Address;
+        std::vector<RadarRepair::Thing> walking;
+        size_t chests = 0;
+        for (const auto& x : fresh.Entities) {
+            if (!x.IsValid || x.IsSleeping || !x.Address || !x.Components.Render || x.Path.empty()) continue;
+            RadarRepair::Thing t;
+            t.id = x.Id;
+            t.address = x.Address;
+            t.path = RadarData::NarrowPath(x.Path);
+            t.render = x.Components.Render;
+            t.chest = x.Components.Chest;
+            t.omp = x.Rarity >= 0 && x.Rarity <= 3 ? x.Components.OMP : 0;
+            t.animated = x.Components.Animated;
+            t.x = x.WorldX;
+            t.y = x.WorldY;
+            t.height = x.TerrainHeight;
+            t.rarity = x.Rarity;
+            t.opened = x.IsChestOpened;
+            if (x.EntityType == PluginSDK::EntityType::Monster || x.EntityType == PluginSDK::EntityType::Player) {
+                if (walking.size() < 25) walking.push_back(std::move(t));
+            } else if (!t.chest || t.opened || t.rarity > 0 || ++chests <= 10) {  // leave room beside the barrels
+                e.things.push_back(std::move(t));
+            }
+        }
+        if (e.things.size() > 35) e.things.resize(35);
+        for (auto& t : walking) e.things.push_back(std::move(t));
+        for (const auto& m : ctx()->Game.GetAreaMods())
+            if (m.statRowIndex != 0) e.areaMods.emplace_back(static_cast<int32_t>(m.statRowIndex), m.value);
+        return e;
+    }
+
     // The far scan (data/FarEntityScan.h) walks a slice of the game's sleeping map each frame: for
     // Far chests and rares anywhere, for Find far deposits where wisps are, and for the campaign
     // step's NPC, boss or chest when the guide draws a path to it (one at the far end of the area is
@@ -413,7 +485,13 @@ private:
         std::string targets = CampaignFarTargets();
         if (const std::string_view terms = m_overlay.expedition.FarTerms(); !terms.empty())
             targets += (targets.empty() ? "" : "|") + std::string(terms);
-        const RadarFar::Kinds kinds{cfg.FarEntityScan, cfg.ScanFarWisps && m_wispArea, std::move(targets)};
+        const auto& repair = m_overlay.offsetRepair;
+        const bool readable = !cfg.OffsetRepair || repair.EntitiesReadable();
+        // Without the rarity or the opened state every barrel and spent chest would be drawn.
+        const bool told = !cfg.OffsetRepair || (!repair.Lost(RadarRepair::Field::Rarity) && !repair.Lost(RadarRepair::Field::ChestOpened));
+        if (!readable) targets.clear();
+        const RadarFar::Kinds kinds{cfg.FarEntityScan && readable && told, cfg.ScanFarWisps && m_wispArea && readable, std::move(targets)};
+        scan.SetOffsets(cfg.OffsetRepair ? repair.Entities(false) : RadarFar::Offsets{});
         if (scan.GetKinds() != kinds) {
             scan.SetKinds(kinds);
             m_farFresh = true;
@@ -440,11 +518,6 @@ private:
             return;
         }
         const RadarFar::ReadFn read = [this](uintptr_t a, void* out, size_t n) { return ctx()->Memory.Read(a, out, n); };
-        const auto areaInstance = [&] {
-            const auto& q = m_overlay.questLog.Get();  // its offsets once it has proven them, else the defaults
-            return RadarFar::AreaInstanceAddress(read, ctx()->Memory.GetPatternAddress("Game States"),
-                                                 q.any ? q.offsets : RadarQuest::ChainOffsets{});
-        };
         const auto landmarks = [&] {
             std::vector<RadarData::CompiledPattern> out;
             if (!kinds.others) return out;
@@ -453,7 +526,7 @@ private:
             return out;
         };
         // shortcut: a fixed 2 ms a frame; make it a setting if a slow machine needs less.
-        const auto result = scan.Tick(read, snap.AreaChangeCounter, areaInstance, landmarks,
+        const auto result = scan.Tick(read, snap.AreaChangeCounter, m_overlay.areaInstance, landmarks,
                                       std::chrono::steady_clock::now(), std::chrono::milliseconds(2));
         if (result == RadarFar::FarEntityScanner::TickResult::Idle) return;
         if (result == RadarFar::FarEntityScanner::TickResult::Finished) m_farFresh = true;
@@ -484,15 +557,12 @@ private:
     // Free Azmeri spirits from the game's awake map (RadarSpirits::SpiritTracker): found every 3 s, their
     // positions re-read each frame and merged with the next entity fetch.
     void UpdateSpirits(const PluginSDK::Snapshot& snap) {
-        const bool on = m_overlay.cfg.TrackAzmeriSpirits && !snap.IsTown && !snap.IsHideout && snap.State == PluginSDK::GameState::InGame;
+        const auto& repair = m_overlay.offsetRepair;
+        m_overlay.spirits.SetOffsets(m_overlay.cfg.OffsetRepair ? repair.Entities(true) : RadarSpirits::SpiritTracker::AwakeOffsets());
+        const bool on = (!m_overlay.cfg.OffsetRepair || repair.EntitiesReadable()) && m_overlay.cfg.TrackAzmeriSpirits && !snap.IsTown && !snap.IsHideout && snap.State == PluginSDK::GameState::InGame;
         const RadarFar::ReadFn read = [this](uintptr_t a, void* out, size_t n) { return ctx()->Memory.Read(a, out, n); };
-        const auto areaInstance = [&] {
-            const auto& q = m_overlay.questLog.Get();
-            return RadarFar::AreaInstanceAddress(read, ctx()->Memory.GetPatternAddress("Game States"),
-                                                 q.any ? q.offsets : RadarQuest::ChainOffsets{});
-        };
         // shortcut: 2 ms a frame like the far scan; the awake map is far smaller, so a pass usually ends at once.
-        m_overlay.spirits.Tick(read, on, snap.AreaChangeCounter, areaInstance, std::chrono::steady_clock::now(),
+        m_overlay.spirits.Tick(read, on, snap.AreaChangeCounter, m_overlay.areaInstance, std::chrono::steady_clock::now(),
                                std::chrono::milliseconds(2));
     }
 

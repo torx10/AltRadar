@@ -592,6 +592,7 @@ public:
     RadarExpedition::ReadFn       memoryRead;
     std::function<uintptr_t()>    serverData;
     std::function<uintptr_t()>    areaInstance;
+    RadarRepair::OffsetRepair     offsetRepair;  // proves the plugin's own memory offsets, and finds them again after a patch
     MapContentOverlay             mapContent;  // the encounters this map has and where its Breaches should be
 
     // The campaign guide's state for the character in game (data/CampaignGuide.h).
