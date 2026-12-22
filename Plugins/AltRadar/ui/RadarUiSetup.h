@@ -567,6 +567,24 @@ inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, Plu
         mc.content.Places().size());
     for (const auto& p : mc.previews) add("  expected at cell %.0f,%.0f%s", p.at.x, p.at.y, p.sure ? "" : " (one of these)");
 
+    out += "\n[supply chests and abyss pits]\n";
+    const auto& finds = mc.finds.Now();
+    add("supplies %s, pits %s; scenery kept %zu, %zu of it Abyss rubble", yes(cfg.SupplyPreview), yes(cfg.AbyssPitPreview),
+        finds.decor.Size(), finds.decor.ScatterCount());
+    for (const auto* scan : {&mc.farDecor, &mc.nearDecor}) {
+        const auto& l = scan->Last();
+        add("  %s: passes %d, last %s; %zu nodes, %zu decorations, newly read %zu doodads, %zu models, %zu of use; "
+            "%.1f ms over %d frames, %zu reads",
+            scan == &mc.farDecor ? "far" : "near", scan->PassesInArea(), l.ended.empty() ? "-" : l.ended.c_str(), l.nodes,
+            l.decorations, l.doodads, l.models, l.decor, l.ms, l.frames, l.reads);
+    }
+    add("  chests guessed %zu, met %zu (%zu opened), nothing there %zu", finds.supplies.size(), finds.chests.Count(),
+        finds.chests.Done(), finds.chests.RuledOut());
+    add("  pits guessed %zu, met %zu (%zu closed), nothing there %zu", finds.pits.size(), finds.nodes.Count(), finds.nodes.Done(),
+        finds.nodes.RuledOut());
+    for (const auto& s : mc.chests) add("  supplies expected at cell %.0f,%.0f", s.x, s.y);
+    for (const auto& s : mc.pits) add("  pit expected at cell %.0f,%.0f", s.x, s.y);
+
     out += "\n[exits]\n";
     int exits = 0;
     for (const auto& e : snap.Entities) {

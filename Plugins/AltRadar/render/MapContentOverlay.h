@@ -1,12 +1,14 @@
 #pragma once
 
-// Feeds data/MapContent.h from the game and draws the Breaches it expects, before they come into range,
-// in the Breach marker rule's own look but faded: "Breach" where there is no other place for one,
-// "Breach?" on each place when there are a few. The Map content window is in ui/RadarUiLeagues.h.
+// Feeds data/MapContent.h and data/MapDecor.h from the game and draws what they expect before it comes
+// into range, each in its own marker rule's look but faded: the Breaches ("Breach" where there is no
+// other place for one, "Breach?" on each place when there are a few), the Conquerors' supply chests and
+// the Abyss pits. The Map content window is in ui/RadarUiLeagues.h.
 
 #include "EntityDrawCache.h"
 #include "EntityMarkers.h"
 #include "MapProjection.h"
+#include "data/FarEntityScan.h"
 #include "data/IconTables.h"
 #include "data/MapContent.h"
 #include "data/RadarConfig.h"
@@ -14,11 +16,13 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace RadarRender {
@@ -36,14 +40,26 @@ public:
     bool statsStale = false;         // the host numbers the stats differently: a patch moved them
     size_t tiles = 0;
 
-    static const RadarData::DisplayRule* BreachRule(const RadarData::IconTables& icons) {
+    // Supply chests and Abyss pits, told by the scenery around them. Two walks of the game's entity maps,
+    // the far one first; each piece of scenery is read once an area.
+    RadarContent::DecorFinds finds;
+    std::vector<RadarContent::Spot> chests, pits;  // expected, not in the entity list now
+    RadarFar::FarEntityScanner farDecor{RadarFar::Offsets{}, std::chrono::seconds(5)};
+    RadarFar::FarEntityScanner nearDecor{RadarFar::Offsets{.sleepingMap = RadarFar::Offsets::kAwakeMap}, std::chrono::seconds(5)};
+
+    // The marker rule a preview is drawn as; null when it is off or gone.
+    static const RadarData::DisplayRule* Rule(const RadarData::IconTables& icons, std::string_view id) {
         for (const auto& r : icons.displayRules)
-            if (r.id == "stock.breach") return r.enabled && !r.hide ? &r : nullptr;
+            if (r.id == id) return r.enabled && !r.hide ? &r : nullptr;
         return nullptr;
     }
+    static constexpr std::string_view kBreachRule = "stock.breach", kSupplyRule = "stock.conquerors_supplies",
+                                      kAbyssRule = "stock.abyss";
 
     void Update(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const RadarData::RadarConfig& cfg,
-                const RadarQuest::ReadFn& read, const std::function<uintptr_t()>& areaInstance) {
+                const RadarQuest::ReadFn& read, const std::function<uintptr_t()>& areaInstance,
+                const PluginSDK::WalkableGridHandle& walkable) {
+        UpdateDecor(ctx, snap, cfg, read, areaInstance, walkable);
         inMap = ctx && snap.State == PluginSDK::GameState::InGame && !snap.IsTown && !snap.IsHideout
                 && (cfg.MapContentPanel || cfg.BreachPreview);
         if (!inMap) {
@@ -93,6 +109,15 @@ public:
         else previews.clear();
     }
 
+    // The nearest of the expected chests or pits, for their rule's Path tick.
+    static std::optional<RadarContent::Spot> Nearest(const std::vector<RadarContent::Spot>& spots, const PluginSDK::Snapshot& snap) {
+        const RadarContent::Spot player{snap.Player.GridPositionX, snap.Player.GridPositionY};
+        const auto it = std::min_element(spots.begin(), spots.end(), [&](const auto& a, const auto& b) {
+            return RadarContent::Distance(a, player) < RadarContent::Distance(b, player);
+        });
+        return it == spots.end() ? std::nullopt : std::optional(*it);
+    }
+
     // The nearest Breach there is no doubt about, for the Breach rule's Path tick.
     std::optional<RadarContent::Spot> PathTo(const PluginSDK::Snapshot& snap) const {
         std::optional<RadarContent::Spot> best;
@@ -108,10 +133,22 @@ public:
 
     void Draw(ImDrawList* dl, PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const RadarData::IconTables& icons,
               float scale, const MapLayerProjection* largeMapProj) const {
-        if (!dl || !ctx || previews.empty()) return;
-        const auto* rule = BreachRule(icons);
+        if (!dl || !ctx) return;
+        DrawAs(Rule(icons, kBreachRule), previews, dl, ctx, snap, scale, largeMapProj);
+        const auto all = [](const std::vector<RadarContent::Spot>& spots, bool sure) {
+            std::vector<RadarContent::Preview> out;
+            for (const auto& s : spots) out.push_back({s, sure});
+            return out;
+        };
+        if (!chests.empty()) DrawAs(Rule(icons, kSupplyRule), all(chests, true), dl, ctx, snap, scale, largeMapProj);
+        if (!pits.empty()) DrawAs(Rule(icons, kAbyssRule), all(pits, false), dl, ctx, snap, scale, largeMapProj);
+    }
+
+private:
+    static void DrawAs(const RadarData::DisplayRule* rule, const std::vector<RadarContent::Preview>& spots, ImDrawList* dl,
+                       PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, float scale, const MapLayerProjection* largeMapProj) {
         if (!rule || rule->markerShape == RadarData::MarkerShape::None) return;
-        for (const auto& p : previews) {
+        for (const auto& p : spots) {
             const float tz = ctx->Terrain.GetTerrainHeight(static_cast<int>(p.at.x), static_cast<int>(p.at.y));
             const bool large = snap.LargeMap.IsVisible && largeMapProj;
             const ProjectedScreen scr = large ? ProjectGridLargeMapLayer(*largeMapProj, ctx, snap, p.at.x, p.at.y, tz,
@@ -129,7 +166,64 @@ public:
         }
     }
 
-private:
+    void UpdateDecor(PluginSDK::Context* ctx, const PluginSDK::Snapshot& snap, const RadarData::RadarConfig& cfg,
+                     const RadarQuest::ReadFn& read, const std::function<uintptr_t()>& areaInstance,
+                     const PluginSDK::WalkableGridHandle& walkable) {
+        const bool on = ctx && areaInstance && (cfg.SupplyPreview || cfg.AbyssPitPreview) && !snap.IsTown && !snap.IsHideout
+                        && snap.State == PluginSDK::GameState::InGame;
+        chests.clear();
+        pits.clear();
+        if (!on) {
+            farDecor.Reset();  // read again once it is back on; what was found stays
+            nearDecor.Reset();
+            return;
+        }
+        if (finds.Enter(RadarExpedition::AreaKey(snap.CurrentAreaName, snap.CurrentAreaHash), snap.AreaChangeCounter))
+            m_decorNew = finds.Now().decor.Size() > 0;
+        const float conv = snap.WorldToGridConvertor > 1.f ? snap.WorldToGridConvertor : ctx->Terrain.GetWorldToGridConvertor();
+        if (!(conv > 1.f)) return;
+        auto& now = finds.Now();
+        for (auto* scan : {&farDecor, &nearDecor}) {
+            scan->SetKinds({false, false, {}, true});
+            // shortcut: 1 ms a frame each; most passes only see that nothing is new.
+            if (scan->Tick(read, snap.AreaChangeCounter, areaInstance, [] { return std::vector<RadarData::CompiledPattern>{}; },
+                           Clock::now(), std::chrono::milliseconds(1))
+                != RadarFar::FarEntityScanner::TickResult::Finished)
+                continue;
+            for (const auto& d : scan->Decor()) m_decorNew |= now.decor.Add(d.id, d.model, d.worldX / conv, d.worldY / conv);
+        }
+        if (m_decorNew && walkable.Valid()) {
+            m_decorNew = false;
+            finds.Work([&](int x, int y) {
+                if (x < 0 || y < 0 || x >= walkable.Width() || y >= walkable.Height()) return false;
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(walkable.Width() / 2) + static_cast<size_t>(x / 2);
+                return at < walkable.SizeBytes() && ((walkable.Data()[at] >> ((x & 1) * 4)) & 0x0F) != 0;
+            });
+        }
+        if (snap.LastUpdateTime != m_lookTime) {
+            m_lookTime = snap.LastUpdateTime;
+            now.chests.BeginLook();
+            now.nodes.BeginLook();
+            for (const auto& e : snap.Entities) {
+                if (!e.IsValid) continue;
+                const bool chest = e.Path.find(L"SuppliesChestCampaign") != std::wstring::npos;
+                if (!chest && e.Path.find(L"AbyssFinalNodeBase") == std::wstring::npos) continue;
+                const std::string path = RadarData::NarrowPath(e.Path);
+                if (chest && RadarContent::DecorFinds::IsSupplyChest(path)) {
+                    now.chests.See(e.GridPositionX, e.GridPositionY, e.IsChestOpened);
+                } else if (RadarContent::DecorFinds::IsPit(path)) {
+                    // AbyssNodeBase.ot: 1 untouched, 2 spawning, 3 and 4 closed (failed, done).
+                    const auto t = e.Components.HasTransitionable() ? ctx->Components.ReadTransitionable(e.Components.Transitionable)
+                                                                    : PluginSDK::Transitionable{};
+                    now.nodes.See(e.GridPositionX, e.GridPositionY, t.Valid && (t.CurrentState == 3 || t.CurrentState == 4));
+                }
+            }
+            if (snap.Player.IsValid) finds.ObservePlayer(snap.Player.GridPositionX, snap.Player.GridPositionY);
+        }
+        if (cfg.SupplyPreview) chests = finds.ExpectedChests();
+        if (cfg.AbyssPitPreview) pits = finds.ExpectedPits();
+    }
+
     void ReadStats(PluginSDK::Context* ctx, const RadarQuest::ReadFn& read, const std::function<uintptr_t()>& areaInstance) {
         statsStale = false;
         for (const auto& m : ctx->Game.GetAreaMods()) {
@@ -142,7 +236,8 @@ private:
     }
 
     uint64_t m_area = UINT64_MAX;
-    uint64_t m_entitiesTime = UINT64_MAX;
+    uint64_t m_entitiesTime = UINT64_MAX, m_lookTime = UINT64_MAX;
+    bool m_decorNew = false;  // scenery read since the chests and pits were last worked out
     Clock::time_point m_statsAt{}, m_tilesAt{}, m_entitiesAt{};
     int m_tileReads = 0;
 };

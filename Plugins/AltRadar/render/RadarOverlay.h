@@ -930,17 +930,24 @@ public:
         for (const auto& h : cache.entities.pathHits)  // marker rules with Path ticked
             out.push_back({0x6000000000000000ull | (static_cast<uint64_t>(h.ruleIndex & 0xFFFFFF) << 32) | h.id,
                            h.gridX, h.gridY, h.color, h.label});
-        // The Breach rule's Path also leads to one still out of range, while none is in it.
-        if (const auto* rule = MapContentOverlay::BreachRule(icons); rule && rule->navigable) {
+        // Path on the Breach, supplies or Abyss rule also leads to one still out of range, while none is in it.
+        const auto expected = [&](std::string_view ruleId, uint64_t kind, const char* label, auto&& where) {
+            const auto* rule = MapContentOverlay::Rule(icons, ruleId);
+            if (!rule || !rule->navigable) return;
             const bool live = std::any_of(cache.entities.pathHits.begin(), cache.entities.pathHits.end(), [&](const auto& h) {
                 const auto i = static_cast<size_t>(h.ruleIndex);
                 return i < icons.displayRules.size() && &icons.displayRules[i] == rule;
             });
-            if (const auto spot = live ? std::nullopt : mapContent.PathTo(snap))
-                out.push_back({0x1000000000000000ull | (static_cast<uint64_t>(std::lround(spot->x)) << 20)
+            if (const auto spot = live ? std::nullopt : where())
+                out.push_back({0x1000000000000000ull | (kind << 48) | (static_cast<uint64_t>(std::lround(spot->x)) << 20)
                                    | static_cast<uint64_t>(std::lround(spot->y)),
-                               spot->x, spot->y, rule->markerColor.ToImU32(), "Breach (expected)"});
-        }
+                               spot->x, spot->y, rule->markerColor.ToImU32(), label});
+        };
+        expected(MapContentOverlay::kBreachRule, 0, "Breach (expected)", [&] { return mapContent.PathTo(snap); });
+        expected(MapContentOverlay::kSupplyRule, 1, "Supplies (expected)",
+                 [&] { return MapContentOverlay::Nearest(mapContent.chests, snap); });
+        expected(MapContentOverlay::kAbyssRule, 2, "Abyss pit (expected)",
+                 [&] { return MapContentOverlay::Nearest(mapContent.pits, snap); });
         if (cfg.DropPath && cfg.ValuableDrops) {
             if (const auto* best = drops.Best())
                 out.push_back({0x5000000000000000ull | (best->key & 0x0FFFFFFFFFFFFFFFull), best->gridX, best->gridY,

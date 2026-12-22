@@ -14,6 +14,7 @@
 // Nothing is written, and nothing read is followed without a check: a wrong offset or a map
 // changing mid-walk costs wrong or missing markers, never a read outside the fixed buffers here.
 
+#include "MapDecor.h"
 #include "PathMatcher.h"
 #include "QuestLog.h"
 #include "RadarTypes.h"
@@ -49,11 +50,15 @@ struct Offsets {
     uint32_t renderTerrainZ = 0x1B0;
     uint32_t chestOpened = 0x168;
     uint32_t ompRarity = 0x144;       // ObjectMagicProperties: 0 normal .. 3 unique
+    uint32_t animatedModel = 0x440;   // Animated: the model object, -> its file record, whose name is a std::wstring
+    uint32_t modelRecord = 0x18;
+    uint32_t recordName = 0x08;
 };
 
 inline constexpr uint32_t kDecorationId = 0x40000000;  // ids from here on are decorations
 inline constexpr size_t kMaxNodes = 500000;              // GameHelper2's limit for this map
 inline constexpr size_t kMaxKept = 2000;
+inline constexpr size_t kMaxDecor = 20000;
 
 enum class Kind { Chest, Shrine, Monster, Landmark, Wisp };
 
@@ -64,8 +69,17 @@ struct Kinds {
     bool others = true;
     bool wisps = true;
     std::string targets;
+    // The scenery supply chests and Abyss pits are told by (data/MapDecor.h), and nothing else: Decor()
+    // has it, Results() stays empty. Each piece is read once an area.
+    bool decor = false;
     bool operator==(const Kinds&) const = default;
-    bool Any() const { return others || wisps || !targets.empty(); }
+    bool Any() const { return others || wisps || decor || !targets.empty(); }
+};
+
+struct DecorPiece {
+    uint32_t id = 0;
+    std::string model;  // as RadarContent::DecorModel gives it
+    float worldX = 0.f, worldY = 0.f;
 };
 
 // Whether an entity path matches any of the '|'-separated MatchesRuleTerm globs. The path's
@@ -102,6 +116,7 @@ struct PassStats {
     size_t nodes = 0, decorations = 0, entities = 0;   // map nodes, decorations among them, others read
     size_t chests = 0, shrines = 0, monsters = 0, landmarks = 0, wisps = 0;
     size_t targets = 0;   // of those, the campaign step's
+    size_t doodads = 0, models = 0, decor = 0;  // scenery looked into, with a readable model, and of use
     size_t reads = 0;
     double ms = 0.0;      // time spent walking, summed over the frames it took
     int frames = 0;
@@ -211,6 +226,8 @@ public:
         if (areaInstance != m_cacheArea) {  // lookups and names can be freed with the area they came with
             m_archetypes.clear();
             m_names.clear();
+            m_models.clear();
+            m_decorKnown.clear();
             m_cacheArea = areaInstance;
         }
         uint64_t map[2] = {0, 0};  // head (the sentinel node), size
@@ -290,11 +307,14 @@ public:
         m_active = false;
         m_pass = Pass{};
         m_results.clear();
+        m_decor.clear();
+        m_decorKnown.clear();
         m_last = PassStats{};
     }
 
     bool Active() const { return m_active; }
     const std::vector<FarEntity>& Results() const { return m_results; }
+    const std::vector<DecorPiece>& Decor() const { return m_decor; }  // of the last pass: only what it was the first to read
     const PassStats& Last() const { return m_last; }      // the last finished (or failed) pass
     const PassStats& Current() const { return m_pass.stats; }
     // A change of kinds starts a new pass at once.
@@ -317,6 +337,8 @@ private:
         std::vector<uintptr_t> stack;
         std::unordered_set<uintptr_t> visited;
         std::vector<FarEntity> kept;
+        std::vector<DecorPiece> decor;
+        std::unordered_map<uint64_t, const Archetype*> decorDetails;  // entity details -> null: not scenery we use
         std::vector<RadarData::CompiledPattern> landmarks;
         bool wantIcons = false;
         Kinds kinds;
@@ -342,6 +364,7 @@ private:
         m_pass.stats.ended = std::move(why);
         m_pass.stats.complete = complete;
         m_results = std::move(m_pass.kept);
+        m_decor = std::move(m_pass.decor);
         m_last = m_pass.stats;
         m_active = false;
         return true;
@@ -360,13 +383,72 @@ private:
         uint64_t entity = 0;
         std::memcpy(&id, n + m_off.nodeId, sizeof(id));
         std::memcpy(&entity, n + m_off.nodeEntity, sizeof(entity));
-        if (id >= kDecorationId) {
-            ++m_pass.stats.decorations;
+        if (id >= kDecorationId) ++m_pass.stats.decorations;
+        if (m_pass.kinds.decor) {
+            if (PlausiblePtr(entity) && m_decorKnown.size() < kMaxNodes && !m_decorKnown.count(id)
+                && VisitDecor(read, id, static_cast<uintptr_t>(entity)))
+                m_decorKnown.insert(id);
             return;
         }
+        if (id >= kDecorationId) return;
         if (!PlausiblePtr(entity) || m_pass.kept.size() >= kMaxKept) return;
         ++m_pass.stats.entities;
         VisitEntity(read, id, static_cast<uintptr_t>(entity));
+    }
+
+    // One piece of scenery. False when something could not be read, to try again on the next pass. Most
+    // entities share their details (path and components) and their model with others: those are read once.
+    bool VisitDecor(const ReadFn& read, uint32_t id, uintptr_t entity) {
+        uint64_t head[4] = {};
+        if (!Read(read, entity, head, sizeof(head))) return false;
+        const uint64_t details = head[m_off.entityDetails / 8];
+        const uint64_t compBegin = head[m_off.entityComponents / 8], compEnd = head[m_off.entityComponents / 8 + 1];
+        if (!PlausiblePtr(details) || !PlausiblePtr(compBegin) || compEnd <= compBegin || compEnd - compBegin > 64 * 8)
+            return false;
+        auto known = m_pass.decorDetails.find(details);
+        if (known == m_pass.decorDetails.end()) {
+            uint8_t d[0x30] = {};
+            if (!Read(read, static_cast<uintptr_t>(details), d, sizeof(d))) return false;
+            const std::wstring path = ReadPath(read, d + m_off.detailsPath);
+            if (path.empty()) return false;
+            const Archetype* a = nullptr;
+            if (RadarContent::IsDecorPath(RadarData::NarrowPath(path))) {
+                uint64_t lookup = 0;
+                std::memcpy(&lookup, d + m_off.detailsLookup, sizeof(lookup));
+                a = &ArchetypeOf(read, lookup);
+                if (!a->ok) return false;
+            }
+            known = m_pass.decorDetails.emplace(details, a).first;
+        }
+        const Archetype* a = known->second;
+        if (!a || a->render < 0 || a->animated < 0) return true;
+        ++m_pass.stats.doodads;
+        const auto component = [&](int index) -> uintptr_t {
+            if (static_cast<uint64_t>(index) >= (compEnd - compBegin) / 8) return 0;
+            return static_cast<uintptr_t>(ReadPtr(read, static_cast<uintptr_t>(compBegin) + static_cast<uintptr_t>(index) * 8));
+        };
+        const uintptr_t animated = component(a->animated);
+        const uint64_t object = animated ? ReadPtr(read, animated + m_off.animatedModel) : 0;
+        const uint64_t record = object ? ReadPtr(read, static_cast<uintptr_t>(object) + m_off.modelRecord) : 0;
+        if (!record) return false;
+        auto model = m_models.find(record);
+        if (model == m_models.end()) {
+            uint8_t s[0x20] = {};
+            if (!Read(read, static_cast<uintptr_t>(record) + m_off.recordName, s, sizeof(s))) return false;
+            const std::wstring name = ReadPath(read, s);
+            if (name.empty()) return false;
+            model = m_models.emplace(record, RadarContent::DecorModel(RadarData::NarrowPath(name))).first;
+        }
+        ++m_pass.stats.models;
+        if (model->second.empty() || m_pass.decor.size() >= kMaxDecor) return true;
+        const uintptr_t render = component(a->render);
+        float world[2] = {};
+        if (!render || !Read(read, render + m_off.renderWorld, world, sizeof(world))) return false;
+        for (const float v : world)
+            if (!std::isfinite(v) || v <= 0.f || v > 1e6f) return false;
+        ++m_pass.stats.decor;
+        m_pass.decor.push_back({id, model->second, world[0], world[1]});
+        return true;
     }
 
     void VisitEntity(const ReadFn& read, uint32_t id, uintptr_t entity) {
@@ -560,10 +642,13 @@ private:
     Pass m_pass;
     bool m_active = false;
     std::vector<FarEntity> m_results;
+    std::vector<DecorPiece> m_decor;
     PassStats m_last;
     uintptr_t m_cacheArea = 0;  // the AreaInstance the two caches below were filled in
     std::unordered_map<uint64_t, Archetype> m_archetypes;
     std::unordered_map<uint64_t, std::string> m_names;
+    std::unordered_map<uint64_t, std::string> m_models;  // model file record -> its DecorModel
+    std::unordered_set<uint32_t> m_decorKnown;           // entity ids read this area
 };
 
 } // namespace RadarFar

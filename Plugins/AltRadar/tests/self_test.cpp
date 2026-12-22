@@ -444,6 +444,143 @@ static void TestMapContent() {
     assert(c.Previews().empty() && c.Has(Kind::Breach));
 }
 
+static void TestMapDecor() {
+    using namespace RadarContent;
+    assert(IsDecorPath("Metadata/MiscellaneousObjects/Doodad@12") && !IsDecorPath("Metadata/MiscellaneousObjects/DoodadX"));
+    const std::string root = "Metadata/Terrain/Doodads/";
+    const std::string scatter = DecorModel(root + "Leagues/AbyssNew/Scatter/scatter12.ao@3");
+    assert(scatter == "leagues/abyssnew/scatter/scatter12");
+    assert(DecorModel(root + "Leagues/AbyssNew/Scatter/scatter13.ao").empty() && DecorModel(root + "Woods/Tree.ao").empty());
+    assert(!DecorModel(root + "Leagues/AbyssNew/Scatter/DecalScatter01.ao").empty() && DecorModel("").empty());
+    const std::string supplies = DecorModel(root + "Leagues/Conquerors/Supplies/Act3/Supplies_01.ao");
+    assert(!supplies.empty());
+
+    // Every room is found from its props, turned and mirrored in all 8 ways, with one prop gone, and only once.
+    const auto turned = [](const SupplyProp& p, int way) {
+        const float x = static_cast<float>((way & 1) ? p.y : p.x), y = static_cast<float>((way & 1) ? p.x : p.y);
+        return Spot{(way & 2) ? -x : x, (way & 4) ? -y : y};
+    };
+    for (const auto& room : kSupplyRooms) {
+        assert(room.size() >= 5);
+        for (int way = 0; way < 8; ++way)
+            for (size_t gone : {room.size(), size_t{0}, room.size() - 1}) {
+                Decor d;
+                uint32_t id = 1;
+                for (size_t i = 0; i < room.size(); ++i) {
+                    const std::string model = DecorModel(root + std::string(room[i].model) + ".ao");
+                    assert(!model.empty());
+                    const Spot o = turned(room[i], way);
+                    if (i != gone) d.Add(id++, model, 500.f + o.x + (i % 2 ? 0.5f : 0.f), 700.f + o.y);
+                    d.Add(id++, model, 1500.f + 90.f * static_cast<float>(i), 1500.f);  // others of the kind elsewhere
+                }
+                const auto found = d.Supplies();
+                assert(found.size() == 1 && Distance(found[0], {500.f, 700.f}) <= 1.f);
+            }
+    }
+    {   // Two props gone: nothing.
+        Decor d;
+        for (size_t i = 2; i < kSupplyRooms[0].size(); ++i)
+            d.Add(static_cast<uint32_t>(i), DecorModel(root + std::string(kSupplyRooms[0][i].model) + ".ao"),
+                  500.f + static_cast<float>(kSupplyRooms[0][i].x), 700.f + static_cast<float>(kSupplyRooms[0][i].y));
+        assert(d.Supplies().empty());
+    }
+
+    // An Abyss pit: rubble in a ring around an empty middle, on a half-tile crossing.
+    const auto ring = [&](Decor& d, uint32_t id, float x, float y, std::initializer_list<int> degrees) {
+        for (const int a : degrees)
+            d.Add(id++, scatter, x + 38.f * std::cos(static_cast<float>(a) * 0.0174533f), y + 38.f * std::sin(static_cast<float>(a) * 0.0174533f));
+    };
+    const auto anywhere = [](int, int) { return true; };
+    Decor pits;
+    ring(pits, 1, 460.f, 690.f, {0, 60, 120, 180, 240, 300});
+    auto found = pits.Pits(anywhere);
+    assert(found.size() == 1 && Distance(found[0], {460.f, 690.f}) < 0.1f);
+    assert(pits.Pits([](int, int) { return false; }).empty());
+    assert(!pits.Add(1, scatter, 0.f, 0.f) && pits.ScatterCount() == 6);  // the same piece again
+    pits.Add(99, scatter, 465.f, 690.f);  // something in the middle
+    for (const auto& p : pits.Pits(anywhere)) assert(Distance(p, {460.f, 690.f}) > 1.f);
+    Decor heap;
+    ring(heap, 1, 460.f, 690.f, {0, 8, 16, 24, 30});  // all on one side
+    for (const auto& p : heap.Pits(anywhere)) assert(Distance(p, {460.f, 690.f}) > 1.f);
+    assert(Decor{}.Pits(anywhere).empty() && Decor{}.Supplies().empty());
+
+    // Guesses give way to the real thing, stay gone once it is opened, and survive a trip out and back.
+    DecorFinds f;
+    assert(f.Enter("Prison|1", 1) && !f.Enter("Prison|1", 1));
+    f.Now().decor.Add(1, supplies, 1344.f, 799.f);
+    f.Now().decor.Add(2, supplies, 300.f, 300.f);
+    f.Now().decor.Add(3, supplies, 310.f, 300.f);  // the same chest's
+    f.Work(anywhere);
+    assert(f.ExpectedChests().size() == 2 && f.ExpectedPits().empty());
+    f.Now().chests.See(1337.f, 789.f, false);
+    assert(f.ExpectedChests().size() == 1);  // in the list: its own marker shows it
+    f.Now().chests.BeginLook();
+    assert(f.ExpectedChests().size() == 2 && f.ExpectedChests()[0].x == 1337.f);  // out of range again: where it stands
+    f.Now().chests.See(1337.f, 789.f, true);
+    f.Now().chests.BeginLook();
+    assert(f.ExpectedChests().size() == 1 && f.Now().chests.Done() == 1);
+    f.ObservePlayer(1337.f, 789.f);
+    f.ObservePlayer(302.f, 300.f);
+    assert(f.ExpectedChests().size() == 1);
+    f.ObservePlayer(302.f, 300.f);  // stood there, nothing
+    assert(f.ExpectedChests().empty() && f.Now().chests.RuledOut() == 1);
+    f.Enter("Hideout|2", 2);
+    assert(f.ExpectedChests().empty() && f.Now().decor.Size() == 0);
+    f.Enter("Prison|1", 3);
+    f.Work(anywhere);
+    assert(f.ExpectedChests().empty() && f.Now().decor.Size() == 3 && f.Now().chests.Done() == 1);
+
+    // The walk that finds the scenery: each piece once, with nothing but the scenery's own entities looked into.
+    FarScanFake::Memory mem;
+    FarScanFake::World world(mem);
+    auto area = FarScanArea();
+    const auto doodad = [&](const char* path, uint32_t id, const std::string& model, float x) {
+        FarScanFake::Entity e;
+        e.path = path;
+        e.id = id;
+        e.model = root + model;
+        e.x = x;
+        e.y = 2000.f;
+        area.push_back(e);
+    };
+    const uint32_t decorId = RadarFar::kDecorationId + 500;
+    doodad("Metadata/MiscellaneousObjects/Doodad", decorId, "Leagues/Conquerors/Supplies/Supplies_01.ao", 1000.f);
+    doodad("Metadata/MiscellaneousObjects/DoodadNoBlocking", 600, "Leagues/AbyssNew/Scatter/scatter01.ao", 1100.f);
+    doodad("Metadata/MiscellaneousObjects/Doodad", decorId + 1, "Woods/Trees/Tree01.ao", 1200.f);
+    doodad("Metadata/Effects/Effect", decorId + 2, "Leagues/AbyssNew/Scatter/scatter01.ao", 1300.f);
+    world.BuildMap(0x40000000, area);
+    const RadarFar::ReadFn read = [&](uintptr_t a, void* out, size_t n) { return mem.Read(a, out, n); };
+    RadarFar::FarEntityScanner scan;
+    scan.SetKinds({false, false, {}, true});
+    assert(scan.Begin(read, 0x40000000, {}) && scan.Step(read, {}));
+    assert(scan.Last().complete && scan.Results().empty() && scan.Last().doodads == 3 && scan.Last().models == 3);
+    assert(scan.Decor().size() == 2);
+    for (const auto& d : scan.Decor())
+        assert(d.id == decorId ? d.model.find("supplies_01") != d.model.npos && d.worldX == 1000.f : d.id == 600 && d.worldX == 1100.f);
+    const size_t firstReads = scan.Last().reads;
+    assert(scan.Begin(read, 0x40000000, {}) && scan.Step(read, {}));
+    assert(scan.Decor().empty() && scan.Last().doodads == 0 && scan.Last().reads < firstReads);  // nothing new
+
+    // Garbage in place of any one object: the walk still ends.
+    for (uint32_t seed = 1; seed <= 200; ++seed) {
+        FarScanFake::Memory junk = mem;
+        uint32_t r = seed;
+        const auto next = [&] { return (r = r * 1664525u + 1013904223u) >> 8; };
+        std::vector<uintptr_t> at;
+        for (const auto& [a, bytes] : junk.blocks) at.push_back(a);
+        for (int i = 0; i < 40; ++i) {
+            const uintptr_t a = at[next() % at.size()];
+            const size_t size = junk.blocks[a].size();
+            if (size >= 8) junk.Put<uint64_t>(a + (next() % (size / 8)) * 8, next() % 3 ? at[next() % at.size()] : next());
+        }
+        const RadarFar::ReadFn bad = [&](uintptr_t a, void* out, size_t n) { return junk.Read(a, out, n); };
+        RadarFar::FarEntityScanner s;
+        s.SetKinds({false, false, {}, true});
+        if (!s.Begin(bad, 0x40000000, {})) continue;
+        assert(s.Step(bad, {}) && !s.Active() && s.Decor().size() <= area.size());
+    }
+}
+
 static void TestExpeditionData() {
     using namespace RadarExpedition;
     assert(KindOf("Metadata/MiscellaneousObjects/Expedition/ExpeditionDetonator") == Kind::Detonator);
@@ -1593,7 +1730,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     cfg.PathGroundRange = 120;
     cfg.PathBeacons = false;
     cfg.WispRouteColor = ImVec4(0.25f, 0.5f, 0.75f, 1.f);
-    cfg.MapContentPanel = cfg.BreachPreview = false;
+    cfg.MapContentPanel = cfg.BreachPreview = cfg.SupplyPreview = cfg.AbyssPitPreview = false;
     cfg.MapContentLocked = true;
     cfg.PathToExits = true;
     cfg.ExitPathColor = ImVec4(1.f, 0.5f, 0.25f, 1.f);
@@ -1607,7 +1744,7 @@ static void TestPathSettingsSaved(const fs::path& pluginDir) {
     assert(back.PathLineWidth == 2.5f && back.PathArrowSpacing == 40 && back.PathArrowSpeed == 0);
     assert(back.PathGroundRange == 120 && !back.PathBeacons && back.WispRouteColor.z == 0.75f);
     assert(back.PathToExits && back.ExitPathColor.y == 0.5f);
-    assert(!back.MapContentPanel && !back.BreachPreview && back.MapContentLocked);
+    assert(!back.MapContentPanel && !back.BreachPreview && !back.SupplyPreview && !back.AbyssPitPreview && back.MapContentLocked);
     assert(!back.OwnColours && RadarConfig{}.OwnColours);
     assert(back.MiniMapMarkerScale == 0.7f && back.LargeMapMarkerScale == 1.8f);
     assert(back.CampaignRewardColor.z == 0.3f && back.CampaignMainColor.x == RadarConfig{}.CampaignMainColor.x);
@@ -4529,6 +4666,7 @@ int main() {
     TestPathDismissals();
     TestBreachTiles();
     TestMapContent();
+    TestMapDecor();
     TestFarChestKeeping();
     TestExpeditionData();
     TestExpeditionMemory();

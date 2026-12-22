@@ -7,6 +7,7 @@
 
 #include "data/BreachTiles.h"
 #include "data/ExpeditionMemory.h"
+#include "data/MapDecor.h"
 #include "data/PathMatcher.h"
 #include "data/QuestLog.h"
 #include "data/RadarTypes.h"
@@ -75,10 +76,6 @@ inline StatPairs ReadAreaStats(const RadarQuest::ReadFn& read, uintptr_t areaIns
     for (size_t i = 0; i + 1 < raw.size(); i += 2) out.emplace_back(raw[i], raw[i + 1]);
     return out;
 }
-
-struct Spot {
-    float x = 0.f, y = 0.f;  // grid cells
-};
 
 inline constexpr int kTileCells = 23;
 

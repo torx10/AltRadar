@@ -295,7 +295,7 @@ public:
         UpdateFarScan(snap);
         UpdateSpirits(snap);
         m_overlay.mapContent.Update(const_cast<PluginSDK::Context*>(ctx()), snap, m_overlay.cfg, m_overlay.memoryRead,
-                                    m_overlay.areaInstance);
+                                    m_overlay.areaInstance, m_overlay.walkable);
         m_overlay.Draw(const_cast<PluginSDK::Context*>(ctx()), snap);
         auto* context = const_cast<PluginSDK::Context*>(ctx());
         // A window closed from its gear menu turns its setting off: keep that.

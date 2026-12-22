@@ -108,6 +108,8 @@ struct RadarConfig {
     bool  MapContentPanel = true;      // window: the encounters this map has (data/MapContent.h)
     bool  MapContentLocked = false;
     bool  BreachPreview = true;        // where a Breach should be, before it comes into range
+    bool  SupplyPreview = true;        // the same for the Conquerors' supply chests and Abyss pits, told by
+    bool  AbyssPitPreview = true;      // the scenery around them (data/MapDecor.h)
     ImVec4 WispRouteColor{64.f / 255.f, 224.f / 255.f, 208.f / 255.f, 1.f};
     ImVec4 ExitPathColor{90.f / 255.f, 200.f / 255.f, 255.f / 255.f, 1.f};
     bool  QuestLogDebug = false;       // DEBUG: read the quest flags from game memory (data/QuestLog.h)
@@ -298,6 +300,8 @@ struct RadarConfig {
         MapContentPanel = j.value("MapContentPanel", MapContentPanel);
         MapContentLocked = j.value("MapContentLocked", MapContentLocked);
         BreachPreview = j.value("BreachPreview", BreachPreview);
+        SupplyPreview = j.value("SupplyPreview", SupplyPreview);
+        AbyssPitPreview = j.value("AbyssPitPreview", AbyssPitPreview);
         QuestLogDebug = j.value("QuestLogDebug", QuestLogDebug);
         CampaignEnabled = j.value("CampaignEnabled", CampaignEnabled);
         // "CampaignChapters" held Acts 1-4 and the Interludes: Acts 5 and 6 start shown.
@@ -506,6 +510,8 @@ struct RadarConfig {
         j["MapContentPanel"] = MapContentPanel;
         j["MapContentLocked"] = MapContentLocked;
         j["BreachPreview"] = BreachPreview;
+        j["SupplyPreview"] = SupplyPreview;
+        j["AbyssPitPreview"] = AbyssPitPreview;
         j["QuestLogDebug"] = QuestLogDebug;
         j["CampaignEnabled"] = CampaignEnabled;
         j["CampaignActs"] = CampaignChapters;

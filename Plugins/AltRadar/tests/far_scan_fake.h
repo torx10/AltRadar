@@ -49,6 +49,7 @@ struct Entity {
     int rarity = -1;     // ObjectMagicProperties, when >= 0
     int opened = -1;     // Chest, when >= 0
     std::string icon;    // MinimapIcon Id, when set
+    std::string model;   // Animated's model file, when set
 };
 
 class World {
@@ -94,7 +95,7 @@ private:
     uintptr_t Node(uintptr_t, const Entity& e) {
         const uintptr_t node = mem.Alloc(0x30);
         mem.Put<uint32_t>(node + 0x20, e.id);
-        if (e.id >= RadarFar::kDecorationId) return node;  // never read past the node
+        if (e.id >= RadarFar::kDecorationId && e.model.empty()) return node;  // never read past the node
         mem.Put<uint64_t>(node + 0x28, MakeEntity(e));
         return node;
     }
@@ -112,7 +113,7 @@ private:
         if (e.opened >= 0) comps.push_back("Chest");
         if (e.rarity >= 0) comps.push_back("ObjectMagicProperties");
         if (!e.icon.empty()) comps.push_back("MinimapIcon");
-        if (RadarFar::IsWispDeposit(e.path)) comps.push_back("Animated");
+        if (RadarFar::IsWispDeposit(e.path) || !e.model.empty()) comps.push_back("Animated");
         std::string key;
         for (const auto& c : comps) key += c + ",";
         uintptr_t& lookup = lookups[key];  // one lookup per archetype, as in the game
@@ -135,7 +136,7 @@ private:
         mem.Put<uint64_t>(details + 0x28, lookup);
         const uintptr_t list = mem.Alloc(comps.size() * 8);
         for (size_t i = 0; i < comps.size(); ++i) {
-            const uintptr_t c = mem.Alloc(0x200);
+            const uintptr_t c = mem.Alloc(0x500);
             mem.Put<uint64_t>(list + i * 8, c);
             if (comps[i] == "Render") {
                 mem.Put<float>(c + 0x138, e.x);
@@ -150,6 +151,19 @@ private:
                 for (size_t k = 0; k < e.icon.size(); ++k) mem.Put<uint16_t>(id + k * 2, static_cast<uint16_t>(e.icon[k]));
                 mem.Put<uint64_t>(row, id);
                 mem.Put<uint64_t>(c + 0x20, row);
+            } else if (comps[i] == "Animated" && !e.model.empty()) {
+                uintptr_t& record = records[e.model];  // one file record per model, as in the game
+                if (!record) {
+                    record = mem.Alloc(0x40);
+                    const uintptr_t name = mem.Alloc(e.model.size() * 2 + 2);
+                    for (size_t k = 0; k < e.model.size(); ++k) mem.Put<uint16_t>(name + k * 2, static_cast<uint16_t>(e.model[k]));
+                    mem.Put<uint64_t>(record + 0x08, name);
+                    mem.Put<uint64_t>(record + 0x18, e.model.size());
+                    mem.Put<uint64_t>(record + 0x20, e.model.size() | 7);
+                }
+                const uintptr_t object = mem.Alloc(0x40);
+                mem.Put<uint64_t>(object + 0x18, record);
+                mem.Put<uint64_t>(c + 0x440, object);
             }
         }
         const uintptr_t entity = mem.Alloc(0x20);
@@ -160,7 +174,7 @@ private:
     }
 
     Memory& mem;
-    std::map<std::string, uintptr_t> names, lookups;
+    std::map<std::string, uintptr_t> names, lookups, records;
 };
 
 } // namespace FarScanFake

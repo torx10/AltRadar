@@ -375,6 +375,14 @@ inline void DrawLeaguesTab(RadarData::RadarConfig& cfg, RadarData::IconTables& i
                   "A faded Breach marker before the Breach comes into range, worked out from the map's terrain.\n"
                   "\"Breach?\" marks each possible place when there are a few. It looks like the Breach rule on the\n"
                   "Markers tab; tick Path there to be led to it.");
+            Check("Show supply chests from afar", "supplyPreview", &cfg.SupplyPreview,
+                  "A faded marker where one of the Conquerors' supply chests should be, told by the props around it,\n"
+                  "within about 20 cells. It goes when you open the chest, or when you get there and find none.\n"
+                  "It looks like the Conquerors supplies rule on the Markers tab; tick Path there to be led to one.");
+            Check("Show Abyss pits from afar", "abyssPitPreview", &cfg.AbyssPitPreview,
+                  "A faded marker where an Abyss pit seems to be, guessed from the rubble scattered around it, so some\n"
+                  "will be wrong. A pit you have seen stays marked until it is closed. It looks like the Abyss rule on\n"
+                  "the Markers tab; tick Path there to be led to the nearest.");
         });
         Card("##mRuneshape", ICON_FA_GEM, "Expedition and Runeshape",
              "Rune weights come from POE2Fixer (Radar > RuneShape); a plugin cannot change them.", [&] {
