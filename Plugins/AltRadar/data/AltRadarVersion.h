@@ -8,7 +8,7 @@
 
 namespace AltRadar {
 
-inline constexpr const char* kVersion = "1.0.2";
-inline constexpr const char* kVersionLabel = "AltRadar v1.0.2";
+inline constexpr const char* kVersion = "1.0.3";
+inline constexpr const char* kVersionLabel = "AltRadar v1.0.3";
 
 } // namespace AltRadar
