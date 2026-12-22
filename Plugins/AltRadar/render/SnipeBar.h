@@ -454,27 +454,28 @@ private:
         if (m_tracker.Channelling()) {
             if (!m_gwChannel) {
                 m_gwChannel = true;
-                m_gwSawHelper = m_gwSawZero = false;
+                m_gwSawHelper = m_gwSawZero = m_gwSawOpen = false;
             }
             if (!gameWindow.Learned() && nowMs - m_gwTriedMs >= 100.0) {
                 m_gwTriedMs = nowMs;
                 gameWindow.Learn(read, actor);
             }
             const auto h = gameWindow.Read(read, actor);
-            gameWindowState = h.valid ? h.state : -1;
+            gameWindowState = h.valid && gameWindow.Trusted() ? h.state : -1;
             // The last channel's helper may still be there for a frame: a new one, or one seen charging.
             if (h.valid && (h.helper != m_gwLastHelper || m_gwSawZero)) {
                 m_gwSawHelper = true;
                 m_gwSawZero = m_gwSawZero || h.state == RadarSnipe::kCharging;
                 m_gwHelper = h.helper;
-                m_tracker.GameState(nowMs, h.state, cfg.SnipeBarOffsetMs);
+                m_gwSawOpen = m_gwSawOpen || (m_gwSawZero && h.state == RadarSnipe::kWindowOpen);
+                if (gameWindow.Trusted()) m_tracker.GameState(nowMs, h.state, cfg.SnipeBarOffsetMs);
             }
         } else if (m_gwChannel) {
             m_gwChannel = false;
             m_gwLastHelper = m_gwHelper;
             gameWindowState = -1;
             const bool opened = release && release->openMs >= 0.f;
-            gameWindow.ChannelEnded(m_gwSawHelper, opened);
+            gameWindow.ChannelEnded(m_gwSawHelper, gameWindow.Trusted() ? opened : m_gwSawOpen);
             if (opened) {
                 calibrator.AddOpening(release->openMs - release->attackMs,
                                       release->closeMs > release->openMs ? release->closeMs - release->openMs : 0.f);
@@ -613,6 +614,7 @@ private:
     bool m_memWasChannelling = false;
     bool m_gwChannel = false;           // a channel the game window watch is following
     bool m_gwSawHelper = false, m_gwSawZero = false;
+    bool m_gwSawOpen = false;
     uint64_t m_gwHelper = 0, m_gwLastHelper = 0;
     double m_gwTriedMs = -1e9;
     Clock::time_point m_skillsAt{};

@@ -116,7 +116,7 @@ inline void DrawSnipeTiming(RadarData::RadarConfig& cfg, RadarRender::SnipeBar& 
         const auto& gw = bar.gameWindow;
         if (!gw.Learned()) ImGui::TextDisabled("looking: channel Snipe once");
         else ImGui::TextDisabled("found (Actor +0x%llx), %d channels%s%s", static_cast<unsigned long long>(gw.Offset()), gw.Shots(),
-                                 gw.Confirmed() ? "" : ", no window seen yet",
+                                 !gw.Trusted() ? ", moved by a patch: being proven" : gw.Confirmed() ? "" : ", no window seen yet",
                                  bar.gameWindowState >= 0 ? (bar.gameWindowState == 0 ? ": charging" : bar.gameWindowState == 3 ? ": closed" : ": open")
                                                           : "");
         if (bar.calibrator.Openings() > 0) {

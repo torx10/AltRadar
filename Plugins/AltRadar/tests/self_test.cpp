@@ -1219,6 +1219,40 @@ static void TestSnipeGameWindow() {
     assert(watch.Learn(read, kActor));
     for (int i = 0; i < 3; ++i) watch.ChannelEnded(true, false);
     assert(!watch.Learned());
+    // A patch moved the part list and the state: after three blank channels both are looked for close by,
+    // and used once two channels went from charging to open.
+    {
+        put64(kAction, kActionPartsOffset, 0);
+        put64(kAction, kActionPartsOffset + 8, 0);
+        put64(kAction, kActionPartsOffset + 0x18, kParts);
+        put64(kAction, kActionPartsOffset + 0x20, kParts + 32);
+        setState(99);
+        const int32_t zero = kCharging;
+        put(kHelper, kHelperStateOffset + 8, &zero, 4);
+        GameWindowWatch moved;
+        for (int i = 0; i < 3; ++i) {
+            for (int n = 0; n < 20; ++n) assert(!moved.Learn(read, kActor));
+            moved.ChannelEnded(false, false);
+        }
+        bool found = false;
+        for (int n = 0; n < 20 && !found; ++n) found = moved.Learn(read, kActor);
+        assert(found && moved.Moved() && !moved.Trusted());
+        assert(moved.Layout().parts == kActionPartsOffset + 0x18 && moved.Layout().state == kHelperStateOffset + 8);
+        assert(moved.Read(read, kActor).state == kCharging);
+        moved.ChannelEnded(true, true);
+        assert(!moved.Trusted());
+        moved.ChannelEnded(true, true);
+        assert(moved.Trusted());
+        // One that never opens is dropped, and the next place is tried.
+        GameWindowWatch wrong;
+        for (int i = 0; i < 3; ++i) wrong.ChannelEnded(false, false);
+        while (!wrong.Learn(read, kActor)) {}
+        for (int i = 0; i < 3; ++i) wrong.ChannelEnded(true, false);
+        assert(!wrong.Learned() && !wrong.Moved());
+        put64(kAction, kActionPartsOffset, kParts);
+        put64(kAction, kActionPartsOffset + 8, kParts + 32);
+        setState(kCharging);
+    }
     // No helper anywhere: nothing learnt.
     put64(kActor, 0x1a8, 0);
     assert(!watch.Learn(read, kActor) && !watch.Learn(read, 0) && !watch.Learn(nullptr, kActor));

@@ -151,7 +151,8 @@ Off by default: a guide through Acts 1–6 with the next step in a small window,
 - The window follows your attack speed. It is read from the game when the game has worked it out, otherwise measured from
   Snipe's end animation after each shot, so it follows a change one shot late.
 - **Read the window from the game** (on by default) uses the game's own Perfect Timing state, so the window starts and ends
-  exactly with the game's. It is found on your first channel of each session (state layout from the PerfectRelease plugin).
+  exactly with the game's. It is found on your first channel of each session (state layout from the PerfectRelease plugin). If a
+  patch moves it, it is looked for close by and used again once two shots have proven it.
 - After each release the game's end animation says whether it was perfect, which keeps the window in place.
 - **Find the attack speed in memory** (Timing) makes the bar follow a change at once: tick it and fire about six Snipes,
   standing still, at two or more attack speeds. Candidates are listed in `logs/snipe_memory.txt`.

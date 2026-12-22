@@ -639,6 +639,11 @@ inline std::string BuildDiagnosticReport(RadarRender::RadarOverlay& overlay, Plu
     out += "\n[memory offsets]\n";
     for (const auto& row : OffsetRepairSummary(overlay.offsetRepair, cfg.OffsetRepair)) add("%s", row.c_str());
 
+    const auto& gw = overlay.snipe.gameWindow;
+    add("Snipe window: on %s, %s (Actor +0x%X, parts +0x%X, state +0x%X)", yes(cfg.SnipeBarGameWindow),
+        !gw.Learned() ? "not looked for or not found yet" : !gw.Trusted() ? "MOVED, being proven" : gw.Moved() ? "MOVED, found again" : "ok",
+        gw.Learned() ? static_cast<unsigned>(gw.Offset()) : 0u, gw.Layout().parts, gw.Layout().state);
+
     out += "\n[far entities]\n";
     for (const auto& row : FarScanSummary(overlay.farScan)) add("%s", row.c_str());
 
