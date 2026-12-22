@@ -17,7 +17,7 @@ namespace RadarData {
 
 class DisplayRulesStore {
 public:
-    static constexpr int kSchemaVersion = 20;
+    static constexpr int kSchemaVersion = 21;
 
     // Changes to the stock rules, applied once to a file older than `version`. After that the file
     // carries the new version, so a rule the user deletes or edits afterwards stays that way.
@@ -168,6 +168,9 @@ public:
         {20, {}, {}, {}, {}, {}, {},
             {"stock.danger_slow", "stock.danger_drain", "stock.danger_immune", "stock.danger_hazard",
              "stock.expedition_bond", "stock.amanamu_rare"}},
+        // PoE2 1.0.0.5.3 Mods: Magma Barrier and Shrouded, which rares can roll, and the Abyss versions of
+        // the affixes these rules name (same ModType, other Ids).
+        {21, {}, {"stock.danger_drain", "stock.danger_immune", "stock.danger_hazard"}, {}},
     };
 
     static void CopyMatchConditions(const DisplayRule& from, DisplayRule& to) {

@@ -5,6 +5,7 @@
 // (a few hundred points at most, so DrawUI only ever pays for drawing).
 
 #include "MapProjection.h"
+#include "data/ExpeditionMemory.h"
 #include "data/PathArrows.h"
 #include "data/PathDismissals.h"
 #include "data/PathService.h"
@@ -94,6 +95,8 @@ public:
                 std::vector<PathTargetSpec> wanted, int hideWithin) {
         targets = std::move(wanted);
         if (targets.empty() || !EnsureGrid(grid, snap)) return;
+        dismissals.Enter(RadarExpedition::AreaKey(snap.CurrentAreaName, snap.CurrentAreaHash), gridId != dismissalsGrid);
+        dismissalsGrid = gridId;
         for (const auto& t : targets)
             dismissals.Observe(t.key, t.gridX, t.gridY,
                                RadarPath::WithinCells(snap.Player.GridPositionX, snap.Player.GridPositionY, t.gridX,
@@ -432,7 +435,6 @@ private:
             service->SetGrid(std::vector<uint8_t>(grid.Data(), grid.Data() + grid.SizeBytes()), grid.Width(),
                              grid.Height(), ++gridId);
             gate.Reset();
-            dismissals.Reset();  // a new area
         }
         return true;
     }
@@ -449,6 +451,7 @@ private:
     int gridWidth = 0, gridHeight = 0;
     std::vector<PathTargetSpec> targets;
     RadarPath::PathDismissals dismissals;
+    uint64_t dismissalsGrid = 0;  // the grid the dismissals were last entered with
 
     bool routeWanted = false;
     std::chrono::steady_clock::time_point routeSentAt{};

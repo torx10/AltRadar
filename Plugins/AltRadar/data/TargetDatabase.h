@@ -174,12 +174,14 @@ public:
     // list changes (the self-test checks the current one is here).
     // The 2026-12-13 list takes landmarks and names from GameHelper2's
     // Plugins/Radar/important_tgt_files.txt (Gordin/GameHelper2 ce40c41): no licence (THIRD_PARTY.md).
+    // The 2026-12-22 list adds two more from it (9e922bb).
     static constexpr uint64_t kShippedActsHashes[] = {
         0x3f31ce6da066e712ull,  // to 2026-12-12: Acts 1-4, Interludes, endgame
         0x8a39c09ee0685127ull,  // 2026-12-12: Acts 5 and 6
         0x8a87a7ae04601629ull,  // 2026-12-13: GameHelper2's landmarks merged in
         0x2d7b6cb8c7269fadull,  // 2026-12-13: and its entity: / minimap: landmarks
         0xab17f95316a9ba1bull,  // 2026-12-14: Mud Burrow's "To the Devourer" corridor tile is the Devourer
+        0xea4e4d8d3e8e8316ull,  // 2026-12-22: the Artificer's Orb pillar and The Fair Marylene
     };
 
     static uint64_t ActsTextHash(std::string_view text) {

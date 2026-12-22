@@ -98,7 +98,8 @@ Seven tabs, grouped by what you are doing:
   stops drawing it (a closed Breach); finished ones stay finished after a trip to your hideout.
   Monsters that burrow are drawn before they come out; **Hide when underground** on a rule leaves
   that rule's monsters out while they are hidden. Rules can also match an entity's model (`Model`), which is how the Vaal, Ezomyte, Ventor's
-  and Etched Beetle strongboxes are told apart. Rares with dangerous affixes (PoE2 0.5.5 data) are
+  and Etched Beetle strongboxes are told apart. Rares with dangerous affixes (PoE2 1.0 data; Magma
+  Barrier, Shrouded and the Abyss versions included) are
   marked and labelled Slow, Drain, Immune or Hazard; Amanamu's monsters (labelled In Void while
   they cannot be hurt there: pull them out), Expedition rares with the Bond rune (may pass a
   modifier to another rare when they die) and the Abyss spirit (free, or possessing a monster) have
@@ -126,7 +127,8 @@ Seven tabs, grouped by what you are doing:
   best Runeshape and through the wisp deposits (both set on Leagues) and to the campaign step, with animated arrows. **Look** sets the colour (the target's, one per path, or one
   for all), the line (solid, dashed or dotted), its width and opacity, a dark edge, and the arrows'
   shape (arrowhead, chevron or dot), size, spacing and speed. With the large map closed the paths are also drawn on the ground, with a light pillar on
-  each target in view; a path is hidden once you are within a set distance of its target, and
+  each target in view; a path is hidden once you are within a set distance of its target
+  (and stays hidden after a trip to town or the hideout: the last 8 areas are remembered), and
   ground paths hide under the waypoint map. **Paths to every exit** adds a path to each exit the
   radar can see, labelled with where it leads ("To: The Grelwood"; "Exit" when that is not a
   campaign area), the label drawn over the landmark names. A status list shows each target, its distance, and whether a path was found.

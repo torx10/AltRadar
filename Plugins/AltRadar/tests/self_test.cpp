@@ -292,6 +292,26 @@ static void TestPathDismissals() {
     assert(d.Hidden(2, 50.f, 50.f));
     d.Reset();
     assert(!d.Hidden(1, 100.f, 100.f) && !d.Hidden(2, 50.f, 50.f));
+    // Kept across a trip to the hideout, whatever grid the area comes back with, not carried into it or
+    // into another map of the same name.
+    d.Enter("Bluff|1", true);
+    d.Observe(1, 100.f, 100.f, true);
+    d.Toggle(2, 50.f, 50.f);
+    d.Enter("Bluff|1", true);  // the same area under a new grid
+    assert(d.Hidden(1, 100.f, 100.f));
+    d.Enter("Hideout|9", true);
+    assert(!d.Hidden(1, 100.f, 100.f) && !d.Hidden(2, 50.f, 50.f));
+    d.Enter("Bluff|1", true);
+    assert(d.Hidden(1, 100.f, 100.f) && d.Hidden(2, 50.f, 50.f));
+    d.Enter("Bluff|2", true);
+    assert(!d.Hidden(1, 100.f, 100.f));
+    // No area hash from the host: kept while the grid stays, gone with it.
+    d.Enter("", true);
+    d.Observe(1, 100.f, 100.f, true);
+    d.Enter("", false);
+    assert(d.Hidden(1, 100.f, 100.f));
+    d.Enter("", true);
+    assert(!d.Hidden(1, 100.f, 100.f));
 }
 
 static void TestExpeditionData() {
@@ -1942,6 +1962,25 @@ static void TestDisplayRulesUpgrade(const fs::path& pluginDir) {
     const auto& vaal = fromV18[IndexOf(fromV18, "stock.vaal_strongbox")];
     assert(!vaal.showLabel && vaal.label == "Ixchel's Torment" && fromV18[IndexOf(fromV18, "stock.ritual")].showLabel);
     assert(!fromV18[IndexOf(fromV18, "stock.danger_slow")].showLabel && fromV18[IndexOf(fromV18, "stock.amanamu_in_void")].showLabel);
+
+    // A schema-20 file gets the affixes added in 21, keeping the user's colour. Ids from the 1.0.0.5.3 Mods.
+    auto v20 = defaults;
+    for (const char* id : danger) v20[IndexOf(v20, id)].mods = {"MonsterOld"};
+    v20[IndexOf(v20, "stock.danger_hazard")].markerColor = {6, 6, 6, 255};
+    WriteRulesFile(pluginDir, v20, 20);
+    std::vector<DisplayRule> fromV20;
+    DisplayRulesStore::Load(pluginDir, fromV20);
+    auto names = [&](const char* ruleId, const char* modId) {
+        const auto& mods = fromV20[IndexOf(fromV20, ruleId)].mods;
+        return std::any_of(mods.begin(), mods.end(), [&](const std::string& t) { return MatchesRuleTerm(modId, t); });
+    };
+    for (const char* id : {"MonsterMagmaBarrier1", "MonsterShroudWalker2", "MonsterVolatileRocks1", "MonsterAbyssVolatileRocks1",
+                           "MonsterAbyssApparitionMirage1", "MonsterAbyssApparitionBeamcaster", "MonsterAbyssFactionRunes",
+                           "MonsterAbyssGeyserWalls1", "MonsterAbyssShadeWalker1", "MonsterAbyssSoulcano1"})
+        assert(names("stock.danger_hazard", id));
+    assert(names("stock.danger_drain", "MonsterAbyssSiphonAura1") && names("stock.danger_immune", "MonsterAbyssImmuneAura1"));
+    assert(!names("stock.danger_hazard", "MonsterAbyssLightlessFaction1"));  // Amanamu's own rule
+    assert(fromV20[IndexOf(fromV20, "stock.danger_hazard")].markerColor.r == 6);
     DisplayRule hidden;
     hidden.showLabel = false;
     assert(!IconTables::ParseDisplayRule(IconTables::WriteDisplayRule(hidden)).showLabel);
@@ -2098,6 +2137,7 @@ static void TestBuiltInAreasFillGaps(const fs::path& pluginDir) {
     assert(has(names("G1_1"), "Mine") && !has(names("G1_1"), "Encampment"));
     assert(has(names("G5_1"), "The Hideaway") && has(names("G5_1"), "Odyg, the Watch Sergeant"));
     assert(has(names("G6_6_2"), "The Beast (Phase 2)"));
+    assert(has(names("G5_1"), "The Fair Marylene") && has(names("G2_8"), "Artificer's Orb pillar"));
 }
 
 // An acts.json a release wrote is replaced by the current list; one edited by hand is kept. The

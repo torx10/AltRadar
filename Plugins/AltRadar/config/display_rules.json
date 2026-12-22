@@ -2739,7 +2739,8 @@
             "Mods": [
                 "MonsterPreventRecoveryAura",
                 "MonsterManaSiphonAura",
-                "MonsterFlaskRemovalAura"
+                "MonsterFlaskRemovalAura",
+                "MonsterAbyssSiphonAura"
             ],
             "ShowLabel": false
         },
@@ -2775,7 +2776,8 @@
             ],
             "Mods": [
                 "MonsterProximalTangibility",
-                "MonsterImmuneAura"
+                "MonsterImmuneAura",
+                "MonsterAbyssImmuneAura"
             ],
             "ShowLabel": false
         },
@@ -2819,7 +2821,15 @@
                 "MonsterFlamewaller",
                 "MonsterFlameBeacons",
                 "MonsterFrostBeacons",
-                "MonsterLightningBeacons"
+                "MonsterLightningBeacons",
+                "MonsterMagmaBarrier",
+                "MonsterShroudWalker",
+                "MonsterAbyssVolatileRocks",
+                "MonsterAbyssApparition",
+                "MonsterAbyssFactionRunes",
+                "MonsterAbyssGeyserWalls",
+                "MonsterAbyssShadeWalker",
+                "MonsterAbyssSoulcano"
             ],
             "ShowLabel": false
         },
@@ -3425,5 +3435,5 @@
             "UseRuneshapeColor": false
         }
     ],
-    "SchemaVersion": 20
+    "SchemaVersion": 21
 }

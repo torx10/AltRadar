@@ -1645,6 +1645,20 @@
             "DrawPath": true,
             "DrawPathColor": "0, 255, 0",
             "AlwaysDrawPath": false
+        },
+        {
+            "Name": "Artificer's Orb pillar",
+            "Path": "Metadata/Terrain/Desert/Pillars/Base/Pillar_landmark_01.tdtx:4-y:4",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
         }
     ],
     "G2_9_1": [
@@ -3495,6 +3509,20 @@
         {
             "Name": "Rare cannoneer",
             "Path": "Metadata/Terrain/Oriath/Slums/HarbourFeatures/Warehouse_Landmark_01.tdtx:4-y:4",
+            "Icon": false,
+            "IconName": "",
+            "IconSize": 30.0,
+            "Enabled": true,
+            "NameColor": "253, 224, 71",
+            "BGColor": "0, 0, 0",
+            "ExpectedCount": 1,
+            "DrawPath": true,
+            "DrawPathColor": "253, 224, 71",
+            "AlwaysDrawPath": false
+        },
+        {
+            "Name": "The Fair Marylene",
+            "Path": "Metadata/Terrain/Oriath/Harbour/Features/Pier_Feature_Boat_01_metatile.tdtx:6-y:6",
             "Icon": false,
             "IconName": "",
             "IconSize": 30.0,
