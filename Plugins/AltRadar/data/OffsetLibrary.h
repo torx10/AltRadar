@@ -7,7 +7,8 @@
 // Rows the offset finder checks in game name its target (data/OffsetFinder.h), so the Diagnostics
 // table can show what was found next to them.
 //
-// shortcut: copied by hand from both projects' 12 Dec 2026 commits; refresh after a game patch
+// shortcut: copied by hand from both projects' 12 Dec 2026 commits, GameHelper2's brought up to its
+// 1.0.1 commit (179a0a0, 24 Dec 2026: only the area level moved here); refresh after a game patch
 // (or generate from GameHelper2's FieldOffset attributes) once both sources have re-anchored.
 
 #include <algorithm>
@@ -66,7 +67,7 @@ inline constexpr Field kFields[] = {
     {"Camera", "Position", "vec3", "0xF0", nullptr, nullptr, nullptr},
     {"Camera", "Far plane", "f32", "0x1C4", nullptr, nullptr, nullptr},
 
-    {"AreaInstance", "Area level", "u8", "0xCC", "0xCC", "area.level", nullptr},
+    {"AreaInstance", "Area level", "u8", "0xD0", "0xCC", "area.level", "0xCC before 1.0.1"},
     {"AreaInstance", "Area info", "pointer", nullptr, "0xA8", nullptr, "-> 0x0 the area code, then its name (UTF-16)"},
     {"AreaInstance", "Content tags", "vector", "0x110", nullptr, nullptr, nullptr},
     {"AreaInstance", "Area hash", "u32", "0x12C", "0x114", "area.hash", "imkk000's may predate 1.0"},

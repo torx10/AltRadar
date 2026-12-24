@@ -123,7 +123,7 @@ inline constexpr Target kTargets[] = {
     {"npc.owner", "Owner entity", "Npc component", Kind::Ptr, 0x100, kNone, kNone},
     {"diesAfterTime.owner", "Owner entity", "DiesAfterTime component", Kind::Ptr, 0x100, kNone, kNone},
     {"component.owner", "Owner entity", "Any component (the shared header)", Kind::Ptr, 0x100, 0x08, kNone},
-    {"area.level", "Area level", "AreaInstance", Kind::U8, 0x1000, 0xCC, 0xCC},
+    {"area.level", "Area level", "AreaInstance", Kind::U8, 0x1000, 0xD0, 0xCC},
     {"area.hash", "Area hash", "AreaInstance", Kind::U32, 0x1000, 0x12C, 0x114},
     {"area.player", "Local player", "AreaInstance", Kind::Ptr, 0x1000, 0x5E8, 0x5E8},
 };

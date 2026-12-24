@@ -10,8 +10,8 @@
 // perfect_timing_window_ms_+% (quality, supports). Game data: PoE2 1.0.0.3.3 GrantedEffects and
 // GrantedEffectStatSets.
 //
-// The player's animations (Animation.dat, 1.0.0.3.3) tell the bar the rest: SnipeChannel (row 69, the
-// one SnipePlayer names) while charging, then SnipeChannelEndPerfect (550) after a perfect release or
+// The player's animations (Animation.dat, 1.0.1.1.2; rows move with a patch) tell the bar the rest: SnipeChannel (row 69, the
+// one SnipePlayer names) while charging, then SnipeChannelEndPerfect (551) after a perfect release or
 // SnipeChannelEnd (70) after any other. So the channel is seen by its animation, each release gets
 // the game's own verdict, and the verdicts place the window (WindowCalibrator).
 
@@ -27,7 +27,7 @@ namespace RadarSnipe {
 
 inline constexpr int kSnipeChannel = 69;           // Animation.dat SnipeChannel, SnipePlayer's animation
 inline constexpr int kSnipeChannelEnd = 70;        // SnipeChannelEnd: released outside the window
-inline constexpr int kSnipeChannelEndPerfect = 550;  // SnipeChannelEndPerfect: a perfect release
+inline constexpr int kSnipeChannelEndPerfect = 551;  // SnipeChannelEndPerfect: a perfect release
 inline constexpr float kBaseWindowMs = 300.f;      // perfect_strike_timing_window_base_ms
 inline constexpr float kMinimumChannelMs = 300.f;  // base_minimum_channel_time_ms
 inline constexpr float kBlipMs = 80.f;             // shorter "channels" are a misread frame, not a shot

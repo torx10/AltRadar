@@ -1132,7 +1132,7 @@ static void TestSnipeTiming() {
     // The channel and the game's verdict, by Animation.dat row or name.
     assert(IsSnipeChannel(69, "") && IsSnipeChannel(3, "snipechannel") && IsSnipeChannel(12, "", 12));
     assert(!IsSnipeChannel(70, "SnipeChannelEnd") && !IsSnipeChannel(499, "SnipersMark") && !IsSnipeChannel(0, "", 0));
-    assert(Verdict(550, "") == 1 && Verdict(3, "SnipeChannelEndPerfect") == 1 && Verdict(70, "") == 0);
+    assert(Verdict(551, "") == 1 && Verdict(550, "") == -1 && Verdict(3, "SnipeChannelEndPerfect") == 1 && Verdict(70, "") == 0);
     assert(Verdict(3, "SnipeChannelEnd") == 0 && Verdict(0, "Idle") == -1);
 
     // A release judged by the game: the verdict replaces the bar's guess.
@@ -2893,7 +2893,7 @@ static void TestAzmeriSpirits() {
 
     // Stats: keys are Stats.dat row + 1 (the SDK's own examples: 690 attacks per second, 694 casts).
     assert(StatKeyOf("hundred_times_attacks_per_second") == 690 && StatKeyOf("hundred_times_casts_per_second") == 694);
-    assert(StatKeyOf("Azmeri_Spirit_Boost") == 25764 && StatKeyOf("level") == 1);
+    assert(StatKeyOf("Azmeri_Spirit_Boost") == 25768 && StatKeyOf("level") == 1);
     assert(StatKeyOf("not_a_stat_at_all") == 0 && StatKeyOf("") == 0);
     const std::vector<std::pair<int, int>> stats = {{1, 70}, {25764, 30}, {25764, 5}};
     assert(StatValue(stats, 25764) == 35 && StatValue(stats, 2) == 0 && StatValue(stats, 0) == 0);

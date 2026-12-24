@@ -3362,7 +3362,7 @@
         },
         {
             "Name": "Ichor of Isolation",
-            "Path": "Metadata/Terrain/Islands/Tiles/Prison/Features/LowerPrison/VampireCavern_01.tdtx:4-y:6",
+            "Path": "Metadata/Terrain/Islands/Tiles/Prison/Features/LowerPrison/VampireCavernEntrance_01.tdtx:3-y:7",
             "Icon": false,
             "IconName": "",
             "IconSize": 30.0,
@@ -5000,7 +5000,7 @@
         },
         {
             "Name": "Asala's Ambition",
-            "Path": "Metadata/Terrain/Nightmare/KethFort/Features/ArenaShape_01.tdtx:11-y:5",
+            "Path": "Metadata/Terrain/Nightmare/KethFort/Features/Underground_Feature_Entrance_01.tdtx:3-y:4",
             "Icon": false,
             "IconName": "",
             "IconSize": 30.0,
@@ -5014,7 +5014,7 @@
         },
         {
             "Name": "Court of Sacred Waters (Choice of Unique)",
-            "Path": "Metadata/Terrain/Nightmare/KethFort/Features/Underwater_Feature.tdtx:10-y:16",
+            "Path": "Metadata/Terrain/Nightmare/KethFort/Features/Waterfall_Entrance_01.tdtx:1-y:1",
             "Icon": false,
             "IconName": "",
             "IconSize": 30.0,
