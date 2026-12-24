@@ -3,7 +3,7 @@
 Everything Alt Radar does, tab by tab. For a short overview and how to install it, see the
 [front page](../../.github/README.md).
 
-Current version: **AltRadar v1.0.9**. CI raises it with every update.
+Current version: **AltRadar v1.1.0**. CI raises it with every update.
 After 1.0: patch versions for fixes, minor for features, major when old settings no longer carry over.
 
 - [Map](#map) · [Markers](#markers) · [Landmarks](#landmarks) · [Paths](#paths) · [Leagues](#leagues) ·
