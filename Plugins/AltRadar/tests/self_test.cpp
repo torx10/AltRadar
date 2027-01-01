@@ -319,6 +319,37 @@ static void TestPathDismissals() {
     assert(!d.Hidden(1, 100.f, 100.f));
 }
 
+// square:N:Tile, the boss arena of Creek and Vaal City: the only NxN block of one tile, standing alone.
+static void TestLoneSquare() {
+    using namespace RadarData;
+    const auto pat = CompilePattern("square:6:Metadata/Terrain/forced_blank.tdtx");
+    assert(pat.square == 6 && !pat.entityOnly && !pat.hasWildcard);
+    assert(MatchPattern(pat, CompileCandidate("Metadata/Terrain/forced_blank.tdtx:0-y:0")));
+    assert(!MatchPattern(pat, CompileCandidate("Metadata/Terrain/forced_blank_nodlp.tdtx:0-y:0")));
+    assert(!MatchPattern(pat, CompileCandidate("Metadata/Terrain/Woods/forced_blank.tdtx:0-y:0")));
+    for (const char* wrong : {"square:6", "square::A.tdtx", "square:0:A.tdtx", "square:123:A.tdtx", "square:x:A.tdtx"})
+        assert(CompilePattern(wrong).square == 0 && !MatchPattern(CompilePattern(wrong), CompileCandidate("A.tdtx")));
+    using Points = std::vector<std::pair<float, float>>;
+    const auto block = [](Points& p, int cx, int cy, int w, int h) {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) p.emplace_back((cx + x) * 23.f + 5.f, (cy + y) * 23.f + 5.f);
+    };
+    Points map;
+    assert(!LoneSquare(map, 6));
+    block(map, 30, 30, 3, 3);  // a Breach
+    block(map, 50, 30, 7, 6);  // a larger patch
+    assert(!LoneSquare(map, 6));
+    block(map, 10, 20, 6, 6);
+    const auto mid = LoneSquare(map, 6);
+    assert(mid && mid->first == 13 * 23.f && mid->second == 23 * 23.f);
+    assert(!LoneSquare(map, 0));
+    Points side = map;
+    side.emplace_back(16 * 23.f, 22 * 23.f);  // one more tile along a side
+    assert(!LoneSquare(side, 6));
+    block(map, 70, 70, 6, 6);  // two: no telling which
+    assert(!LoneSquare(map, 6));
+}
+
 // A Breach stands on a lone 3x3 block of forced-blank tiles.
 static void TestBreachTiles() {
     using namespace RadarContent;
@@ -2737,16 +2768,24 @@ static void TestUneditedActsRefreshed(const fs::path& pluginDir) {
     assert(TargetDatabase::DecodeBase64(RadarData::EmbeddedTargets::kActsJsonBase64, builtIn));
     const uint64_t* first = TargetDatabase::kShippedActsHashes;
     const uint64_t* last = first + std::size(TargetDatabase::kShippedActsHashes);
-    assert(std::find(first, last, TargetDatabase::ActsTextHash(builtIn)) != last);
+    assert(std::find(first, last, TargetDatabase::ListTextHash(builtIn)) != last);
     const fs::path acts = pluginDir / "acts.json";
     const std::string old = "{\r\n    \"G1_1\": []\r\n}";
-    const uint64_t shipped[] = {TargetDatabase::ActsTextHash("{\n    \"G1_1\": []\n}")};
+    const uint64_t shipped[] = {TargetDatabase::ListTextHash("{\n    \"G1_1\": []\n}")};
     WriteRaw(acts, old);
-    TargetDatabase::RefreshUneditedActs(acts, "{}", shipped, 1);
+    TargetDatabase::RefreshUnedited(acts, "{}", shipped, 1);
     assert(ReadAll(acts) == "{}");
     WriteRaw(acts, "{ \"G1_1\": [] }");
-    TargetDatabase::RefreshUneditedActs(acts, "{}", shipped, 1);
+    TargetDatabase::RefreshUnedited(acts, "{}", shipped, 1);
     assert(ReadAll(acts) == "{ \"G1_1\": [] }");
+
+    // endgame.json likewise, and its maps are under the codes the game uses.
+    std::string endgame;
+    assert(TargetDatabase::DecodeBase64(RadarData::EmbeddedTargets::kEndgameJsonBase64, endgame));
+    const auto& hashes = TargetDatabase::kShippedEndgameHashes;
+    assert(std::find(std::begin(hashes), std::end(hashes), TargetDatabase::ListTextHash(endgame)) != std::end(hashes));
+    assert(endgame.find("\"MapTrail\"") != std::string::npos && endgame.find("\"MapOverlook\"") != std::string::npos);
+    assert(endgame.find("\"MapCreek\"") == std::string::npos && endgame.find("\"MapVaalCity\"") == std::string::npos);
 }
 
 // A user landmark saved for all areas shows everywhere and survives saving twice.
@@ -4699,6 +4738,44 @@ static void TestCampaignGuide(const fs::path& pluginDir) {
             assert(Done(abyss, well) && Done(abyss, passage) && !Done(abyss, idx("act2.mastodon-badlands.enter-the-bone-pits")));
             // Acts 5-6 come from the game's quest objectives: Act 5 opens on the Harbour, where the
             // guide is on it; a step is done by the flags of the quest state after it.
+            // Spires of Deshar: the way up from the Path of Mourning, not back to Deshar.
+            const auto& spires = kSteps[idx("act2.path-of-mourning.enter-the-spires-of-deshar")];
+            assert(std::string_view(spires.destination) == "G2_9_2"
+                   && spires.doneFlags[0] == static_cast<int>(RadarQuest::FlagRow("Visited-G2_9_2")));
+            // Una's lute and the Final Letter give their books when handed in: side steps, so that doing
+            // it early does not pass the route up to there.
+            const auto handIn = [&](const char* find, const char* give, const char* held, const char* book) {
+                const auto& f = kSteps[idx(find)];
+                const auto& g = kSteps[idx(give)];
+                const int used = static_cast<int>(RadarQuest::FlagRow(book));
+                assert(used >= 0 && f.doneFlags[0] == static_cast<int>(RadarQuest::FlagRow(held)) && !*f.rewards && f.rewardFlag == -1);
+                assert(g.priority == Priority::Useful && *g.rewards && g.rewardFlag == used && g.doneFlags[0] == used);
+                Progress early;
+                assert(TickFlagged(early, [&](int row) { return row == used; }));
+                assert(Done(early, idx(give)) && early.reached == -1);
+            };
+            handIn("act1.ogham-farmlands.open-lute-box", "act1.clearfell-town.give-lute-to-una", "UnaLuteQuestHaveLute",
+                   "UnaSkillBookUsed");
+            handIn("act2.deshar.find-loot-fallen-dekhara-near-tower-2-skill-points",
+                   "act2.the-ardura-caravan.give-final-letter-to-shambrin", "SuicideNoteHeld", "FinalLetterSkillBookUsed");
+            // Every main objective of Acts 5-6 leads somewhere: to its own place, or the next one's in its area.
+            for (size_t i = 0; i < std::size(kSteps); ++i) {
+                const size_t place = PlaceStep(i);
+                assert(place >= i && std::string_view(kSteps[place].area) == kSteps[i].area);
+                if (kSteps[i].chapter < 5) assert(place == i);
+                else if (kSteps[i].priority == Priority::Main && !HasPlace(place))
+                    assert(std::string_view(kSteps[i].id) == "act6.a6beast.enter-the-ziggurat-refuge");
+            }
+            const size_t follow = idx("act5.act5siegeoforiath.follow-cedrus");
+            assert(!HasPlace(follow) && PlaceStep(follow) > follow && kSteps[PlaceStep(follow)].priority == Priority::Main);
+            assert(EntityGlobs(idx("act5.act5siegeoforiath.search-the-estate-for-busts")) == "KeyBustDispenser");
+            assert(EntityGlobs(idx("act5.act5siegeoforiath.reach-the-gate")).empty());
+            // A landmark of a Place is not its own: reaching the gate does not take the Gate's mark away.
+            {
+                Progress gate;
+                Tick(gate, "act5.act5siegeoforiath.reach-the-gate");
+                assert(FinishedLandmarkNames("G5_10", gate, {}).empty());
+            }
             const size_t harbour = idx("act5.act5siegeoforiath.travel-inland");
             const size_t odyg = idx("act5.act5siegeoforiath.defeat-odyg-the-watch-sergeant");
             assert(ChapterHasSteps(5) && ChapterHasSteps(6) && std::string_view(kSteps[harbour].area) == "G5_1");
@@ -5028,6 +5105,7 @@ int main() {
     TestSpentWisps();
     TestRiverbankTargets();
     TestPathDismissals();
+    TestLoneSquare();
     TestBreachTiles();
     TestMapContent();
     TestMapDecor();

@@ -370,6 +370,18 @@ struct PoiDrawCache {
             return true;
         });
 
+        for (size_t i = 0; i < targets.size(); ++i) {
+            if (compiled[i].square <= 0) continue;
+            std::vector<std::pair<float, float>> points;
+            points.reserve(perTarget[i].size());
+            for (const TgtCand& c : perTarget[i]) points.emplace_back(c.gx, c.gy);
+            perTarget[i].clear();
+            // An arena's middle can be stood on; a block of blanks between rooms cannot.
+            if (const auto mid = RadarData::LoneSquare(points, compiled[i].square);
+                mid && ctx->Terrain.IsWalkable(static_cast<int>(mid->first), static_cast<int>(mid->second)))
+                perTarget[i].push_back({mid->first, mid->second});
+        }
+
         constexpr float kMinPoiGridSep = 80.f;
 
         for (size_t i = 0; i < targets.size(); ++i) {

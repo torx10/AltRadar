@@ -138,7 +138,10 @@ DONE_FLAGS = {
     'act1.hunting-grounds.defeat-crowbell': ['G1_11CrowbellBossKilled'],
     'act1.freythorn.defeat-king-in-mists': ['CanopyQuestBossDefeated'],
     'act1.freythorn.cleanse-ominous-altars': ['OminousAltarsQuestRewardTaken'],
-    'act1.ogham-farmlands.open-lute-box': ['UnaLuteQuestDeliveredLute'],
+    'act1.ogham-farmlands.open-lute-box': ['UnaLuteQuestHaveLute', 'UnaLuteQuestDeliveredLute'],
+    'act1.clearfell-town.give-lute-to-una': ['UnaSkillBookUsed'],
+    'act2.deshar.find-loot-fallen-dekhara-near-tower-2-skill-points': ['SuicideNoteHeld', 'SuicideNoteDelivered'],
+    'act2.the-ardura-caravan.give-final-letter-to-shambrin': ['FinalLetterSkillBookUsed'],
     'act1.ogham-village.defeat-executioner': ['G1_13_2ExecutionerBossKilled', 'ExecutionerSlain'],
     'act1.ogham-manor.defeat-geonor': ['IronCountKilled'],
     'act1.clearfell-town.collect-end-rewards': ['HoodedOneEndOfActGossipSeen'],
@@ -220,6 +223,10 @@ TORN_MAPS = [
     'act4.kedge-bay-map.opt-dead-man-s-chest-smuggler-s-stash-torn-map-4-in-total',
 ]
 CHANGED_055 = {
+    # Their books come from handing them in (ADDED_055), not from finding them.
+    'act1.ogham-farmlands.open-lute-box': dict(rewards=[]),
+    'act2.deshar.find-loot-fallen-dekhara-near-tower-2-skill-points': dict(
+        text='Find the Fallen Dekhara at the foot of a tower and take the Final Letter.', rewards=[]),
     'act2.buried-shrines.enter-the-heart-of-keth': dict(text='Head for the shrine at the heart of the Buried Shrines.'),
     'act1.praetor-mausoleum.defeat-draven': dict(text="Kill Draven and take Draven's Memorial Key Piece."),
     'act1.consort-tomb.defeat-asinia': dict(text="Kill Asinia and take Asinia's Memorial Key Piece."),
@@ -291,6 +298,22 @@ ADDED_055 = {
              target=dict(kind='Npc', label='Rog', allowedAreaCodes=['G4_town'],
                          metadataGlobs=['Metadata/NPC/League/Expedition/Dealer'])),
     ],
+    # Two rewards the route counts where their item is found: the quest (UnasLute, the final letter's) gives
+    # its Book of Specialisation for handing it in. Side steps, so that handing one in early does not
+    # pass the route up to here.
+    'act1.ogham-manor.return-town': [
+        dict(id='act1.clearfell-town.give-lute-to-una', areaName='Clearfell Encampment',
+             text='Give Una her lute, then use the Book of Specialisation she gives you.', optional=True,
+             rewards=['+2 Weapon Set Skill Points'],
+             target=dict(kind='Npc', label='Una', allowedAreaCodes=['G1_town'], metadataGlobs=['Metadata/npc/four_act1/una*'])),
+    ],
+    'act2.the-spires-of-deshar.tp-back-to-town': [
+        dict(id='act2.the-ardura-caravan.give-final-letter-to-shambrin', areaName='The Ardura Caravan',
+             text='Give Shambrin the Final Letter from Deshar, then use the Book of Specialisation she gives you.',
+             optional=True, rewards=['+2 Weapon Set Skill Points'],
+             target=dict(kind='Npc', label='Shambrin', allowedAreaCodes=['G2_town'],
+                         metadataGlobs=['Metadata/NPC/Four_Act2/MarakethTrader'])),
+    ],
     # Kaimana is in the first Ngakanu (G4_11_1a), which the route never visits, and in Kingsmarch
     # once she is back from the second.
     'act4.heart-of-the-tribe.return-talk-to-hooded-one': [
@@ -311,6 +334,11 @@ AREAS_10 = {'act2.the-heart-of-keth.': ('G2_4_1', 'G2_4_3'), 'act4.arastas.': ('
 TARGETS_10 = {
     'act2.buried-shrines.enter-the-heart-of-keth': dict(kind='NonSpatial', label='Campaign instruction',
                                                         allowedAreaCodes=['G2_4_3'], destinationAreaCode=''),
+    # The route names the zone before it.
+    'act2.path-of-mourning.enter-the-spires-of-deshar': dict(kind='AreaTransition', label='The Spires of Deshar',
+                                                             allowedAreaCodes=['G2_9_1'], destinationAreaCode='G2_9_2'),
+    'act2.deshar.find-loot-fallen-dekhara-near-tower-2-skill-points': dict(
+        kind='QuestObject', label='Fallen Dekhara', metadataGlobs=['Metadata/Chests/SpireCorpseChest']),
     'act4.arastas.enter-excavation': dict(kind='AreaTransition', label='The Excavation', allowedAreaCodes=['G4_8b'],
                                           destinationAreaCode='G4_10'),
 }
@@ -443,9 +471,9 @@ def area_boss_globs(area, label, area_bosses, monsters):
 # stay counted by step.
 REWARD_FLAGS = {
     'act1.hunting-grounds.defeat-crowbell': 'CrowbellSkillBookUsed',
-    'act1.ogham-farmlands.open-lute-box': 'UnaSkillBookUsed',
+    'act1.clearfell-town.give-lute-to-una': 'UnaSkillBookUsed',
     'act2.keth.kill-kabala-constrictor-queen-the-venom-pit-2-skill-points': 'G2_4_1KabalaSkillGemPickedUp',
-    'act2.deshar.find-loot-fallen-dekhara-near-tower-2-skill-points': 'FinalLetterSkillBookUsed',
+    'act2.the-ardura-caravan.give-final-letter-to-shambrin': 'FinalLetterSkillBookUsed',
     'act2.trial-of-the-sekhemas.1st-ascendancy': 'AscendancyPoints1',
     'act3.jungle-ruins.kill-mighty-silverfist-2-skill-points': 'QuadrillaBossSkillBookUsed',
     'act3.chimeral-wetlands.return-2nd-ascendancy': 'AscendancyPoints2',
@@ -567,7 +595,8 @@ def bonus_text(passives, flags):
 
 
 KINDS = {None: 'None', 'Npc': 'Npc', 'QuestObject': 'QuestObject', 'Boss': 'Boss',
-         'AreaTransition': 'AreaTransition', 'WaypointIcon': 'Waypoint', 'NonSpatial': 'NonSpatial'}
+         'AreaTransition': 'AreaTransition', 'WaypointIcon': 'Waypoint', 'NonSpatial': 'NonSpatial',
+         'Place': 'Place'}
 
 
 # The game font draws Latin-1 only: typographic marks outside it become their plain forms.
@@ -663,6 +692,59 @@ QUEST_EXTRAS = {
     'act5.act5undercroftrafe.find-the-deranged-man': ('Makeshift Prison', None, 'Free Rafe from the cell and hear him out.'),
     'act6.a6beast.defeat-oriana-the-fractured':
         (None, None, 'The Book of Specialisation drops after her speech, not when she dies. Right-click it.'),
+}
+
+# Where the main objectives of Acts 5-6 that name no one and nothing to enter are, by step id after
+# "act<n>.<quest>.": the landmark (acts.json) the way there leads to, as firerister-ops/PoE2Quest
+# pairs them (CampaignTracker.cs, MIT). The rest ("Follow Cedrus") lead on to the next step's place
+# (CampaignGuide.h PlaceStep). {step: (landmark, entity globs)}
+PLACES = {
+    'act5.act5siegeoforiath.travel-inland': ('Cedrus', ''),
+    'act5.act5siegeoforiath.reach-the-city-walls': ('Cedrus', ''),
+    'act5.act5siegeoforiath.free-the-stranded-man': ('Cedrus', ''),
+    'act5.act5siegeoforiath.reach-cedrus-hideaway': ('Odyg, the Watch Sergeant', ''),
+    'act5.act5siegeoforiath.reach-cedrus-hideaway-again': ('The Hideaway', ''),
+    'act5.act5siegeoforiath.find-the-entrance-to-the-cisterns': ('The Cisterns', ''),
+    'act5.act5siegeoforiath.find-the-entrance-to-the-plaza-of-patrons': ('The Vermin Lord', ''),
+    'act5.act5siegeoforiath.find-the-entrance-to-the-plaza-of-patrons-again': ('Plaza of Patrons', ''),
+    'act5.act5siegeoforiath.find-the-entrance-to-the-eternal-pantheon': ('Eternal Pantheon', ''),
+    'act5.act5siegeoforiath.find-the-temple-of-innocence': ('Temple of Innocence', ''),
+    'act5.act5siegeoforiath.summon-cedrus-and-hooded-one': ('Temple of Innocence', ''),
+    'act5.act5siegeoforiath.follow-cedrus-and-hooded-one': ('Temple of Innocence', ''),
+    'act5.act5siegeoforiath.find-the-entrance-to-the-gardens-of-cecilia': ('Gardens of Cecilia', ''),
+    'act5.act5siegeoforiath.find-the-entrance-to-the-fallen-estates': ('Fallen Estates', ''),
+    'act5.act5siegeoforiath.reach-the-gate': ('The Gate', ''),
+    'act5.act5siegeoforiath.summon-cedrus-and-elwynian': ('The Gate', ''),
+    'act5.act5siegeoforiath.reach-the-high-templar-s-estate': ('Estate of the High Templar', ''),
+    # No landmark: the busts are in other rooms each time, two a floor, and show up once near.
+    'act5.act5siegeoforiath.search-the-estate-for-busts': ('', 'KeyBustDispenser'),
+    'act5.act5siegeoforiath.meet-elwynian-in-the-dining-room': ('Siro, the Tortured Beast', ''),
+    'act5.act5siegeoforiath.place-the-busts-on-the-plinths': ('Siro, the Tortured Beast', ''),
+    'act5.act5siegeoforiath.explore-the-undercroft-for-an-exit': ('Cradle of the Nine', ''),
+    'act5.act5siegeoforiath.explore-the-cradle-of-the-nine': ('Boss entrance', ''),
+    'act5.act5siegeoforiath.summon-cedrus': ('Boss entrance', ''),
+    'act5.act5siegeoforiath.explore-the-cradle-of-the-nine-again': ('Boss entrance', ''),
+    'act5.act5siegeoforiath.reach-the-sarcophagus': ('Paulius, Protector of the Nine', 'CradleSarcophagus'),
+    'act5.act5siegeoforiath.investigate-the-ancient-sarcophagus': ('Paulius, Protector of the Nine', 'CradleSarcophagus'),
+    'act5.act5siegeoforiath.explore-the-procession-hall': ('Nero, Pontifex of Utopia', ''),
+    'act5.act5siegeoforiath.explore-the-procession-hall-again': ('Noble Terraces', ''),
+    'act5.act5siegeoforiath.find-the-sea-gate': ('The Sea Gate', ''),
+    'act5.act5siegeoforiath.witness-lumerius-speech': ('The Sea Gate', ''),
+    'act5.act5siegeoforiath.open-the-sea-gate': ('The Sea Gate', ''),
+    'act5.act5siegeoforiath.reach-the-beast': ('Lumerius, the Saviour', ''),
+    'act6.a6asala.find-a-way-to-free-asala': ('Asala, the Divine Sekhema', ''),
+    'act6.a6asala.open-the-cocoon': ('Return to Corrupted Expanse', ''),
+    'act6.a6doryani.find-a-way-to-free-doryani': ('Doryani, the Prodigium', ''),
+    'act6.a6doryani.open-the-cocoon': ('Return to Corrupted Expanse', ''),
+    'act6.a6tavakai.find-a-way-to-free-tavakai': ('Tavakai, the Ngakuramakoi', ''),
+    'act6.a6tavakai.open-the-cocoon': ('Return to Corrupted Expanse', ''),
+    'act6.a6asala.explore-asala-s-dream': ('Asala, the Divine Sekhema', 'HoodedMentorCocoon'),
+    'act6.a6doryani.explore-doryani-s-dream': ('Doryani, the Prodigium', 'HoodedMentorCocoon'),
+    'act6.a6tavakai.explore-tavakai-s-dream': ('Tavakai, the Ngakuramakoi', 'HoodedMentorCocoon'),
+    'act6.a6beast.find-oriana': ('Oriana, the Fractured', ''),
+    'act6.a6beast.listen-to-oriana': ('Oriana, the Fractured', ''),
+    'act6.a6beast.locate-the-beast': ('Nexus of Nightmare', ''),
+    'act6.a6beast.locate-the-beast-again': ('The Beast (Phase 1)', ''),
 }
 
 # The optional places of Acts 5-6, which no quest objective names: rewards and what to do from
@@ -1009,6 +1091,12 @@ def quest_objectives(csvdir, act, flag_names):
     assert not missing, f'quest rewards with no objective: {sorted(missing)}'
     unknown = {f for steps in QUEST_STEPS.values() for _, _, done in steps for f in done} - set(flag_row)
     assert not unknown, f'hand-made steps with unknown flags: {sorted(unknown)}'
+    by_id = {o['id']: o for o in route}
+    for sid, (label, globs) in PLACES.items():
+        if sid.startswith(f'act{act}.'):
+            t = by_id[sid]['target']
+            assert t['kind'] == 'NonSpatial', sid
+            t.update(kind='Place', label=label, metadataGlobs=[globs] if globs else [])
     add_loot(act, route, flag_row)
     return route, names
 
@@ -1197,7 +1285,8 @@ def main(objdir, csvdir, dst, domistae):
         '',
         'namespace RadarCampaignData {',
         '',
-        'enum class Kind : uint8_t { None, Npc, QuestObject, Boss, AreaTransition, Waypoint, NonSpatial };',
+        '// Place: an objective that only says where to be; its label is a landmark there that is not its own.',
+        'enum class Kind : uint8_t { None, Npc, QuestObject, Boss, AreaTransition, Waypoint, NonSpatial, Place };',
         '// Main story (red), a side step worth a reward (yellow), one without (gray).',
         'enum class Priority : uint8_t { Main, Useful, Skippable };',
         '',

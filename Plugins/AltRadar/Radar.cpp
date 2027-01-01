@@ -549,10 +549,7 @@ private:
         const auto& cfg = m_overlay.cfg;
         const auto& c = m_overlay.campaign;
         if (!cfg.CampaignEnabled || !cfg.CampaignPath || !cfg.EnablePathFinder || c.step < 0) return {};
-        const auto& s = RadarCampaign::kSteps[c.step];
-        using RadarCampaignData::Kind;
-        const bool entity = s.kind == Kind::Npc || s.kind == Kind::Boss || s.kind == Kind::QuestObject;
-        return entity && c.area == s.area ? std::string(s.globs) : std::string{};
+        return c.area == RadarCampaign::kSteps[c.step].area ? std::string(RadarCampaign::EntityGlobs(c.step)) : std::string{};
     }
 
     // Free Azmeri spirits from the game's awake map (RadarSpirits::SpiritTracker): found every 3 s, their

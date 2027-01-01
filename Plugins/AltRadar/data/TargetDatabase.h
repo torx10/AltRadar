@@ -186,7 +186,13 @@ public:
         0x592665b1f6b38022ull,  // 2026-12-24: three marks at the way in
     };
 
-    static uint64_t ActsTextHash(std::string_view text) {
+    // The same for endgame.json.
+    static constexpr uint64_t kShippedEndgameHashes[] = {
+        0x0003f21f20dc44c7ull,  // to 2026-12-31
+        0x5824a6352f0ca616ull,  // 2027-01-01: Creek and Vaal City under their live area codes
+    };
+
+    static uint64_t ListTextHash(std::string_view text) {
         uint64_t h = 0xcbf29ce484222325ull;
         for (const char c : text) {
             if (c == '\r') continue;
@@ -195,19 +201,18 @@ public:
         return h;
     }
 
-    // Replaces an acts.json a release wrote and nobody edited with the current built-in list.
-    static void RefreshUneditedActs(const std::filesystem::path& path, std::string_view builtIn,
-                                    const uint64_t* shipped = kShippedActsHashes,
-                                    size_t shippedCount = std::size(kShippedActsHashes)) {
+    // Replaces an acts.json or endgame.json a release wrote and nobody edited with the current built-in list.
+    static void RefreshUnedited(const std::filesystem::path& path, std::string_view builtIn,
+                                const uint64_t* shipped, size_t shippedCount) {
         std::string onDisk;
         if (!ReadJsonFileText(path, onDisk)) return;
-        const uint64_t have = ActsTextHash(onDisk);
-        if (have == ActsTextHash(builtIn) || std::find(shipped, shipped + shippedCount, have) == shipped + shippedCount)
+        const uint64_t have = ListTextHash(onDisk);
+        if (have == ListTextHash(builtIn) || std::find(shipped, shipped + shippedCount, have) == shipped + shippedCount)
             return;
         if (WriteFileAtomic(path, builtIn))
-            RadarLog::Instance().Info("Updated acts.json to the new built-in landmarks: " + path.string());
+            RadarLog::Instance().Info("Updated to the new built-in landmarks: " + path.string());
         else
-            RadarLog::Instance().Warn("Failed to update acts.json: " + path.string());
+            RadarLog::Instance().Warn("Failed to update the built-in landmarks: " + path.string());
     }
 
     static DefaultFileGenerationResult EnsureEmbeddedDefaultsWritten(const std::filesystem::path& pluginDir) {
@@ -217,15 +222,18 @@ public:
         std::string endgameJson;
         std::string ignoreJson;
         if (DecodeBase64(EmbeddedTargets::kActsJsonBase64, actsJson)) {
-            RefreshUneditedActs(result.targetDir / "acts.json", actsJson);
+            RefreshUnedited(result.targetDir / "acts.json", actsJson, kShippedActsHashes, std::size(kShippedActsHashes));
             WriteEmbeddedFileIfMissing(result.targetDir / "acts.json", actsJson,
                                        "acts.json", &result.actsGenerated);
         }
         else
             RadarLog::Instance().Warn("Failed to decode embedded acts.json defaults");
-        if (DecodeBase64(EmbeddedTargets::kEndgameJsonBase64, endgameJson))
+        if (DecodeBase64(EmbeddedTargets::kEndgameJsonBase64, endgameJson)) {
+            RefreshUnedited(result.targetDir / "endgame.json", endgameJson, kShippedEndgameHashes,
+                            std::size(kShippedEndgameHashes));
             WriteEmbeddedFileIfMissing(result.targetDir / "endgame.json", endgameJson,
                                        "endgame.json", &result.endgameGenerated);
+        }
         else
             RadarLog::Instance().Warn("Failed to decode embedded endgame.json defaults");
         if (DecodeBase64(EmbeddedTargets::kIgnoreJsonBase64, ignoreJson))

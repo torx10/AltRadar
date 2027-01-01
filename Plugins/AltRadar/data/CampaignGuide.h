@@ -307,6 +307,39 @@ inline int InstructionLeadsTo(size_t i) {
     return -1;
 }
 
+/// Whether step `i` names a place: an entity, an exit, a waypoint or a landmark.
+inline bool HasPlace(size_t i) {
+    return kSteps[i].kind != RadarCampaignData::Kind::NonSpatial || *kSteps[i].label;
+}
+
+/// The step whose place the path to step `i` leads to: `i` itself, or in Acts 5-6 for an objective
+/// that names none ("Follow Cedrus", "Explore the Corrupted Expanse") the next step of the same area
+/// that has one: a main-story step for a main-story one, one of the same quest for a side step.
+/// Acts 1-4 keep their instructions without a path: the route's own texts say what to do there.
+inline size_t PlaceStep(size_t i) {
+    const Step& s = kSteps[i];
+    if (HasPlace(i) || s.chapter < 5) return i;
+    const auto quest = [](const Step& step) {  // "act5.act5waterwheel" of "act5.act5waterwheel.drink-the-vial"
+        const std::string_view id = step.id;
+        return id.substr(0, id.rfind('.'));
+    };
+    for (size_t j = i + 1; j < std::size(kSteps); ++j) {
+        const Step& next = kSteps[j];
+        if (s.priority == Priority::Main ? next.priority != Priority::Main : quest(next) != quest(s)) continue;
+        if (std::string_view(next.area) != s.area) return i;
+        if (HasPlace(j)) return j;
+    }
+    return i;
+}
+
+/// The entity globs that lead to step `i` in its area ("" when it is not found by an entity).
+inline std::string_view EntityGlobs(size_t i) {
+    using RadarCampaignData::Kind;
+    const Step& s = kSteps[PlaceStep(i)];
+    const bool entity = s.kind == Kind::Npc || s.kind == Kind::Boss || s.kind == Kind::QuestObject || s.kind == Kind::Place;
+    return entity ? std::string_view(s.globs) : std::string_view{};
+}
+
 // A step that says to go somewhere: its text starts with one of these words.
 inline bool IsGoing(const Step& s) {
     std::string_view text = s.text;

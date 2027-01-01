@@ -817,9 +817,11 @@ public:
     // Where the path to the current step goes. Elsewhere: this area's waypoint when one further
     // along the way has been visited (two or more areas off), else the exit to the next area (by
     // where it leads, else a landmark of that name). Here: the entity it names (nearest), the exit
-    // it names, a waypoint, or the landmark of its name.
+    // it names, a waypoint, or the landmark of its name; for a step that names none, those of the next
+    // one that does (PlaceStep).
     bool CampaignTarget(PluginSDK::Context* ctx, int i, const PluginSDK::Snapshot& snap, float& gx, float& gy) const {
-        const auto& s = RadarCampaign::kSteps[i];
+        // The step itself, or the next one with a place for an objective that names none.
+        const auto& s = RadarCampaign::kSteps[RadarCampaign::PlaceStep(i)];
         const float px = snap.Player.GridPositionX, py = snap.Player.GridPositionY;
         auto landmark = [&](std::string_view name) {
             int best = 0;
@@ -896,8 +898,14 @@ public:
             return exitTo(route.front()) || landmark(next->name);
         }
         using RadarCampaignData::Kind;
-        if ((s.kind == Kind::Npc || s.kind == Kind::Boss || s.kind == Kind::QuestObject) && *s.globs && entity(s.globs))
-            return true;
+        if (const auto globs = RadarCampaign::EntityGlobs(i); !globs.empty()) {
+            // A place's object only counts while it can be used: a bust already taken is done with, and
+            // the landmark leads to a cocoon or sarcophagus that cannot be opened yet.
+            if (s.kind != Kind::Place ? entity(globs) : nearest([&](const PluginSDK::Entity& e) {
+                    return MatchesAnyGlob(RadarData::NarrowPath(e.Path), globs) && !opened(e) && clickable(e);
+                }))
+                return true;
+        }
         if (s.kind == Kind::AreaTransition && *s.destination) {
             if (exitTo(s.destination)) return true;
             if (const auto* dest = RadarCampaign::FindArea(s.destination); dest && landmark(dest->name)) return true;

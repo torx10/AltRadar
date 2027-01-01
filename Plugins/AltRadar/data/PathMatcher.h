@@ -5,9 +5,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstring>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace RadarData {
@@ -76,7 +80,8 @@ inline std::string CanonicalTerrainPath(std::string_view path) {
 // (an entity whose minimap icon, MinimapIcons.dat Id, is Name, NameActive or NameInactive), the
 // forms GameHelper2's landmark list uses for landmarks on generic terrain; or "room:A|B|minimap:Name"
 // (rooms of the area layout, '*' allowed, known as soon as the area loads, and optionally the icon
-// that gives the exact spot once it is in range, or the only spot when the host lists no rooms).
+// that gives the exact spot once it is in range, or the only spot when the host lists no rooms);
+// or "square:N:Tile" (the middle of the area's one NxN block of that tile, LoneSquare below).
 struct CompiledPattern {
     std::string normalized;
     std::string tileSuffix;
@@ -85,6 +90,7 @@ struct CompiledPattern {
     std::vector<CompiledPattern> alternatives;    // entity: paths
     std::string minimapIcon;                      // minimap: name, lower case
     std::vector<std::string> rooms;               // room: names (PluginSDK::AreaRoom::Matches)
+    int         square = 0;                       // square: side in tiles, 0 for any other form
 };
 
 struct CompiledCandidate {
@@ -124,6 +130,15 @@ inline CompiledPattern CompilePattern(std::string_view path) {
         p.entityOnly = true;
         p.minimapIcon = NormalizePathLower(path.substr(8));
         return p;
+    }
+    if (StartsWithLower(path, "square:")) {
+        const std::string_view rest = path.substr(7);
+        size_t digits = 0;
+        for (; digits < rest.size() && digits < 2 && rest[digits] >= '0' && rest[digits] <= '9'; ++digits)
+            p.square = p.square * 10 + (rest[digits] - '0');
+        // Not "N:Tile": the whole text stays a tile path, which matches nothing.
+        if (p.square > 0 && digits < rest.size() && rest[digits] == ':') path = rest.substr(digits + 1);
+        else p.square = 0;
     }
     p.tileSuffix = ExtractTileSuffix(path);
     p.normalized = CanonicalTerrainPath(path);
@@ -188,6 +203,30 @@ inline bool MatchPattern(const CompiledPattern& pattern, const CompiledCandidate
     }
     while (pi < pat.size() && pat[pi] == '*') ++pi;
     return pi == pat.size();
+}
+
+// The middle of the only complete `side` x `side` block of tiles in `points` (a grid position on each tile)
+// with none of them along its sides: GameHelper2's way to find the boss arena of maps that leave its
+// ground to one blank tile (Plugins/Radar, commits 000c88e and fbbe514). None when there are several.
+inline std::optional<std::pair<float, float>> LoneSquare(const std::vector<std::pair<float, float>>& points, int side) {
+    constexpr float kTile = 23.f;  // grid units along a terrain tile
+    if (side <= 0) return std::nullopt;
+    std::set<std::pair<int, int>> cells;
+    for (const auto& [x, y] : points)
+        cells.emplace(static_cast<int>(std::floor(x / kTile)), static_cast<int>(std::floor(y / kTile)));
+    const auto has = [&](int x, int y) { return cells.count({x, y}) != 0; };
+    std::optional<std::pair<float, float>> found;
+    for (const auto& [cx, cy] : cells) {
+        bool lone = true;
+        for (int a = 0; lone && a < side; ++a) {
+            for (int b = 0; lone && b < side; ++b) lone = has(cx + a, cy + b);
+            lone = lone && !has(cx - 1, cy + a) && !has(cx + side, cy + a) && !has(cx + a, cy - 1) && !has(cx + a, cy + side);
+        }
+        if (!lone) continue;
+        if (found) return std::nullopt;
+        found.emplace((cx + side / 2.f) * kTile, (cy + side / 2.f) * kTile);
+    }
+    return found;
 }
 
 // Whether a minimap: pattern names this icon (MinimapIcons.dat Id, any case).

@@ -1669,10 +1669,10 @@
             "AlwaysDrawPath": false
         }
     ],
-    "MapCreek": [
+    "MapTrail": [
         {
             "Name": "Boss",
-            "Path": "Metadata/Terrain/Woods/OldForestWoods/CvMM_01.tdtx:[]",
+            "Path": "square:6:Metadata/Terrain/forced_blank.tdtx",
             "Icon": true,
             "IconName": "UniqueMonsterAlive",
             "IconSize": 50.0,
@@ -1701,10 +1701,10 @@
             "AlwaysDrawPath": false
         }
     ],
-    "MapVaalCity": [
+    "MapOverlook": [
         {
             "Name": "Boss",
-            "Path": "Metadata/Terrain/forced_blank.tdtx:[]",
+            "Path": "square:6:Metadata/Terrain/forced_blank.tdtx",
             "Icon": true,
             "IconName": "UniqueMonsterAlive",
             "IconSize": 50.0,

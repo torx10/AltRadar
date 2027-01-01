@@ -141,7 +141,9 @@ Off by default: a guide through Acts 1–6 with the next step in a small window,
 - *Moving on*: by itself and forward only, from the quest flags, the areas and waypoints your character has been to, a boss
   seen dead, or a step you tick. It knows how far you are even on a new install.
 - *The path* goes to what the step names (boss, quest object, exit, NPC). In another area it goes to the exit that leads
-  there, or to a waypoint when one further along has been visited.
+  there, or to a waypoint when one further along has been visited. In Acts 5–6, main objectives that name no one ("Reach
+  the Gate", "Follow Cedrus") lead to the landmark they mean or to the next objective. The busts in the Estate get a path
+  once one is near: their rooms differ each time.
 - **Permanent rewards** counts quest skill points, spirit, resistances, life, mana, charm slots and ascendancy trials, and
   lists what is left in this act.
 - The step window can show your level against the area's: green with full experience, red outside the band. The band is
