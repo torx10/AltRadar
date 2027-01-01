@@ -594,6 +594,11 @@ def bonus_text(passives, flags):
     return common + [' or '.join(choice)]
 
 
+# Who the side quests send you to in the campaign's towns (data/CampaignErrands.h).
+TOWN_NPCS = ['Renly', 'Una', 'Finn', 'Shambrin', 'Zarka', 'Servi', 'Oswald', 'Kaimana', 'Makoru', 'Dannig', 'Tujen',
+             'Farrow', 'Varric', 'Elwynian', 'Cedrus']
+
+
 KINDS = {None: 'None', 'Npc': 'Npc', 'QuestObject': 'QuestObject', 'Boss': 'Boss',
          'AreaTransition': 'AreaTransition', 'WaypointIcon': 'Waypoint', 'NonSpatial': 'NonSpatial',
          'Place': 'Place'}
@@ -1333,6 +1338,10 @@ def main(objdir, csvdir, dst, domistae):
         yes = lambda v: 'true' if v in ('1', 'True', 'true') else 'false'
         out.append(f'    {{{cstr(a["Id"])}, {cstr(a["Name"])}, {flag}, {cstr("|".join(conns))}, '
                    f'{yes(a["IsTown"])}, {yes(a["HasWaypoint"])}, {cstr(tips.get(a["Id"], ""))}}},')
+    out += ['};', '', 'struct Npc {', '    const char* name;', "    const char* globs;  // entity path globs, '|'-separated", '};', '',
+            f'inline constexpr Npc kTownNpcs[{len(TOWN_NPCS)}] = {{']
+    for name in TOWN_NPCS:
+        out.append(f'    {{{cstr(name)}, {cstr("|".join(sorted(npc_paths[name.lower()])))}}},')
     out += ['};', '', '} // namespace RadarCampaignData', '']
     open(dst, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
     missing = sorted(c for c in used if c and c not in by_code and c not in quest_names)

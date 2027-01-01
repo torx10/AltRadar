@@ -124,6 +124,7 @@ struct RadarConfig {
     int   CampaignDetail = 1;          // RadarCampaign::Detail: main story, + reward steps, everything
     bool  CampaignXp = true;           // level against the area level in the step window
     bool  CampaignTips = true;         // the zone's way-finding tip in the step window
+    bool  CampaignErrands = true;      // what to hand in or take in town, and rewards left behind
     bool  CampaignPanel = true;        // the current step on screen
     bool  CampaignPath = true;         // the path to the current step (needs the PathFinder)
     // Step colours (text and path), from the Okabe-Ito colour-blind-safe palette lightened for dark
@@ -323,6 +324,7 @@ struct RadarConfig {
         CampaignDetail = std::clamp(j.value("CampaignDetail", j.value("CampaignShowSkippable", false) ? 2 : 1), 0, 2);
         CampaignXp = j.value("CampaignXp", CampaignXp);
         CampaignTips = j.value("CampaignTips", CampaignTips);
+        CampaignErrands = j.value("CampaignErrands", CampaignErrands);
         CampaignPanel = j.value("CampaignPanel", CampaignPanel);
         CampaignPath = j.value("CampaignPath", CampaignPath);
         readColor("WispRouteColor", WispRouteColor);
@@ -538,6 +540,7 @@ struct RadarConfig {
         j["CampaignDetail"] = CampaignDetail;
         j["CampaignXp"] = CampaignXp;
         j["CampaignTips"] = CampaignTips;
+        j["CampaignErrands"] = CampaignErrands;
         j["CampaignPanel"] = CampaignPanel;
         j["CampaignPath"] = CampaignPath;
         j["WispRouteColor"] = {WispRouteColor.x, WispRouteColor.y, WispRouteColor.z, WispRouteColor.w};

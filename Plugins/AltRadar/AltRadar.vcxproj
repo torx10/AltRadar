@@ -101,6 +101,7 @@
     <ClInclude Include="data\AltRadarVersion.h" />
     <ClInclude Include="data\AreaCensus.h" />
     <ClInclude Include="data\CampaignData.h" />
+    <ClInclude Include="data\CampaignErrands.h" />
     <ClInclude Include="data\CampaignGuide.h" />
     <ClInclude Include="data\DisplayRulesStore.h" />
     <ClInclude Include="data\FileIo.h" />

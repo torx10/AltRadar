@@ -15,6 +15,7 @@
 #include "data/QuestLog.h"
 #include "data/AzmeriSpirits.h"
 #include "data/FarEntityScan.h"
+#include "data/CampaignErrands.h"
 #include "data/CampaignGuide.h"
 #include "data/CampaignRewards.h"
 #include "data/ExitDestination.h"
@@ -641,6 +642,8 @@ public:
         std::vector<std::string_view> claimed;  // landmarks here with nothing left to go to: hidden
         bool waypointHere = false;              // this area's waypoint is unlocked: its landmark is not pathed to
         std::chrono::steady_clock::time_point at{};
+        std::vector<RadarCampaign::Errand> errands;  // what the side quests want in a town (CampaignErrands)
+        std::vector<size_t> leftBehind;              // in a town: steps whose permanent reward was passed by
         mutable std::string hint;  // "Head to X" / "Take the waypoint to X", set with the path
     } campaign;
 
@@ -665,6 +668,8 @@ public:
             campaign.claimed.clear();
             campaign.waypointHere = false;
             campaign.visit.clear();
+            campaign.errands.clear();
+            campaign.leftBehind.clear();
             return;
         }
         const auto now = std::chrono::steady_clock::now();
@@ -694,8 +699,11 @@ public:
         });
         if (campaign.usedQuestLog)  // steps the quest flags mark done (bosses, rewards, end-of-act talks)
             changed |= RadarCampaign::TickFlagged(p, [&](int row) { return questLog.Has(static_cast<uint32_t>(row)); });
+        campaign.errands.clear();
         if (campaign.usedQuestLog) {  // the areas the main story has moved on from
-            const auto left = RadarQuest::AreasLeftBehind(RadarQuest::QuestProgress(log.rows));
+            const auto quests = RadarQuest::QuestProgress(log.rows);
+            if (cfg.CampaignErrands) campaign.errands = RadarCampaign::Errands(quests);
+            const auto left = RadarQuest::AreasLeftBehind(quests);
             changed |= RadarCampaign::AdvancePast(p, [&](std::string_view code) {
                 return std::find(left.begin(), left.end(), code) != left.end();
             });
@@ -752,7 +760,29 @@ public:
             campaign.step =
                 RadarCampaign::Current(p, static_cast<unsigned>(cfg.CampaignChapters), cfg.CampaignDetail, campaign.area);
         }
+        campaign.leftBehind.clear();
+        // Only with the quest flags: without them a reward counts as left whenever its step was not ticked.
+        const auto* here = RadarCampaign::FindArea(campaign.area);
+        if (cfg.CampaignErrands && campaign.usedQuestLog && here && here->town)
+            campaign.leftBehind = RadarCampaign::LeftBehind(p, campaign.step, static_cast<unsigned>(cfg.CampaignChapters),
+                                                            [&](int row) { return questLog.Has(static_cast<uint32_t>(row)); });
         if (changed) RadarCampaign::Save(dir, campaign.progress);
+    }
+
+    // Whether the current step is to see `npc` in this area.
+    bool StepIsWith(const RadarCampaignData::Npc* npc) const {
+        if (!npc || campaign.step < 0) return false;
+        const auto& s = RadarCampaign::kSteps[campaign.step];
+        return campaign.area == s.area && std::string_view(s.label) == npc->name;
+    }
+
+    // The NPCs the errands of this town are with, each once; not the one the current step is about.
+    std::vector<const RadarCampaignData::Npc*> ErrandNpcs() const {
+        std::vector<const RadarCampaignData::Npc*> out;
+        for (const auto& e : campaign.errands)
+            if (e.npc && e.town == campaign.area && !StepIsWith(e.npc) && std::find(out.begin(), out.end(), e.npc) == out.end())
+                out.push_back(e.npc);
+        return out;
     }
 
     bool WaypointKnown(std::string_view code) const {
@@ -814,6 +844,15 @@ public:
         return RadarFar::MatchesAnyTerm(path, globs);
     }
 
+    // Whether the game lets `e` be clicked; true when the host cannot say. An NPC can have a hidden
+    // copy where a later quest step puts it (Finn in Clearfell Encampment), and Clearfell
+    // Encampment has three ways into Clearfell of which only the north gate is open.
+    static bool Clickable(PluginSDK::Context* ctx, const PluginSDK::Entity& e) {
+        if (!ctx || !e.Components.Targetable) return true;
+        const auto t = ctx->Components.ReadTargetable(e.Components.Targetable);
+        return !t.Valid || (t.IsTargetable && !t.HiddenFromPlayer);
+    }
+
     // Where the path to the current step goes. Elsewhere: this area's waypoint when one further
     // along the way has been visited (two or more areas off), else the exit to the next area (by
     // where it leads, else a landmark of that name). Here: the entity it names (nearest), the exit
@@ -838,14 +877,7 @@ public:
             }
             return best > 0;
         };
-        // Whether the game lets `e` be clicked; true when the host cannot say. An NPC can have a hidden
-        // copy where a later quest step puts it (Finn in Clearfell Encampment), and Clearfell
-        // Encampment has three ways into Clearfell of which only the north gate is open.
-        auto clickable = [&](const PluginSDK::Entity& e) {
-            if (!ctx || !e.Components.Targetable) return true;
-            const auto t = ctx->Components.ReadTargetable(e.Components.Targetable);
-            return !t.Valid || (t.IsTargetable && !t.HiddenFromPlayer);
-        };
+        auto clickable = [&](const PluginSDK::Entity& e) { return Clickable(ctx, e); };
         // The nearest entity that `wanted` accepts, clickable ones first.
         auto nearest = [&](const auto& wanted) {
             bool found = false, bestOpen = false;
@@ -968,6 +1000,20 @@ public:
                                CampaignColor(s.priority), std::string("Campaign: ") + s.text});
             }
         }
+        if (cfg.CampaignEnabled && cfg.CampaignPath)  // who to see in this town besides the step (the nearest copy)
+            for (const auto* npc : ErrandNpcs()) {
+                const PluginSDK::Entity* best = nullptr;
+                float bestDist = 0.f;
+                for (const auto& e : snap.Entities) {
+                    if (!e.IsValid || !MatchesAnyGlob(RadarData::NarrowPath(e.Path), npc->globs) || !Clickable(ctx, e)) continue;
+                    const float d = std::hypot(e.GridPositionX - snap.Player.GridPositionX, e.GridPositionY - snap.Player.GridPositionY);
+                    if (!best || d < bestDist) best = &e, bestDist = d;
+                }
+                if (best)
+                    out.push_back({0x4100000000000000ull | static_cast<uint64_t>(npc - RadarCampaignData::kTownNpcs),
+                                   best->GridPositionX, best->GridPositionY, CampaignColor(RadarCampaignData::Priority::Useful),
+                                   std::string("Quest: ") + npc->name});
+            }
         for (const auto& h : cache.entities.pathHits)  // marker rules with Path ticked
             out.push_back({0x6000000000000000ull | (static_cast<uint64_t>(h.ruleIndex & 0xFFFFFF) << 32) | h.id,
                            h.gridX, h.gridY, h.color, h.label});

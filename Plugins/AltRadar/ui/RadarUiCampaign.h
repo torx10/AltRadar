@@ -2,6 +2,7 @@
 
 // Campaign tab and the campaign step window. Writes config/campaign.json (per-character progress).
 
+#include "data/CampaignErrands.h"
 #include "data/CampaignRewards.h"
 #include "ui/RadarUiCommon.h"
 
@@ -19,6 +20,35 @@ inline void DrawXpLine(int level, int areaLevel) {
         std::snprintf(text, sizeof(text), "Lvl %d, area %d: %d level%s %s the full-XP range", level, areaLevel, std::abs(off),
                       std::abs(off) == 1 ? "" : "s", off > 0 ? "over" : "under");
     ImGui::TextColored(off != 0 ? pal.Error : edge ? pal.Warning : pal.Success, ICON_FA_CHART_LINE "  %s", text);
+}
+
+// "Return the Lute to Una  (The Lost Lute)", with the NPC when the objective names none.
+inline std::string ErrandText(const RadarCampaign::Errand& e) {
+    const auto& s = RadarQuestData::kStates[e.state];
+    std::string text = s.message;
+    if (e.npc && text.find(e.npc->name) == std::string::npos) text.append(": ").append(e.npc->name);
+    return text.append("  (").append(RadarQuestData::kQuests[s.quest].name).append(")");
+}
+
+// In a town: what to hand in, take or use here, and permanent rewards left behind, a few lines of each.
+// A reward carried unused shows everywhere.
+inline void DrawErrands(const RadarRender::RadarOverlay& overlay) {
+    const PluginUi::Palette pal = PluginUi::Colors();
+    const auto& st = overlay.campaign;
+    for (const auto& e : st.errands) {
+        if (!e.town.empty() && e.town != st.area) continue;
+        if (overlay.StepIsWith(e.npc)) continue;  // the step above already says so
+        ImGui::TextColored(pal.Warning, "%s  %s", e.town.empty() ? ICON_FA_GIFT : ICON_FA_COMMENT, ErrandText(e).c_str());
+    }
+    constexpr size_t kMost = 3;
+    for (size_t k = 0; k < st.leftBehind.size() && k < kMost; ++k) {
+        const auto& s = RadarCampaign::kSteps[st.leftBehind[k]];
+        const auto* area = RadarCampaign::FindArea(s.area);
+        ImGui::TextColored(pal.Warning, ICON_FA_TRIANGLE_EXCLAMATION "  Left in %s: %s (%s)", RadarCampaign::kChapterNames[s.chapter],
+                           s.rewards, area ? area->name : s.area);
+    }
+    if (st.leftBehind.size() > kMost)
+        ImGui::TextDisabled("and %zu more: see the Campaign tab", st.leftBehind.size() - kMost);
 }
 
 // The current campaign step in its own window while the guide is on. The host's gear menu
@@ -54,6 +84,7 @@ inline bool DrawCampaignPanel(RadarRender::RadarOverlay& overlay, PluginSDK::Con
                 if (const auto* here = RadarCampaign::FindArea(st.area); cfg.CampaignTips && here && *here->tip)
                     ImGui::TextDisabled(ICON_FA_EYE "  %s", here->tip);
             }
+            DrawErrands(overlay);
             if (cfg.CampaignXp && st.level > 0 && st.areaLevel > 0 && !st.town) DrawXpLine(st.level, st.areaLevel);
             ImGui::PopTextWrapPos();
         }
@@ -148,8 +179,32 @@ inline void DrawRewardsCard(const RadarCampaign::Progress& p, int chapter, const
             row("Ascendancy trials", got.AscendancyCount(), all.AscendancyCount());
             ImGui::EndTable();
         }
-        bool header = false;
         ImGui::PushTextWrapPos(0.f);
+        if (!overlay.campaign.errands.empty()) {
+            ImGui::Spacing();
+            ImGui::TextDisabled("To hand in, take or use");
+            for (const auto& e : overlay.campaign.errands) {
+                const auto* town = RadarCampaign::FindArea(e.town);
+                ImGui::BulletText("%s%s%s", ErrandText(e).c_str(), town ? ", " : "", town ? town->name : "");
+            }
+        }
+        // The acts before this one: what was passed by.
+        const auto behind = flagged ? RadarCampaign::LeftBehind(p, overlay.campaign.step,
+                                                                static_cast<unsigned>(overlay.cfg.CampaignChapters), flagged)
+                                    : std::vector<size_t>{};
+        bool left = false;
+        for (const size_t i : behind) {
+            const auto& s = RadarCampaign::kSteps[i];
+            if (s.chapter == chapter) continue;  // in the list below
+            if (!left) {
+                ImGui::Spacing();
+                ImGui::TextDisabled("Left behind in earlier acts");
+                left = true;
+            }
+            const auto* area = RadarCampaign::FindArea(s.area);
+            ImGui::BulletText("%s  (%s, %s, %s)", s.rewards, RadarCampaign::kChapterNames[s.chapter], area ? area->name : s.area, s.text);
+        }
+        bool header = false;
         for (size_t i = 0; i < std::size(RadarCampaign::kSteps); ++i) {
             const auto& s = RadarCampaign::kSteps[i];
             RadarCampaign::RewardTotals one;
@@ -216,6 +271,10 @@ inline void DrawCampaignTab(RadarData::RadarConfig& cfg, RadarRender::RadarOverl
               "The band is Path of Exile 1's (3 levels plus 1 per 16 levels either side), reported for PoE2 too.");
         Check("Zone tips", "campaignTips", &cfg.CampaignTips,
               "How to find the way in zones that have a tell (glowing roots, a locust trail...), in the step window.");
+        Check("Town reminders", "campaignErrands", &cfg.CampaignErrands,
+              "In town, in the step window: quest items to hand in and rewards waiting there, with a path to who wants\n"
+              "them, and skill points, spirit, resistances and the like left behind in the acts so far. A skill book or\n"
+              "other reward you carry unused shows everywhere. Needs the quest log to be readable.");
         DrawCampaignColours(cfg);
     });
 

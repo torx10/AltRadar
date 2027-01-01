@@ -144,6 +144,10 @@ Off by default: a guide through Acts 1–6 with the next step in a small window,
   there, or to a waypoint when one further along has been visited. In Acts 5–6, main objectives that name no one ("Reach
   the Gate", "Follow Cedrus") lead to the landmark they mean or to the next objective. The busts in the Estate get a path
   once one is near: their rooms differ each time.
+- **Town reminders** (on with the guide, needs the quest log to be readable): in town, the step window lists the side-quest
+  items to hand in and the rewards waiting there, with a path to who wants them. It also lists skill points, spirit,
+  resistances and the like you left behind in the acts so far, and, on your last stop in an act's town, in that act. A
+  skill book or other reward you carry unused shows everywhere.
 - **Permanent rewards** counts quest skill points, spirit, resistances, life, mana, charm slots and ascendancy trials, and
   lists what is left in this act.
 - The step window can show your level against the area's: green with full experience, red outside the band. The band is

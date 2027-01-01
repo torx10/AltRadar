@@ -30,6 +30,7 @@
 #include "data/MemoryDiff.h"
 #include "data/ExitDestination.h"
 #include "data/CampaignGuide.h"
+#include "data/CampaignErrands.h"
 #include "data/CampaignRewards.h"
 #include "data/OffsetFinder.h"
 #include "data/ActionChecks.h"
@@ -3520,6 +3521,87 @@ static void TestQuestLog() {
         }
 }
 
+// Quest items to hand in and rewards to take in town, and rewards left behind (data/CampaignErrands.h).
+static void TestCampaignErrands() {
+    using namespace RadarCampaign;
+    const auto at = [](std::initializer_list<const char*> ids) {
+        std::vector<uint32_t> rows;
+        for (const char* id : ids) {
+            rows.push_back(RadarQuest::FlagRow(id));
+            assert(rows.back() < static_cast<uint32_t>(RadarQuestData::kFlagCount));
+        }
+        return Errands(RadarQuest::QuestProgress(rows));
+    };
+    const auto one = [&](std::initializer_list<const char*> ids, std::string_view town, std::string_view npc, std::string_view what) {
+        const auto e = at(ids);
+        assert(e.size() == 1 && e[0].town == town && std::string_view(RadarQuestData::kStates[e[0].state].message) == what);
+        assert(npc.empty() ? !e[0].npc : e[0].npc && npc == e[0].npc->name);
+    };
+    assert(at({}).empty());
+    one({"UnaLuteQuestHaveLute"}, "G1_town", "Una", "Return the Lute to Una");
+    one({"SuicideNoteHeld"}, "G2_town", "Shambrin", "Return to the Caravan");  // names no one: the quest's own
+    one({"BogWitchBroomHeld"}, "G3_town", "Servi", "Talk to Servi");
+    one({"TreasureVaultHamerHeld"}, "G3_town", "Oswald", "Bring The Hammer of Kamasa to Oswald in Ziggurat Encampment");
+    one({"Act4MapFragment2Held"}, "G4_town", "Dannig", "Take the Treasure Map to Dannig");
+    one({"Act4DeliriumEncounterComplete"}, "G4_town", "Tujen", "Speak to Tujen");  // main by type, a side reward
+    one({"CyclopsBossDropHeld"}, "G5_town", "Cedrus", "Speak to Cedrus");
+    one({"UnaSkillBookHeld"}, "", "", "Use the Book of Specialisation");  // carried: anywhere
+    one({"Act4KaomTotemHeld"}, "", "", "Use Kaom's Lesson");
+    assert(at({"FlameRubyHeld"}).empty());  // the main story's: the guide has it
+    assert(at({"SanctumIntroZarkaAncientTrialSeen"}).empty());  // "Use the Desert Map to travel to...": out of town
+    assert(at({"UnaLuteQuestHaveLute", "UnaSkillBookUsed"}).empty());  // done
+
+    // Every errand in a town leads to someone, apart from benches, caches and "take it" from the last one seen.
+    for (const auto& s : RadarQuestData::kStates) {
+        RadarQuest::QuestStep q;
+        q.quest = s.quest;
+        q.current = static_cast<int>(&s - RadarQuestData::kStates);
+        for (const auto& e : Errands({q}))
+            if (!e.town.empty() && !e.npc) {
+                const std::string_view what = s.message;
+                assert(what == "Use the Reforging Bench" || what == "Use the Verisium Anvil" || what == "Take the Verisium"
+                       || what == "Take a Rare Weapon from the Weapon Cache");
+            }
+    }
+    assert(!NpcNamed("Unable") && std::string_view(NpcNamed("Speak to Una")->name) == "Una");
+
+    const auto idx = [](std::string_view id) {
+        for (size_t i = 0; i < std::size(kSteps); ++i)
+            if (id == kSteps[i].id) return i;
+        assert(false);
+        return size_t{0};
+    };
+    // The last stop in Clearfell Encampment is after Count Geonor, not the earlier ones.
+    const size_t leave1 = idx("act1.clearfell-town.collect-end-rewards");
+    assert(LastTownVisit(leave1) && !LastTownVisit(idx("act1.clearfell-town.speak-una-for-quest")));
+    assert(!LastTownVisit(idx("act1.ogham-manor.defeat-geonor")));
+    assert(LastTownVisit(idx("act2.the-ardura-caravan.talk-hooded-one")));
+
+    const size_t crowbell = idx("act1.hunting-grounds.defeat-crowbell"), king = idx("act1.freythorn.defeat-king-in-mists");
+    Progress p;
+    p.reached = static_cast<int>(leave1);
+    std::set<int> taken;
+    for (const auto& s : kSteps)
+        if (s.rewardFlag >= 0) taken.insert(s.rewardFlag);
+    taken.erase(kSteps[king].rewardFlag);
+    const std::function<bool(int)> flagged = [&](int row) { return taken.count(row) > 0; };
+    const auto behind = [&](size_t step, unsigned chapters = kAllChapters) { return LeftBehind(p, static_cast<int>(step), chapters, flagged); };
+    assert(behind(leave1) == std::vector<size_t>{king});
+    assert(behind(idx("act1.clearfell-town.speak-una-for-quest")).empty());  // still ahead, or time to go back
+    const size_t act2 = idx("act2.the-ardura-caravan.talk-to-zarka-sekhema-asala");
+    assert(behind(act2) == std::vector<size_t>{king});   // an act later still says so
+    assert(behind(act2, kAllChapters & ~1u).empty());    // not with Act 1 switched off
+    taken.erase(kSteps[crowbell].rewardFlag);
+    assert(behind(act2).size() == 2);
+    taken.insert({kSteps[king].rewardFlag, kSteps[crowbell].rewardFlag});
+    assert(behind(act2).empty());
+    taken.clear();  // the trials are left for later on purpose, the Interludes are gone
+    for (const size_t i : LeftBehind(p, -1, kAllChapters, flagged)) {
+        RewardTotals t;
+        assert(AddPermanent(kSteps[i].rewards, t) && t.AscendancyCount() == 0 && kSteps[i].chapter != kInterludes);
+    }
+}
+
 // Panels found by name or by a checked place that may have moved (data/UiPanels.h).
 static void TestUiPanels(const fs::path& pluginDir) {
     using namespace RadarData;
@@ -5105,6 +5187,7 @@ int main() {
     TestSpentWisps();
     TestRiverbankTargets();
     TestPathDismissals();
+    TestCampaignErrands();
     TestLoneSquare();
     TestBreachTiles();
     TestMapContent();

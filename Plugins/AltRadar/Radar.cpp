@@ -544,12 +544,16 @@ private:
         RadarData::RadarLog::Instance().Info(line);
     }
 
-    // The entity globs of the campaign step the guide draws a path to, when it is in this area.
+    // The entity globs of the campaign step the guide draws a path to, when it is in this area, and of the
+    // NPCs a side quest wants seen in this town.
     std::string CampaignFarTargets() const {
         const auto& cfg = m_overlay.cfg;
         const auto& c = m_overlay.campaign;
-        if (!cfg.CampaignEnabled || !cfg.CampaignPath || !cfg.EnablePathFinder || c.step < 0) return {};
-        return c.area == RadarCampaign::kSteps[c.step].area ? std::string(RadarCampaign::EntityGlobs(c.step)) : std::string{};
+        if (!cfg.CampaignEnabled || !cfg.CampaignPath || !cfg.EnablePathFinder) return {};
+        std::string out;
+        if (c.step >= 0 && c.area == RadarCampaign::kSteps[c.step].area) out = RadarCampaign::EntityGlobs(c.step);
+        for (const auto* npc : m_overlay.ErrandNpcs()) out.append(out.empty() ? "" : "|").append(npc->globs);
+        return out;
     }
 
     // Free Azmeri spirits from the game's awake map (RadarSpirits::SpiritTracker): found every 3 s, their
